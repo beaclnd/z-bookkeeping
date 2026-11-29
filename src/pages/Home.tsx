@@ -134,7 +134,7 @@ export default function Home() {
             {greeting()}，{user.nickname}
           </h1>
         </div>
-        <Link to="/me" className="rounded-full transition-transform active:scale-92">
+        <Link to="/me" aria-label="个人中心" className="rounded-full transition-transform active:scale-92">
           <Avatar name={user.nickname} color={user.color} size={40} />
         </Link>
       </header>

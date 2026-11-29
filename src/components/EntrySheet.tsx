@@ -563,6 +563,7 @@ export default function EntrySheet() {
                 <div className="relative flex-1">
                   <input
                     ref={noteInputRef}
+                    aria-label="备注"
                     value={note}
                     onFocus={() => {
                       setShowDatePicker(false);

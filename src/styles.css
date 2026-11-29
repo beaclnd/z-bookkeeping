@@ -13,7 +13,7 @@
 :root {
   --base: #eef0fb;
   --fg: #1b1736;
-  --fg-muted: rgba(27, 23, 54, 0.56);
+  --fg-muted: rgba(27, 23, 54, 0.66);
   --glass-bg: rgba(255, 255, 255, 0.58);
   --glass-bg-strong: rgba(255, 255, 255, 0.82);
   --glass-tile: rgba(255, 255, 255, 0.62);
@@ -31,7 +31,7 @@
 [data-theme='dark'] {
   --base: #0b0a1c;
   --fg: #f4f2ff;
-  --fg-muted: rgba(244, 242, 255, 0.56);
+  --fg-muted: rgba(244, 242, 255, 0.68);
   --glass-bg: rgba(24, 22, 48, 0.62);
   --glass-bg-strong: rgba(26, 23, 54, 0.84);
   --glass-tile: rgba(255, 255, 255, 0.075);

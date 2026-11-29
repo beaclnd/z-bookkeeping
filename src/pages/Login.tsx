@@ -50,7 +50,7 @@ export default function Login() {
   }
 
   return (
-    <div className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-5 py-10">
+    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-5 py-10">
       <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="mb-7 text-center">
         <div
           className="relative mx-auto mb-4 grid size-18 place-items-center overflow-hidden rounded-[22px] shadow-[0_14px_34px_-8px_rgba(139,92,246,0.55)]"
@@ -97,9 +97,19 @@ export default function Login() {
           ]}
         />
 
-        <input className="glass-input" placeholder="用户名（支持中文/字母/数字）" autoComplete="username" maxLength={20} value={form.username} onChange={set('username')} required />
         <input
           className="glass-input"
+          aria-label="用户名"
+          placeholder="用户名（支持中文/字母/数字）"
+          autoComplete="username"
+          maxLength={20}
+          value={form.username}
+          onChange={set('username')}
+          required
+        />
+        <input
+          className="glass-input"
+          aria-label="密码"
           type="password"
           placeholder="密码（至少 6 位）"
           autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
@@ -111,7 +121,7 @@ export default function Login() {
         <AnimatePresence initial={false}>
           {mode === 'register' && (
             <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="space-y-3 overflow-hidden">
-              <input className="glass-input" placeholder="昵称（家人看到的名字）" value={form.nickname} onChange={set('nickname')} required maxLength={12} />
+              <input className="glass-input" aria-label="昵称" placeholder="昵称（家人看到的名字）" value={form.nickname} onChange={set('nickname')} required maxLength={12} />
               <Segmented
                 layoutId="family-mode"
                 surface="tile"
@@ -124,10 +134,11 @@ export default function Login() {
               />
               {familyMode === 'create' ? (
                 <>
-                  <input className="glass-input" placeholder="家庭名称，如：温馨小家" value={form.familyName} onChange={set('familyName')} required maxLength={20} />
+                  <input className="glass-input" aria-label="家庭名称" placeholder="家庭名称，如：温馨小家" value={form.familyName} onChange={set('familyName')} required maxLength={20} />
                   {requireCreatePasscode && (
                     <input
                       className="glass-input"
+                      aria-label="建家口令"
                       type="password"
                       placeholder="建家口令（防止陌生人创建家庭）"
                       value={form.createPasscode}
@@ -139,6 +150,7 @@ export default function Login() {
               ) : (
                 <input
                   className="glass-input uppercase tracking-[0.3em]"
+                  aria-label="6 位邀请码"
                   placeholder="6 位邀请码"
                   value={form.inviteCode}
                   onChange={set('inviteCode')}
@@ -154,6 +166,6 @@ export default function Login() {
           {busy ? '请稍候…' : mode === 'login' ? '登录' : '注册并进入'}
         </button>
       </motion.form>
-    </div>
+    </main>
   );
 }

@@ -156,8 +156,8 @@ function CategoryManager() {
       </div>
       <form onSubmit={add} className="space-y-2">
         <div className="flex gap-2">
-          <input className="glass-input !w-16 text-center" placeholder="😀" value={form.icon} onChange={(e) => setForm({ ...form, icon: e.target.value })} required />
-          <input className="glass-input" placeholder="分类名称" maxLength={6} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+          <input className="glass-input !w-16 text-center" aria-label="分类图标" placeholder="😀" value={form.icon} onChange={(e) => setForm({ ...form, icon: e.target.value })} required />
+          <input className="glass-input" aria-label="分类名称" placeholder="分类名称" maxLength={6} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
           <button className="btn-primary grid size-12 shrink-0 place-items-center" aria-label="添加">
             <Plus size={20} />
           </button>
@@ -454,7 +454,7 @@ export default function Me() {
             onSubmit={saveProfile}
             className="glass space-y-3 rounded-3xl p-4"
           >
-            <input className="glass-input" value={profile.nickname} maxLength={12} onChange={(e) => setProfile({ ...profile, nickname: e.target.value })} placeholder="昵称" />
+            <input className="glass-input" aria-label="昵称" value={profile.nickname} maxLength={12} onChange={(e) => setProfile({ ...profile, nickname: e.target.value })} placeholder="昵称" />
             <div className="text-xs text-muted">头像颜色</div>
             <ColorPicker value={profile.color} onChange={(color) => setProfile({ ...profile, color })} />
             <button className="btn-primary h-11 w-full">保存</button>
@@ -528,7 +528,7 @@ export default function Me() {
             <Row icon={<Download size={16} />} label="导出账单 (CSV)" onClick={() => toggle('export')} />
             <Collapse open={open === 'export'}>
               <div className="flex gap-2">
-                <select className="glass-input" value={year} onChange={(e) => setYear(Number(e.target.value))}>
+                <select className="glass-input" aria-label="导出年份" value={year} onChange={(e) => setYear(Number(e.target.value))}>
                   {Array.from({ length: 5 }, (_, i) => thisYear - i).map((y) => (
                     <option key={y} value={y}>
                       {y} 年
@@ -547,6 +547,7 @@ export default function Me() {
               <form onSubmit={changePassword} className="space-y-2">
                 <input
                   className="glass-input"
+                  aria-label="原密码"
                   type="password"
                   autoComplete="current-password"
                   placeholder="原密码"
@@ -556,6 +557,7 @@ export default function Me() {
                 />
                 <input
                   className="glass-input"
+                  aria-label="新密码"
                   type="password"
                   autoComplete="new-password"
                   placeholder="新密码（至少 6 位）"

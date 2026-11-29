@@ -66,13 +66,18 @@ function PublicOnly({ children }: { children: React.ReactNode }) {
 
 export default function App() {
   const { loading } = useStore();
-  // 让开屏艺术动效至少优雅展示 900ms，避免闪烁
-  const [introReady, setIntroReady] = useState(false);
+  // 仅在手机独立 PWA 模式下保留 850ms 艺术开屏展示，普通浏览器冷启动零人为延迟（优化 LCP / Speed Index）
+  const isStandalone =
+    typeof window !== 'undefined' &&
+    (window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as Navigator & { standalone?: boolean }).standalone === true);
+  const [introReady, setIntroReady] = useState(!isStandalone);
 
   useEffect(() => {
-    const t = window.setTimeout(() => setIntroReady(true), 900);
+    if (!isStandalone) return;
+    const t = window.setTimeout(() => setIntroReady(true), 850);
     return () => window.clearTimeout(t);
-  }, []);
+  }, [isStandalone]);
 
   const showSplash = loading || !introReady;
 

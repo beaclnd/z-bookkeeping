@@ -247,7 +247,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const refreshSession = useCallback(async () => {
     try {
-      const s = await api<Session>('/me');
+      const { session: s } = await api<{ session: Session | null }>('/auth/session');
+      if (!s) {
+        setSession(null);
+        sessionRef.current = null;
+        clearUserCaches();
+        setPendingTxs([]);
+        setNoteHistory({});
+        return;
+      }
       setSession(s);
       sessionRef.current = s;
       cacheSession(s);

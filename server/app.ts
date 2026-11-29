@@ -174,6 +174,42 @@ app.get('/auth/config', (c) => {
   return c.json({ requireCreatePasscode: Boolean(c.env.CREATE_FAMILY_PASSCODE?.trim()) });
 });
 
+/** 会话探测：未登录返回 200 { session: null }，避免首次访问在浏览器控制台产生 401 红错 */
+app.get('/auth/session', async (c) => {
+  const token = getCookie(c, COOKIE);
+  if (!token) return c.json({ session: null });
+  let uid: number;
+  let fid: number;
+  try {
+    const payload = await verify(token, secret(c), 'HS256');
+    uid = Number(payload.uid);
+    fid = Number(payload.fid);
+  } catch {
+    deleteCookie(c, COOKIE, { path: '/' });
+    return c.json({ session: null });
+  }
+  const db = c.env.DB;
+  const [user, family, members] = await Promise.all([
+    db
+      .prepare('SELECT id, username, nickname, color, role, visibility FROM users WHERE id = ?')
+      .bind(uid)
+      .first<{ id: number; username: string; nickname: string; color: string; role: string; visibility: string }>(),
+    db
+      .prepare('SELECT id, name, invite_code AS inviteCode, monthly_budget AS monthlyBudget FROM families WHERE id = ?')
+      .bind(fid)
+      .first(),
+    db
+      .prepare('SELECT id, nickname, color, role, visibility FROM users WHERE family_id = ? ORDER BY id')
+      .bind(fid)
+      .all<{ id: number; nickname: string; color: string; role: string; visibility: string }>(),
+  ]);
+  if (!user || !family) {
+    deleteCookie(c, COOKIE, { path: '/' });
+    return c.json({ session: null });
+  }
+  return c.json({ session: { user, family, members: members.results } });
+});
+
 app.post('/auth/register', async (c) => {
   await rateLimit(c, 'register', 5, 600);
   const b = await readJson(c);
