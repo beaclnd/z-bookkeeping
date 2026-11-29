@@ -171,6 +171,8 @@ function CategoryManager() {
 function CsvImporter({ onDone }: { onDone: () => void }) {
   const { categories, reloadCategories, refreshSession, bump, toast } = useStore();
   const [fileName, setFileName] = useState('');
+  const [pasteMode, setPasteMode] = useState(false);
+  const [pasteText, setPasteText] = useState('');
   const [parsed, setParsed] = useState<CsvParseResult | null>(null);
   const [importing, setImporting] = useState(false);
   const [progress, setProgress] = useState('');
@@ -226,6 +228,7 @@ function CsvImporter({ onDone }: { onDone: () => void }) {
       );
       setParsed(null);
       setFileName('');
+      setPasteText('');
       if (inputRef.current) inputRef.current.value = '';
       onDone();
     } catch (err) {
@@ -238,21 +241,46 @@ function CsvImporter({ onDone }: { onDone: () => void }) {
 
   return (
     <div className="space-y-2.5">
-      <label className="glass-tile flex cursor-pointer items-center justify-center gap-2 rounded-2xl border-dashed px-4 py-3 text-sm font-medium text-accent transition-transform active:scale-98">
-        <FileUp size={16} />
-        <span className="truncate">{fileName || '选择 CSV / TSV 账单文件'}</span>
-        <input
-          ref={inputRef}
-          type="file"
-          accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain"
-          onChange={onPickFile}
-          className="hidden"
+      <div className="flex gap-2">
+        <label className="glass-tile flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl border-dashed px-3 py-3 text-sm font-medium text-accent transition-transform active:scale-98">
+          <FileUp size={16} />
+          <span className="truncate">{fileName || '选择 CSV / TSV 文件'}</span>
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain,*/*"
+            onChange={onPickFile}
+            className="hidden"
+          />
+        </label>
+        <button
+          type="button"
+          onClick={() => setPasteMode((v) => !v)}
+          className={`glass-tile shrink-0 rounded-2xl px-3 text-xs font-medium transition-colors active:scale-95 ${
+            pasteMode ? 'text-accent ring-1 ring-accent/40' : 'text-muted'
+          }`}
+        >
+          粘贴文本
+        </button>
+      </div>
+
+      {pasteMode && (
+        <textarea
+          rows={4}
+          value={pasteText}
+          onChange={(e) => {
+            const v = e.target.value;
+            setPasteText(v);
+            setFileName('');
+            setParsed(v.trim() ? parseCsvText(v) : null);
+          }}
+          placeholder="直接粘贴账单表格文本（如鲨鱼记账导出的内容）…"
+          className="glass-input resize-none text-xs leading-relaxed"
         />
-      </label>
+      )}
 
       <p className="px-1 text-[11px] leading-relaxed text-muted">
-        支持逗号或制表符分隔，兼容 <code className="rounded bg-black/5 px-1 dark:bg-white/10">2026年02月01日</code> 与{' '}
-        <code className="rounded bg-black/5 px-1 dark:bg-white/10">2026-02-01</code> 日期格式，重复导入自动去重。
+        自动兼容 UTF-8 / UTF-16 / GBK 编码、逗号或制表符分隔，以及鲨鱼记账等带前置说明行的导出文件；重复导入自动去重。
       </p>
 
       {parsed && (

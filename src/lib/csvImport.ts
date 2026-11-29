@@ -19,26 +19,62 @@ export interface CsvParseResult {
   incomeTotal: number;
 }
 
-/** 优先按 UTF-8 解码，若出现乱码替换符则回退 GB18030（兼容 Windows Excel 导出的中文 CSV） */
+/**
+ * 强兼容中文 CSV / TSV 解码：
+ * 1. 检测 UTF-16LE / UTF-16BE / UTF-8 BOM
+ * 2. 兼容无 BOM 的 UTF-16LE（检测高比例 0x00 字节）
+ * 3. 严格 UTF-8 失败时自动回退 GB18030 / GBK（兼容 Windows Excel / 鲨鱼记账等导出）
+ */
 export async function decodeCsvFile(file: File): Promise<string> {
   const buf = await file.arrayBuffer();
-  const utf8 = new TextDecoder('utf-8', { fatal: false }).decode(buf);
-  if (!utf8.includes('\uFFFD')) return utf8.replace(/^\uFEFF/, '');
+  const bytes = new Uint8Array(buf);
+  if (bytes.length === 0) return '';
+
+  const clean = (s: string) => s.replace(/^\uFEFF/, '').replace(/[\u200B-\u200D\uFEFF]/g, '');
+
+  // BOM 检测
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return clean(new TextDecoder('utf-16le').decode(bytes));
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return clean(new TextDecoder('utf-16be').decode(bytes));
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+    return clean(new TextDecoder('utf-8').decode(bytes));
+  }
+
+  // 无 BOM 的 UTF-16LE 检测（前 100 字节中大量 0x00）
+  const sampleLen = Math.min(bytes.length, 100);
+  let zeroCount = 0;
+  for (let i = 0; i < sampleLen; i++) if (bytes[i] === 0) zeroCount++;
+  if (sampleLen >= 8 && zeroCount / sampleLen > 0.25) {
+    try {
+      return clean(new TextDecoder('utf-16le').decode(bytes));
+    } catch {
+      /* fallback below */
+    }
+  }
+
+  // 严格 UTF-8
   try {
-    return new TextDecoder('gb18030').decode(buf).replace(/^\uFEFF/, '');
+    return clean(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   } catch {
-    return utf8.replace(/^\uFEFF/, '');
+    // 非 UTF-8，回退 GB18030 / GBK
+    for (const enc of ['gb18030', 'gbk']) {
+      try {
+        return clean(new TextDecoder(enc).decode(bytes));
+      } catch {
+        /* try next */
+      }
+    }
+    return clean(new TextDecoder('utf-8', { fatal: false }).decode(bytes));
   }
 }
 
-function detectDelimiter(headerLine: string): '\t' | ',' {
-  const tabs = (headerLine.match(/\t/g) ?? []).length;
-  const commas = (headerLine.match(/,/g) ?? []).length;
-  return tabs >= commas && tabs > 0 ? '\t' : ',';
-}
+type Sep = '\t' | ',' | ';' | '，';
 
-/** 支持 RFC-4180 引号转义的 CSV / TSV 解析 */
-function parseTable(text: string, sep: '\t' | ','): string[][] {
+/** 支持 RFC-4180 引号转义的分隔表解析 */
+function parseTable(text: string, sep: Sep): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
@@ -88,7 +124,7 @@ function parseTable(text: string, sep: '\t' | ','): string[][] {
 /** 支持：2026年02月01日、2026年2月1日、2026-02-01、2026/2/1、2026.02.01（可带时间后缀） */
 function normalizeDate(raw: string): string | null {
   const s = raw.trim();
-  const m = s.match(/^(\d{4})\s*[年\-/.]\s*(\d{1,2})\s*[月\-/.]\s*(\d{1,2})日?/);
+  const m = s.match(/(\d{4})\s*[年\-/.]\s*(\d{1,2})\s*[月\-/.]\s*(\d{1,2})日?/);
   if (!m) return null;
   const y = Number(m[1]);
   const mo = Number(m[2]);
@@ -134,45 +170,85 @@ const CAT_HEADERS = ['类别', '分类', '交易分类', '类目', 'category'];
 const AMOUNT_HEADERS = ['金额', '金额(元)', '金额（元）', 'amount'];
 const NOTE_HEADERS = ['备注', '说明', '商品', '商品说明', 'note'];
 
+function cleanHeader(h: string): string {
+  return h
+    .replace(/^["'\uFEFF\s\u00A0]+|["'\s\u00A0]+$/g, '')
+    .replace(/\s+/g, '')
+    .toLowerCase();
+}
+
 function findCol(headers: string[], candidates: string[]): number {
-  const normalized = headers.map((h) => h.trim().toLowerCase());
+  const normalized = headers.map(cleanHeader);
   for (const c of candidates) {
-    const idx = normalized.indexOf(c.toLowerCase());
+    const target = c.toLowerCase();
+    const idx = normalized.indexOf(target);
+    if (idx !== -1) return idx;
+  }
+  // 次级包含匹配（如 "交易日期"、"收支类型(必填)"、"金额(¥)"）
+  for (const c of candidates) {
+    const target = c.toLowerCase();
+    const idx = normalized.findIndex((h) => h.includes(target));
     if (idx !== -1) return idx;
   }
   return -1;
 }
 
-export function parseCsvText(text: string): CsvParseResult {
-  const trimmed = text.trim();
-  if (!trimmed) {
+interface MatchedHeader {
+  table: string[][];
+  headerRowIdx: number;
+  dateIdx: number;
+  typeIdx: number;
+  catIdx: number;
+  amountIdx: number;
+  noteIdx: number;
+}
+
+function findHeader(text: string): MatchedHeader | null {
+  const candidates: Sep[] = ['\t', ',', ';', '，'];
+  for (const sep of candidates) {
+    const table = parseTable(text, sep);
+    const maxScan = Math.min(table.length, 25);
+    for (let i = 0; i < maxScan; i++) {
+      const header = table[i];
+      if (header.length < 4) continue;
+      const dateIdx = findCol(header, DATE_HEADERS);
+      const typeIdx = findCol(header, TYPE_HEADERS);
+      const catIdx = findCol(header, CAT_HEADERS);
+      const amountIdx = findCol(header, AMOUNT_HEADERS);
+      if (dateIdx !== -1 && typeIdx !== -1 && catIdx !== -1 && amountIdx !== -1) {
+        const noteIdx = findCol(header, NOTE_HEADERS);
+        return { table, headerRowIdx: i, dateIdx, typeIdx, catIdx, amountIdx, noteIdx };
+      }
+    }
+  }
+  return null;
+}
+
+export function parseCsvText(rawText: string): CsvParseResult {
+  const text = rawText.replace(/^\uFEFF/, '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+  if (!text) {
     return { rows: [], skipped: 0, errors: ['文件内容为空'], expenseCount: 0, expenseTotal: 0, incomeCount: 0, incomeTotal: 0 };
   }
 
-  const firstLine = trimmed.split(/\r?\n/, 1)[0] ?? '';
-  const sep = detectDelimiter(firstLine);
-  const table = parseTable(trimmed, sep);
-  if (table.length < 2) {
-    return { rows: [], skipped: 0, errors: ['未找到可导入的数据行（需要包含表头与数据）'], expenseCount: 0, expenseTotal: 0, incomeCount: 0, incomeTotal: 0 };
-  }
-
-  const header = table[0];
-  const dateIdx = findCol(header, DATE_HEADERS);
-  const typeIdx = findCol(header, TYPE_HEADERS);
-  const catIdx = findCol(header, CAT_HEADERS);
-  const amountIdx = findCol(header, AMOUNT_HEADERS);
-  const noteIdx = findCol(header, NOTE_HEADERS);
-
-  if (dateIdx === -1 || typeIdx === -1 || catIdx === -1 || amountIdx === -1) {
+  const matched = findHeader(text);
+  if (!matched) {
+    const firstLine = (text.split(/\r?\n/, 1)[0] ?? '').slice(0, 60);
     return {
       rows: [],
       skipped: 0,
-      errors: ['表头缺少必要列，需包含：日期、收支类型（或类型）、类别（或分类）、金额'],
+      errors: [
+        `未识别到有效表头（需包含：日期、收支类型/类型、类别/分类、金额）。检测到首行：${firstLine || '空'}`,
+      ],
       expenseCount: 0,
       expenseTotal: 0,
       incomeCount: 0,
       incomeTotal: 0,
     };
+  }
+
+  const { table, headerRowIdx, dateIdx, typeIdx, catIdx, amountIdx, noteIdx } = matched;
+  if (table.length <= headerRowIdx + 1) {
+    return { rows: [], skipped: 0, errors: ['表头下方没有可导入的数据行'], expenseCount: 0, expenseTotal: 0, incomeCount: 0, incomeTotal: 0 };
   }
 
   const rows: ParsedImportRow[] = [];
@@ -184,7 +260,7 @@ export function parseCsvText(text: string): CsvParseResult {
   let incomeCount = 0;
   let incomeTotal = 0;
 
-  for (let i = 1; i < table.length; i++) {
+  for (let i = headerRowIdx + 1; i < table.length; i++) {
     const r = table[i];
     const lineNo = i + 1;
     const date = normalizeDate(r[dateIdx] ?? '');

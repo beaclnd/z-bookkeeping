@@ -577,6 +577,22 @@ app.post('/transactions/import', async (c) => {
   }
 
   const defaultCatLookup = new Map(DEFAULT_CATEGORIES.map((d) => [`${d.type}:${d.name}`, d]));
+  const extraCatStyles: Record<string, { icon: string; color: string }> = {
+    蔬菜: { icon: '🥬', color: '#22c55e' },
+    零食: { icon: '🍿', color: '#fb923c' },
+    亲友: { icon: '🧧', color: '#ec4899' },
+    礼物: { icon: '🎁', color: '#d946ef' },
+    礼金: { icon: '🧧', color: '#f43f5e' },
+    书籍: { icon: '📖', color: '#6366f1' },
+    学习: { icon: '✏️', color: '#6366f1' },
+    烟酒: { icon: '🍷', color: '#b45309' },
+    快递: { icon: '📦', color: '#0ea5e9' },
+    房租: { icon: '🏠', color: '#8b5cf6' },
+    孩子: { icon: '👶', color: '#f59e0b' },
+    母婴: { icon: '🍼', color: '#f59e0b' },
+    公益: { icon: '❤️', color: '#f43f5e' },
+    彩票: { icon: '🎟️', color: '#eab308' },
+  };
   const createdCategories: string[] = [];
   const toUnarchive: number[] = [];
 
@@ -590,7 +606,7 @@ app.post('/transactions/import', async (c) => {
       }
       continue;
     }
-    const preset = defaultCatLookup.get(key);
+    const preset = defaultCatLookup.get(key) ?? extraCatStyles[item.categoryName];
     const icon = preset?.icon ?? (item.type === 'income' ? '💵' : '🏷️');
     const color = preset?.color ?? MEMBER_COLORS[(catMap.size + createdCategories.length) % MEMBER_COLORS.length];
     maxSort++;
