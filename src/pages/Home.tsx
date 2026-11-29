@@ -6,7 +6,7 @@ import { useStore } from '../store';
 import { api, ApiError } from '../api';
 import { cacheTransactions, readCachedTransactions, type PendingTx } from '../lib/offline';
 import { dayLabel, daysInMonth, money, thisMonth, today } from '../lib/format';
-import { Avatar, Card, Empty, MemberChips, MonthSwitcher, Skeleton, fadeUp } from '../components/ui';
+import { AnimatedMoney, Avatar, Card, Empty, MemberChips, MonthSwitcher, Skeleton, fadeUp } from '../components/ui';
 import type { Transaction } from '../types';
 
 type DisplayTx = (Transaction & { pending?: false }) | (PendingTx & { id: string; pending: true });
@@ -55,12 +55,8 @@ export default function Home() {
       })
       .catch((e) => {
         if (!alive) return;
-        if (e instanceof ApiError && e.status === 0) {
-          setTxs(cached ?? []);
-        } else {
-          setTxs(cached ?? []);
-          toast(e.message);
-        }
+        setTxs(cached ?? []);
+        if (!(e instanceof ApiError && e.status === 0)) toast(e.message);
       });
     return () => {
       alive = false;
@@ -107,34 +103,37 @@ export default function Home() {
   const showBudget = memberFilter === 0 && budget > 0;
   const pct = budget ? expense / budget : 0;
   const elapsedDays = month === thisMonth() ? Number(today().slice(8)) : daysInMonth(month);
+  const dailyAvg = Math.round(expense / Math.max(elapsedDays, 1));
 
   return (
-    <div className="space-y-4">
-      <header className="flex items-center justify-between pt-2">
+    <div className="space-y-3.5">
+      {/* 精简顶栏：家庭标识 + 问候 + 个人头像 */}
+      <header className="flex items-center justify-between pt-1">
         <div>
-          <div className="text-sm text-muted">{family.name}</div>
-          <h1 className="text-xl font-bold">
+          <div className="flex items-center gap-1.5 text-xs text-muted">
+            <span className="inline-block size-1.5 rounded-full bg-gradient-to-r from-violet-500 to-pink-500" />
+            <span>{family.name}</span>
+          </div>
+          <h1 className="mt-0.5 text-xl font-bold tracking-tight">
             {greeting()}，{user.nickname}
           </h1>
         </div>
-        <Link to="/me">
-          <Avatar name={user.nickname} color={user.color} size={42} />
+        <Link to="/me" className="rounded-full transition-transform active:scale-92">
+          <Avatar name={user.nickname} color={user.color} size={40} />
         </Link>
       </header>
 
-      <div className="flex items-center justify-between">
-        <MonthSwitcher />
-      </div>
       <MemberChips />
 
+      {/* 离线 / 待同步提示条 */}
       {(!online || familyPending.length > 0) && (
-        <div className="glass flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-xs">
+        <div className="glass flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2 text-xs">
           <div className="flex items-center gap-2 text-muted">
             {!online ? (
               <>
-                <CloudOff size={15} className="shrink-0 text-amber-500" />
+                <CloudOff size={14} className="shrink-0 text-amber-500" />
                 <span>
-                  当前离线 · 记账会先保存在本地
+                  当前离线 · 记账暂存本地
                   {familyPending.length > 0 ? `（${familyPending.length} 笔待同步）` : ''}
                 </span>
               </>
@@ -149,7 +148,7 @@ export default function Home() {
             <button
               onClick={() => syncPending()}
               disabled={syncing}
-              className="shrink-0 rounded-full bg-accent/15 px-3 py-1 font-medium text-accent disabled:opacity-50"
+              className="shrink-0 rounded-full bg-accent/15 px-3 py-1 font-medium text-accent transition-transform active:scale-95 disabled:opacity-50"
             >
               {syncing ? '同步中' : '立即同步'}
             </button>
@@ -157,69 +156,92 @@ export default function Home() {
         </div>
       )}
 
+      {/* 核心月度总览卡（月份切换器内嵌右上角，首屏更紧凑美观） */}
       <motion.div {...fadeUp}>
-        <Card className="relative overflow-hidden !p-5">
-          <div className="pointer-events-none absolute -top-16 -right-10 size-48 rounded-full bg-gradient-to-br from-violet-400/40 to-pink-400/30 blur-2xl" />
-          <div className="relative">
-            <div className="text-sm text-muted">本月支出</div>
-            <div className="num mt-1 text-4xl font-extrabold">
-              <span className="mr-1 text-xl font-semibold">¥</span>
-              {money(expense)}
-            </div>
-            <div className="mt-4 grid grid-cols-3 gap-2 text-sm">
-              <div>
-                <div className="text-xs text-muted">收入</div>
-                <div className="num font-semibold text-income">{money(income)}</div>
-              </div>
-              <div>
-                <div className="text-xs text-muted">结余</div>
-                <div className="num font-semibold">{money(income - expense)}</div>
-              </div>
-              <div>
-                <div className="text-xs text-muted">日均支出</div>
-                <div className="num font-semibold">{money(Math.round(expense / Math.max(elapsedDays, 1)))}</div>
-              </div>
-            </div>
-            {showBudget && (
-              <div className="mt-4">
-                <div className="mb-1.5 flex justify-between text-xs text-muted">
-                  <span>预算 ¥{money(budget, { decimals: false })}</span>
-                  <span className={pct > 1 ? 'font-semibold text-expense' : ''}>
-                    {pct > 1 ? `超支 ¥${money(expense - budget)}` : `剩余 ¥${money(budget - expense)}`}
-                  </span>
-                </div>
-                <div className="h-2 overflow-hidden rounded-full bg-black/5 dark:bg-white/10">
-                  <motion.div
-                    initial={{ width: 0 }}
-                    animate={{ width: `${Math.min(pct, 1) * 100}%` }}
-                    transition={{ duration: 0.8, ease: 'easeOut' }}
-                    className={`h-full rounded-full ${pct > 1 ? 'bg-expense' : pct > 0.8 ? 'bg-gradient-to-r from-amber-400 to-orange-500' : 'bg-gradient-to-r from-violet-500 to-pink-500'}`}
-                  />
-                </div>
-              </div>
-            )}
+        <Card className="relative overflow-hidden !p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-muted">本月支出</span>
+            <MonthSwitcher compact />
           </div>
+
+          <div className="num mt-2 text-[36px] font-extrabold leading-none tracking-tight">
+            <span className="mr-1 text-lg font-semibold opacity-75">¥</span>
+            <AnimatedMoney value={expense} />
+          </div>
+
+          {/* 三项核心指标卡 */}
+          <div className="mt-4 grid grid-cols-3 gap-2">
+            <div className="glass-tile rounded-2xl px-2.5 py-2">
+              <div className="text-[11px] text-muted">本月收入</div>
+              <div className="num mt-0.5 truncate text-sm font-bold text-income">
+                <AnimatedMoney value={income} />
+              </div>
+            </div>
+            <div className="glass-tile rounded-2xl px-2.5 py-2">
+              <div className="text-[11px] text-muted">本月结余</div>
+              <div className="num mt-0.5 truncate text-sm font-bold">
+                <AnimatedMoney value={income - expense} />
+              </div>
+            </div>
+            <div className="glass-tile rounded-2xl px-2.5 py-2">
+              <div className="text-[11px] text-muted">日均支出</div>
+              <div className="num mt-0.5 truncate text-sm font-bold">
+                <AnimatedMoney value={dailyAvg} />
+              </div>
+            </div>
+          </div>
+
+          {/* 预算进度条 */}
+          {showBudget && (
+            <div className="mt-3.5">
+              <div className="mb-1.5 flex items-center justify-between text-xs">
+                <span className="text-muted">
+                  预算 ¥{money(budget, { decimals: false })} ·{' '}
+                  <strong className={pct > 1 ? 'text-expense' : 'text-fg'}>{Math.round(pct * 100)}%</strong>
+                </span>
+                <span className={`num ${pct > 1 ? 'font-semibold text-expense' : 'text-muted'}`}>
+                  {pct > 1 ? `超支 ¥${money(expense - budget)}` : `剩余 ¥${money(budget - expense)}`}
+                </span>
+              </div>
+              <div className="h-2 overflow-hidden rounded-full bg-black/6 dark:bg-white/10">
+                <motion.div
+                  initial={{ scaleX: 0 }}
+                  animate={{ scaleX: Math.min(pct, 1) }}
+                  transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+                  style={{ transformOrigin: 'left' }}
+                  className={`h-full w-full rounded-full ${
+                    pct > 1
+                      ? 'bg-expense'
+                      : pct > 0.8
+                        ? 'bg-gradient-to-r from-amber-400 to-orange-500'
+                        : 'bg-gradient-to-r from-violet-500 to-pink-500'
+                  }`}
+                />
+              </div>
+            </div>
+          )}
         </Card>
       </motion.div>
 
+      {/* 按日分组账单列表 */}
       {txs === null && visiblePending.length === 0 ? (
         <div className="space-y-3">
-          <Skeleton className="h-24" />
-          <Skeleton className="h-40" />
+          <Skeleton className="h-20" />
+          <Skeleton className="h-36" />
         </div>
       ) : groups.length === 0 ? (
-        <Empty icon="🌱" title="这个月还没有记账">
+        <Empty icon="✨" title="这个月还没有记账">
           <button onClick={() => openEntry()} className="btn-primary mt-3 px-6 py-2.5 text-sm">
             记下第一笔
           </button>
         </Empty>
       ) : (
-        groups.map(([date, list], gi) => {
+        groups.map(([date, list]) => {
           const dayOut = list.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
           const dayIn = list.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
           return (
-            <motion.section key={date} {...fadeUp} transition={{ ...fadeUp.transition, delay: Math.min(gi * 0.04, 0.3) }}>
-              <div className="mb-1.5 flex items-baseline justify-between px-1 text-xs text-muted">
+            <section key={date} className="space-y-1.5">
+              <div className="flex items-baseline justify-between px-1.5 text-xs text-muted">
                 <span className="font-medium">{dayLabel(date)}</span>
                 <span className="num">
                   {dayOut > 0 && `支 ${money(dayOut)}`}
@@ -227,14 +249,14 @@ export default function Home() {
                   {dayIn > 0 && `收 ${money(dayIn)}`}
                 </span>
               </div>
-              <div className="glass divide-y divide-black/5 overflow-hidden rounded-3xl dark:divide-white/5">
+              <div className="glass divide-y divide-black/5 overflow-hidden rounded-[24px] dark:divide-white/6">
                 {list.map((t) => {
                   const m = memberById(t.userId);
                   const mine = t.userId === user.id;
                   return (
-                    <motion.button
+                    <button
                       key={t.id}
-                      whileTap={{ scale: 0.98 }}
+                      type="button"
                       onClick={() => {
                         if (t.pending) {
                           if (confirm('这笔离线账目尚未同步，要删除它吗？')) {
@@ -246,32 +268,35 @@ export default function Home() {
                         if (mine) openEntry(t);
                         else toast(`这是 ${m?.nickname ?? '家人'} 记的账，只能查看哦`);
                       }}
-                      className="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-white/20"
+                      className="flex w-full items-center gap-3 px-3.5 py-3 text-left transition-transform duration-100 active:scale-[0.985]"
                     >
-                      <span className="grid size-10 shrink-0 place-items-center rounded-2xl text-lg" style={{ background: t.categoryColor + '2a' }}>
+                      <span
+                        className="grid size-10 shrink-0 place-items-center rounded-[15px] text-lg"
+                        style={{ background: t.categoryColor + '26' }}
+                      >
                         {t.categoryIcon}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 font-medium">
-                          <span>{t.categoryName}</span>
+                        <div className="flex items-center gap-1.5 text-[15px] font-medium">
+                          <span className="truncate">{t.categoryName}</span>
                           {t.pending && (
-                            <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                            <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
                               待同步
                             </span>
                           )}
                         </div>
-                        {t.note && <div className="truncate text-xs text-muted">{t.note}</div>}
+                        {t.note && <div className="mt-0.5 truncate text-xs text-muted">{t.note}</div>}
                       </div>
                       {memberFilter === 0 && m && session.members.length > 1 && <Avatar name={m.nickname} color={m.color} size={22} />}
-                      <div className={`num shrink-0 font-semibold ${t.type === 'income' ? 'text-income' : ''}`}>
+                      <div className={`num shrink-0 text-[15px] font-semibold ${t.type === 'income' ? 'text-income' : ''}`}>
                         {t.type === 'income' ? '+' : '-'}
                         {money(t.amount)}
                       </div>
-                    </motion.button>
+                    </button>
                   );
                 })}
               </div>
-            </motion.section>
+            </section>
           );
         })
       )}

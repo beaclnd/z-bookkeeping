@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { Wallet } from 'lucide-react';
 import { api } from '../api';
 import { useStore } from '../store';
 import { Segmented } from '../components/ui';
@@ -52,27 +51,44 @@ export default function Login() {
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-5 py-10">
-      <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="mb-8 text-center">
-        <motion.div
-          animate={{ rotate: [0, -6, 6, 0] }}
-          transition={{ repeat: Infinity, repeatDelay: 3, duration: 1.2 }}
-          className="btn-primary mx-auto mb-4 grid size-16 place-items-center rounded-[22px]"
+      <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="mb-7 text-center">
+        <div
+          className="relative mx-auto mb-4 grid size-18 place-items-center overflow-hidden rounded-[22px] shadow-[0_14px_34px_-8px_rgba(139,92,246,0.55)]"
+          style={{
+            background: 'linear-gradient(135deg, #8b5cf6 0%, #d946ef 55%, #fb7185 100%)',
+            border: '1px solid rgba(255,255,255,0.42)',
+          }}
         >
-          <Wallet size={30} />
-        </motion.div>
+          <div
+            className="animate-shimmer pointer-events-none absolute inset-y-0 w-8"
+            style={{ background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.38), transparent)' }}
+          />
+          <svg viewBox="0 0 64 64" className="relative size-11">
+            <circle cx="32" cy="32" r="22" fill="rgba(255,255,255,0.16)" stroke="rgba(255,255,255,0.78)" strokeWidth="2.4" />
+            <path
+              d="M23 20 L32 32 L41 20 M32 32 L32 45 M24 35 L40 35 M24 41 L40 41"
+              fill="none"
+              stroke="#ffffff"
+              strokeWidth="3.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
         <h1 className="text-gradient text-3xl font-extrabold tracking-tight">拾光记账</h1>
-        <p className="mt-2 text-sm text-muted">与家人共享清晰账目，从容记录每一笔收支</p>
+        <p className="mt-2 text-sm text-muted">拾起生活每一束光 · 从容记录每一笔收支</p>
       </motion.div>
 
       <motion.form
         onSubmit={submit}
-        initial={{ opacity: 0, y: 16 }}
+        initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.1 }}
+        transition={{ delay: 0.08 }}
         className="glass space-y-3 rounded-[28px] p-5"
       >
         <Segmented
           layoutId="auth-mode"
+          surface="tile"
           value={mode}
           onChange={setMode}
           options={[
@@ -98,6 +114,7 @@ export default function Login() {
               <input className="glass-input" placeholder="昵称（家人看到的名字）" value={form.nickname} onChange={set('nickname')} required maxLength={12} />
               <Segmented
                 layoutId="family-mode"
+                surface="tile"
                 value={familyMode}
                 onChange={setFamilyMode}
                 options={[

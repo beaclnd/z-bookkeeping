@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AnimatePresence, motion } from 'motion/react';
 import { api, ApiError } from './api';
 import { thisMonth } from './lib/format';
+import SaveBurst, { type BurstPayload } from './components/SaveBurst';
 import {
   cacheCategories,
   cacheSession,
@@ -35,6 +36,7 @@ interface Store {
   theme: Theme;
   toggleTheme: () => void;
   toast: (text: string) => void;
+  celebrate: (payload: Omit<BurstPayload, 'id'>) => void;
   entry: { open: boolean; tx?: Transaction };
   openEntry: (tx?: Transaction) => void;
   closeEntry: () => void;
@@ -64,11 +66,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(() => (document.documentElement.dataset.theme as Theme) || 'light');
   const [entry, setEntry] = useState<{ open: boolean; tx?: Transaction }>({ open: false });
   const [toastMsg, setToastMsg] = useState<{ id: number; text: string } | null>(null);
+  const [burst, setBurst] = useState<BurstPayload | null>(null);
   const [online, setOnline] = useState<boolean>(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
   const [syncing, setSyncing] = useState(false);
   const [pendingTxs, setPendingTxs] = useState<PendingTx[]>(() => readPendingTxs());
 
   const timer = useRef<number | undefined>(undefined);
+  const burstTimer = useRef<number | undefined>(undefined);
   const syncingRef = useRef(false);
   const sessionRef = useRef(session);
   sessionRef.current = session;
@@ -77,6 +81,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setToastMsg({ id: Date.now(), text });
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setToastMsg(null), 2400);
+  }, []);
+
+  const celebrate = useCallback((payload: Omit<BurstPayload, 'id'>) => {
+    setBurst({ ...payload, id: Date.now() });
+    window.clearTimeout(burstTimer.current);
+    burstTimer.current = window.setTimeout(() => setBurst(null), 1500);
   }, []);
 
   const bump = useCallback(() => setVersion((v) => v + 1), []);
@@ -274,6 +284,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     theme,
     toggleTheme: () => setTheme((t) => (t === 'dark' ? 'light' : 'dark')),
     toast,
+    celebrate,
     entry,
     openEntry: (tx) => setEntry({ open: true, tx }),
     closeEntry: () => setEntry((e) => ({ ...e, open: false })),
@@ -288,6 +299,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={value}>
       {children}
+      <SaveBurst burst={burst} />
       <div className="pointer-events-none fixed inset-x-0 top-0 z-[60] flex justify-center pt-safe">
         <AnimatePresence>
           {toastMsg && (

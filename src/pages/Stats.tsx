@@ -149,11 +149,11 @@ export default function Stats() {
                           </div>
                           <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-black/5 dark:bg-white/10">
                             <motion.div
-                              initial={{ width: 0 }}
-                              animate={{ width: `${pct * 100}%` }}
-                              transition={{ duration: 0.7, delay: i * 0.05 }}
-                              className="h-full rounded-full"
-                              style={{ background: c.color }}
+                              initial={{ scaleX: 0 }}
+                              animate={{ scaleX: pct }}
+                              transition={{ duration: 0.5, delay: Math.min(i * 0.04, 0.25), ease: [0.22, 1, 0.36, 1] }}
+                              style={{ transformOrigin: 'left', background: c.color }}
+                              className="h-full w-full rounded-full"
                             />
                           </div>
                         </div>
@@ -204,11 +204,11 @@ export default function Stats() {
                           </div>
                           <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-black/5 dark:bg-white/10">
                             <motion.div
-                              initial={{ width: 0 }}
-                              animate={{ width: `${pct * 100}%` }}
-                              transition={{ duration: 0.7 }}
-                              className="h-full rounded-full"
-                              style={{ background: m.color }}
+                              initial={{ scaleX: 0 }}
+                              animate={{ scaleX: pct }}
+                              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+                              style={{ transformOrigin: 'left', background: m.color }}
+                              className="h-full w-full rounded-full"
                             />
                           </div>
                         </div>

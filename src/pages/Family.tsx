@@ -119,7 +119,7 @@ export default function Family() {
                     setNameInput(family.name);
                     setEditingName(true);
                   }}
-                  className="glass grid size-9 place-items-center rounded-full"
+                  className="glass-tile grid size-9 place-items-center rounded-full transition-transform active:scale-90"
                   aria-label="修改家庭名称"
                 >
                   <Pencil size={15} />
@@ -206,12 +206,12 @@ export default function Family() {
           <p className="mt-1 text-xs text-muted">家人注册时选择「加入家庭」并填写邀请码，或直接打开邀请链接</p>
           <div className="num my-4 text-center text-4xl font-bold tracking-[0.35em] text-gradient">{family.inviteCode}</div>
           <div className="grid grid-cols-2 gap-2">
-            <button onClick={() => copy(family.inviteCode, '邀请码已复制')} className="glass flex items-center justify-center gap-1.5 rounded-2xl py-2.5 text-sm">
+            <button onClick={() => copy(family.inviteCode, '邀请码已复制')} className="glass-tile flex items-center justify-center gap-1.5 rounded-2xl py-2.5 text-sm font-medium transition-transform active:scale-95">
               <Copy size={15} /> 复制邀请码
             </button>
             <button
               onClick={() => copy(`${location.origin}/login?invite=${family.inviteCode}`, '邀请链接已复制')}
-              className="glass flex items-center justify-center gap-1.5 rounded-2xl py-2.5 text-sm"
+              className="glass-tile flex items-center justify-center gap-1.5 rounded-2xl py-2.5 text-sm font-medium transition-transform active:scale-95"
             >
               <Link2 size={15} /> 复制链接
             </button>

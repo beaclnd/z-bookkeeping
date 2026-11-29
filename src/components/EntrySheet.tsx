@@ -37,7 +37,7 @@ function nextExpr(e: string, k: string) {
 }
 
 export default function EntrySheet() {
-  const { entry, closeEntry, categories, toast, bump, session, online, enqueueTx } = useStore();
+  const { entry, closeEntry, categories, toast, celebrate, bump, session, online, enqueueTx } = useStore();
   const editing = entry.tx;
   const [type, setType] = useState<TxType>('expense');
   const [categoryId, setCategoryId] = useState<number | null>(null);
@@ -70,7 +70,7 @@ export default function EntrySheet() {
   };
 
   const press = (k: string) => {
-    navigator.vibrate?.(8);
+    navigator.vibrate?.(6);
     setExpr((e) => nextExpr(e, k));
   };
 
@@ -88,7 +88,7 @@ export default function EntrySheet() {
       setBusy(true);
       try {
         await api(`/transactions/${editing.id}`, 'PUT', { type, amount: cents, categoryId, note, date });
-        toast('已更新 ✨');
+        celebrate({ icon: selected.icon, color: selected.color, type, amount: cents });
         bump();
         closeEntry();
       } catch (e) {
@@ -100,7 +100,7 @@ export default function EntrySheet() {
     }
 
     const clientId = genClientId();
-    const saveOffline = (msg: string) => {
+    const saveOffline = () => {
       if (!session) return;
       enqueueTx({
         clientId,
@@ -116,24 +116,24 @@ export default function EntrySheet() {
         date,
         createdAt: Date.now(),
       });
-      toast(msg);
+      celebrate({ icon: selected.icon, color: selected.color, type, amount: cents, offline: true });
       closeEntry();
     };
 
     if (!online) {
-      saveOffline('已离线暂存，联网后自动同步 ☁️');
+      saveOffline();
       return;
     }
 
     setBusy(true);
     try {
       await api('/transactions', 'POST', { type, amount: cents, categoryId, note, date, clientId });
-      toast('记好啦 ✨');
+      celebrate({ icon: selected.icon, color: selected.color, type, amount: cents });
       bump();
       closeEntry();
     } catch (e) {
       if (e instanceof ApiError && e.status === 0) {
-        saveOffline('网络波动，已暂存本地，稍后自动同步 ☁️');
+        saveOffline();
       } else {
         toast((e as Error).message);
       }
@@ -154,7 +154,6 @@ export default function EntrySheet() {
     }
   }
 
-  // 桌面端键盘输入
   const submitRef = useRef(submit);
   submitRef.current = submit;
   useEffect(() => {
@@ -184,10 +183,11 @@ export default function EntrySheet() {
         <>
           <motion.div
             key="backdrop"
-            className="fixed inset-0 z-40 bg-black/30 backdrop-blur-[2px]"
+            className="fixed inset-0 z-40 bg-black/32"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
             onClick={closeEntry}
           />
           <motion.div
@@ -196,28 +196,36 @@ export default function EntrySheet() {
             initial={{ y: '100%' }}
             animate={{ y: 0 }}
             exit={{ y: '100%' }}
-            transition={{ type: 'spring', damping: 32, stiffness: 320 }}
+            transition={{ type: 'spring', damping: 34, stiffness: 360, mass: 0.85 }}
             drag="y"
             dragListener={false}
             dragControls={drag}
             dragConstraints={{ top: 0, bottom: 0 }}
-            dragElastic={{ top: 0, bottom: 0.6 }}
+            dragElastic={{ top: 0, bottom: 0.5 }}
             onDragEnd={(_, info) => {
-              if (info.offset.y > 120 || info.velocity.y > 600) closeEntry();
+              if (info.offset.y > 110 || info.velocity.y > 550) closeEntry();
             }}
           >
-            <div className="glass glass-strong rounded-t-[32px] px-4 pt-1 pb-safe">
-              <div className="flex cursor-grab touch-none justify-center py-2.5" onPointerDown={(e) => drag.start(e)}>
-                <div className="h-1.5 w-10 rounded-full bg-current opacity-20" />
+            <div className="glass-strong rounded-t-[30px] px-4 pt-1 pb-safe shadow-[0_-12px_40px_-10px_rgba(0,0,0,0.22)]">
+              {/* 顶部拖拽指示条 */}
+              <div className="flex cursor-grab touch-none justify-center py-2" onPointerDown={(e) => drag.start(e)}>
+                <div className="h-1 w-9 rounded-full bg-current opacity-20" />
               </div>
 
+              {/* 顶栏 */}
               <div className="mb-3 flex items-center justify-between gap-3">
-                <button onClick={closeEntry} className="glass grid size-9 place-items-center rounded-full" aria-label="关闭">
-                  <X size={18} />
+                <button
+                  type="button"
+                  onClick={closeEntry}
+                  className="glass-tile grid size-9 place-items-center rounded-full transition-transform active:scale-90"
+                  aria-label="关闭"
+                >
+                  <X size={17} />
                 </button>
                 <div className="w-44">
                   <Segmented
                     layoutId="entry-type"
+                    surface="tile"
                     value={type}
                     onChange={switchType}
                     options={[
@@ -227,54 +235,84 @@ export default function EntrySheet() {
                   />
                 </div>
                 {editing ? (
-                  <button onClick={remove} className="glass grid size-9 place-items-center rounded-full text-expense" aria-label="删除">
-                    <Trash2 size={17} />
+                  <button
+                    type="button"
+                    onClick={remove}
+                    className="glass-tile grid size-9 place-items-center rounded-full text-expense transition-transform active:scale-90"
+                    aria-label="删除"
+                  >
+                    <Trash2 size={16} />
                   </button>
                 ) : (
                   <div className="size-9" />
                 )}
               </div>
 
-              <div className="no-scrollbar grid max-h-[28vh] grid-cols-5 gap-1.5 overflow-y-auto pb-1">
+              {/* 分类图标网格（无嵌套 backdrop-filter，丝滑滚动） */}
+              <div className="no-scrollbar fade-mask-b grid max-h-[27vh] grid-cols-5 gap-y-1.5 overflow-y-auto pb-3">
                 {cats.map((c) => {
                   const active = c.id === categoryId;
                   return (
-                    <motion.button
+                    <button
                       key={c.id}
-                      whileTap={{ scale: 0.88 }}
-                      onClick={() => setCategoryId(c.id)}
-                      className="flex flex-col items-center gap-1 rounded-2xl py-1.5"
+                      type="button"
+                      onClick={() => {
+                        navigator.vibrate?.(5);
+                        setCategoryId(c.id);
+                      }}
+                      className="flex flex-col items-center gap-1 rounded-2xl py-1 transition-transform duration-150 active:scale-90"
                     >
                       <span
-                        className="grid size-11 place-items-center rounded-2xl text-xl transition-all duration-200"
+                        className="grid size-11 place-items-center rounded-[16px] text-xl transition-all duration-200"
                         style={{
-                          background: active ? c.color : c.color + '26',
-                          boxShadow: active ? `0 8px 20px -6px ${c.color}` : undefined,
-                          transform: active ? 'scale(1.08)' : undefined,
+                          background: active ? c.color : c.color + '24',
+                          boxShadow: active ? `0 8px 18px -5px ${c.color}aa` : undefined,
+                          transform: active ? 'scale(1.1) translateY(-1px)' : 'scale(1)',
                         }}
                       >
                         {c.icon}
                       </span>
-                      <span className={`text-[11px] ${active ? 'font-semibold' : 'text-muted'}`}>{c.name}</span>
-                    </motion.button>
+                      <span className={`text-[11px] transition-colors ${active ? 'font-semibold text-fg' : 'text-muted'}`}>
+                        {c.name}
+                      </span>
+                    </button>
                   );
                 })}
               </div>
 
-              <div className="glass mt-2 flex items-end justify-between gap-3 rounded-2xl px-4 py-3">
-                <div className="min-w-0 pb-1 text-xs text-muted">
-                  {selected ? `${selected.icon} ${selected.name}` : '选择分类'}
-                  {hasOp && <div className="num mt-0.5 truncate">{expr.replace(/-/g, '−')}</div>}
+              {/* 金额预览条（平滑切换分类徽章，打字零抖动） */}
+              <div className="glass-tile mt-1 flex items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5">
+                <div className="flex min-w-0 items-center gap-2">
+                  <AnimatePresence mode="popLayout" initial={false}>
+                    {selected && (
+                      <motion.span
+                        key={selected.id}
+                        initial={{ scale: 0.7, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        exit={{ scale: 0.7, opacity: 0 }}
+                        transition={{ type: 'spring', stiffness: 460, damping: 28 }}
+                        className="grid size-8 shrink-0 place-items-center rounded-xl text-base"
+                        style={{ background: selected.color + '28' }}
+                      >
+                        {selected.icon}
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
+                  <div className="min-w-0 leading-tight">
+                    <div className="truncate text-xs font-medium">{selected ? selected.name : '选择分类'}</div>
+                    {hasOp && <div className="num mt-0.5 truncate text-[11px] text-muted">{expr.replace(/-/g, '−')}</div>}
+                  </div>
                 </div>
-                <motion.div key={expr} initial={{ scale: 0.96 }} animate={{ scale: 1 }} className={`num text-3xl font-bold ${accent}`}>
-                  <span className="mr-0.5 text-lg">¥</span>
+                <div className={`num shrink-0 text-[28px] font-bold leading-none ${accent}`}>
+                  <span className="mr-0.5 text-base font-semibold">¥</span>
                   {hasOp ? money(cents) : expr || '0.00'}
-                </motion.div>
+                </div>
               </div>
 
+              {/* 日期与备注 */}
               <div className="mt-2 flex gap-2">
-                <label className="glass relative flex shrink-0 items-center gap-1.5 rounded-xl px-3 text-sm">
-                  <CalendarDays size={15} className="text-accent" />
+                <label className="glass-tile relative flex shrink-0 items-center gap-1.5 rounded-[14px] px-3 text-xs font-medium">
+                  <CalendarDays size={14} className="text-accent" />
                   {shortDay(date)}
                   <input
                     type="date"
@@ -291,23 +329,40 @@ export default function EntrySheet() {
                     className="absolute inset-0 opacity-0"
                   />
                 </label>
-                <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={60} placeholder="添加备注…" className="glass-input !py-2 text-sm" />
+                <input
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  maxLength={60}
+                  placeholder="添加备注…"
+                  className="glass-input !py-2 text-sm"
+                />
               </div>
 
-              <div className="mt-3 grid grid-cols-4 gap-2">
-                {KEYS.map((k) => (
-                  <motion.button
-                    key={k}
-                    whileTap={{ scale: 0.9 }}
-                    onClick={() => press(k)}
-                    className="glass num grid h-12 place-items-center rounded-2xl text-xl font-medium"
-                  >
-                    {k === 'del' ? <Delete size={20} /> : k === '-' ? '−' : k}
-                  </motion.button>
-                ))}
-                <motion.button whileTap={{ scale: 0.95 }} onClick={submit} disabled={busy} className="btn-primary col-span-2 h-12 text-base">
-                  {hasOp ? '=' : busy ? '保存中…' : editing ? '保存' : '完成'}
-                </motion.button>
+              {/* 轻量极速数字键盘（无嵌套 blur，60/120fps 跟手回弹） */}
+              <div className="mt-2.5 grid grid-cols-4 gap-2">
+                {KEYS.map((k) => {
+                  const isOp = k === '+' || k === '-' || k === 'del';
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => press(k)}
+                      className={`glass-tile num grid h-[46px] place-items-center rounded-[15px] text-lg font-semibold transition-transform duration-100 active:scale-92 ${
+                        isOp ? 'text-accent' : ''
+                      }`}
+                    >
+                      {k === 'del' ? <Delete size={19} /> : k === '-' ? '−' : k}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={submit}
+                  disabled={busy}
+                  className="btn-primary col-span-2 h-[46px] rounded-[15px] text-base"
+                >
+                  {hasOp ? '=' : busy ? '保存中…' : editing ? '保存修改' : '完成'}
+                </button>
               </div>
             </div>
           </motion.div>

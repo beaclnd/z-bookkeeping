@@ -90,6 +90,7 @@ function CategoryManager() {
         <div className="flex-1">
           <Segmented
             layoutId="cat-type"
+            surface="tile"
             value={type}
             onChange={setType}
             options={[
@@ -101,7 +102,7 @@ function CategoryManager() {
         <button
           type="button"
           onClick={syncDefaults}
-          className="glass flex shrink-0 items-center gap-1 rounded-full px-3 py-2 text-xs font-medium text-accent"
+          className="glass-tile flex shrink-0 items-center gap-1 rounded-full px-3 py-2 text-xs font-medium text-accent transition-transform active:scale-95"
         >
           <Sparkles size={13} /> 补全预设
         </button>
@@ -184,7 +185,7 @@ export default function Me() {
               setProfile({ nickname: user.nickname, color: user.color });
               toggle('profile');
             }}
-            className="glass grid size-9 place-items-center rounded-full"
+            className="glass-tile grid size-9 place-items-center rounded-full transition-transform active:scale-90"
             aria-label="编辑资料"
           >
             <Pencil size={15} />
