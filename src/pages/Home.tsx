@@ -7,6 +7,7 @@ import { api, ApiError } from '../api';
 import { cacheTransactions, readCachedTransactions, type PendingTx } from '../lib/offline';
 import { dayLabel, daysInMonth, money, thisMonth, today } from '../lib/format';
 import { AnimatedMoney, Avatar, Card, Empty, MemberChips, MonthSwitcher, Skeleton, fadeUp } from '../components/ui';
+import SwipeTxRow from '../components/SwipeTxRow';
 import type { Transaction } from '../types';
 
 type DisplayTx = (Transaction & { pending?: false }) | (PendingTx & { id: string; pending: true });
@@ -26,6 +27,7 @@ export default function Home() {
     month,
     memberFilter,
     version,
+    bump,
     openEntry,
     memberById,
     toast,
@@ -36,9 +38,11 @@ export default function Home() {
     syncPending,
   } = useStore();
   const [txs, setTxs] = useState<Transaction[] | null>(() => readCachedTransactions(month, memberFilter));
+  const [openSwipeId, setOpenSwipeId] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
+    setOpenSwipeId(null);
     const cached = readCachedTransactions(month, memberFilter);
     setTxs(cached);
 
@@ -253,22 +257,44 @@ export default function Home() {
                 {list.map((t) => {
                   const m = memberById(t.userId);
                   const mine = t.userId === user.id;
+                  const rowKey = String(t.id);
+                  const canDelete = Boolean(t.pending || mine);
+
+                  const handleDelete = async () => {
+                    if (t.pending) {
+                      removePendingTx(t.clientId);
+                      toast('已移除待同步账目');
+                      return;
+                    }
+                    if (!online) {
+                      toast('离线暂不支持删除已同步账目，联网后再试');
+                      return;
+                    }
+                    try {
+                      await api(`/transactions/${t.id}`, 'DELETE');
+                      setTxs((prev) => (prev ? prev.filter((item) => item.id !== t.id) : prev));
+                      toast('已删除');
+                      bump();
+                    } catch (e) {
+                      toast((e as Error).message);
+                    }
+                  };
+
                   return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => {
+                    <SwipeTxRow
+                      key={rowKey}
+                      canDelete={canDelete}
+                      isOpen={openSwipeId === rowKey}
+                      onOpenChange={(open) => setOpenSwipeId(open ? rowKey : openSwipeId === rowKey ? null : openSwipeId)}
+                      onTap={() => {
                         if (t.pending) {
-                          if (confirm('这笔离线账目尚未同步，要删除它吗？')) {
-                            removePendingTx(t.clientId);
-                            toast('已移除待同步账目');
-                          }
+                          toast('左滑可删除这笔待同步账目');
                           return;
                         }
                         if (mine) openEntry(t);
                         else toast(`这是 ${m?.nickname ?? '家人'} 记的账，只能查看哦`);
                       }}
-                      className="flex w-full items-center gap-3 px-3.5 py-3 text-left transition-transform duration-100 active:scale-[0.985]"
+                      onDelete={handleDelete}
                     >
                       <span
                         className="grid size-10 shrink-0 place-items-center rounded-[15px] text-lg"
@@ -292,7 +318,7 @@ export default function Home() {
                         {t.type === 'income' ? '+' : '-'}
                         {money(t.amount)}
                       </div>
-                    </button>
+                    </SwipeTxRow>
                   );
                 })}
               </div>

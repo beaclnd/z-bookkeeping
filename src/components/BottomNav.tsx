@@ -1,42 +1,46 @@
-import { NavLink } from 'react-router-dom';
-import { motion } from 'motion/react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { ChartPie, Plus, ReceiptText, UserRound, Users, type LucideIcon } from 'lucide-react';
 import { useStore } from '../store';
 
 function Tab({ to, label, Icon }: { to: string; label: string; Icon: LucideIcon }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const isActive = to === '/' ? location.pathname === '/' : location.pathname.startsWith(to);
+
   return (
-    <NavLink
-      to={to}
-      end
-      className="relative flex flex-col items-center justify-center gap-0.5 rounded-2xl py-2 transition-transform active:scale-92"
+    <button
+      type="button"
+      onClick={() => {
+        if (!isActive) navigate(to);
+      }}
+      className="relative flex h-12 flex-col items-center justify-center gap-0.5 rounded-2xl select-none"
     >
-      {({ isActive }) => (
-        <>
-          {isActive && (
-            <motion.span
-              layoutId="nav-active"
-              className="absolute inset-x-1.5 inset-y-1 rounded-2xl bg-accent/12 dark:bg-white/12"
-              transition={{ type: 'spring', stiffness: 480, damping: 36 }}
-            />
-          )}
-          <Icon
-            size={20}
-            strokeWidth={isActive ? 2.35 : 1.75}
-            className={`relative transition-colors ${isActive ? 'text-accent' : 'text-muted'}`}
-          />
-          <span className={`relative text-[10px] leading-tight transition-colors ${isActive ? 'font-semibold text-accent' : 'text-muted'}`}>
-            {label}
-          </span>
-        </>
-      )}
-    </NavLink>
+      <span
+        aria-hidden
+        className={`pointer-events-none absolute inset-x-1.5 inset-y-0.5 rounded-2xl transition-all duration-150 ${
+          isActive ? 'scale-100 bg-accent/14 opacity-100 dark:bg-white/14' : 'scale-90 opacity-0'
+        }`}
+      />
+      <Icon
+        size={20}
+        strokeWidth={isActive ? 2.35 : 1.75}
+        className={`pointer-events-none relative transition-colors duration-150 ${isActive ? 'text-accent' : 'text-muted'}`}
+      />
+      <span
+        className={`pointer-events-none relative text-[10px] leading-tight transition-colors duration-150 ${
+          isActive ? 'font-semibold text-accent' : 'text-muted'
+        }`}
+      >
+        {label}
+      </span>
+    </button>
   );
 }
 
 export default function BottomNav() {
   const { openEntry, entry } = useStore();
   return (
-    <nav className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-4 pb-safe">
+    <nav className="pointer-events-none fixed inset-x-0 bottom-0 z-40 translate-z-0 px-4 pb-safe">
       <div className="glass-strong pointer-events-auto mx-auto grid h-[62px] max-w-md grid-cols-5 items-center rounded-[28px] px-1.5 shadow-[0_12px_36px_-10px_rgba(88,70,180,0.28)]">
         <Tab to="/" label="明细" Icon={ReceiptText} />
         <Tab to="/stats" label="统计" Icon={ChartPie} />
@@ -50,7 +54,7 @@ export default function BottomNav() {
             <Plus
               size={26}
               strokeWidth={2.6}
-              className={`transition-transform duration-300 ${entry.open ? 'rotate-45' : 'rotate-0'}`}
+              className={`pointer-events-none transition-transform duration-300 ${entry.open ? 'rotate-45' : 'rotate-0'}`}
             />
           </button>
         </div>

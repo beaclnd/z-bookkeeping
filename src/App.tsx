@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
 import { useStore } from './store';
 import Background from './components/Background';
 import BottomNav from './components/BottomNav';
@@ -10,9 +10,13 @@ import { Skeleton } from './components/ui';
 import Login from './pages/Login';
 import Home from './pages/Home';
 
-const Stats = lazy(() => import('./pages/Stats'));
-const Family = lazy(() => import('./pages/Family'));
-const Me = lazy(() => import('./pages/Me'));
+const loadStats = () => import('./pages/Stats');
+const loadFamily = () => import('./pages/Family');
+const loadMe = () => import('./pages/Me');
+
+const Stats = lazy(loadStats);
+const Family = lazy(loadFamily);
+const Me = lazy(loadMe);
 
 function TabFallback() {
   return (
@@ -27,20 +31,26 @@ function TabFallback() {
 function Protected() {
   const { session } = useStore();
   const location = useLocation();
+
+  // 空闲时静默预加载其他 Tab 代码块，切换瞬间响应无卡顿
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      loadStats().catch(() => {});
+      loadFamily().catch(() => {});
+      loadMe().catch(() => {});
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   if (!session) return <Navigate to="/login" replace />;
   return (
     <>
       <main className="mx-auto min-h-lvh max-w-md px-4 pt-safe pb-nav-safe">
-        <motion.div
-          key={location.pathname}
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.18, ease: 'easeOut' }}
-        >
+        <div key={location.pathname} className="animate-page-in">
           <Suspense fallback={<TabFallback />}>
             <Outlet />
           </Suspense>
-        </motion.div>
+        </div>
       </main>
       <BottomNav />
       <EntrySheet />

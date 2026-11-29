@@ -358,7 +358,7 @@ export default function EntrySheet() {
         <>
           <motion.div
             key="backdrop"
-            className="fixed inset-0 z-40 bg-black/32"
+            className="fixed inset-0 z-50 bg-black/32"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -367,7 +367,7 @@ export default function EntrySheet() {
           />
           <motion.div
             key="sheet"
-            className="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-md"
+            className="fixed inset-x-0 bottom-0 z-[55] mx-auto max-w-md"
             initial={{ y: '100%' }}
             animate={{ y: 0 }}
             exit={{ y: '100%' }}
