@@ -31,7 +31,7 @@ function Ring({ pct, size = 148, stroke = 14 }: { pct: number; size?: number; st
         strokeDasharray={c}
         initial={{ strokeDashoffset: c }}
         animate={{ strokeDashoffset: c * (1 - Math.min(pct, 1)) }}
-        transition={{ duration: 0.45, ease: 'easeOut' }}
+        transition={{ duration: 0.85, ease: [0.22, 1, 0.36, 1] }}
       />
     </svg>
   );

@@ -132,7 +132,8 @@ export default function Stats() {
                         paddingAngle={2}
                         cornerRadius={6}
                         stroke="none"
-                        animationDuration={280}
+                        animationDuration={850}
+                        animationEasing="ease-out"
                       >
                         {pie.map((p) => (
                           <Cell key={p.name} fill={p.color} />
