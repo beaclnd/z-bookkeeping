@@ -81,7 +81,7 @@ export default function Login() {
           ]}
         />
 
-        <input className="glass-input" placeholder="用户名（字母/数字/下划线）" autoComplete="username" value={form.username} onChange={set('username')} required />
+        <input className="glass-input" placeholder="用户名（支持中文/字母/数字）" autoComplete="username" maxLength={20} value={form.username} onChange={set('username')} required />
         <input
           className="glass-input"
           type="password"

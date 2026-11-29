@@ -19,7 +19,8 @@ type C = Context<Env>;
 const COOKIE = 'zb_token';
 const MAX_AGE = 60 * 60 * 24 * 30; // 30 天
 const MAX_MEMBERS = 20;
-const USERNAME_RE = /^[a-zA-Z0-9_]{3,20}$/;
+const USERNAME_RE = /^[\u4e00-\u9fffa-zA-Z0-9_]{1,20}$/;
+const HAS_CJK_RE = /[\u4e00-\u9fff]/;
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH_RE = /^\d{4}-\d{2}$/;
@@ -176,8 +177,11 @@ app.post('/auth/register', async (c) => {
   await rateLimit(c, 'register', 5, 600);
   const b = await readJson(c);
   const db = c.env.DB;
-  const username = str(b.username, '用户名', 3, 20);
-  if (!USERNAME_RE.test(username)) throw fail('用户名只能包含字母、数字和下划线');
+  const username = str(b.username, '用户名', 1, 20);
+  if (!USERNAME_RE.test(username)) throw fail('用户名只能包含中文、字母、数字和下划线');
+  if (!HAS_CJK_RE.test(username) && username.length < 3) {
+    throw fail('纯英文/数字用户名至少 3 位（中文至少 1 个字）');
+  }
   const password = typeof b.password === 'string' ? b.password : '';
   if (password.length < 6 || password.length > 64) throw fail('密码长度需在 6-64 位之间');
   const nickname = str(b.nickname, '昵称', 1, 12);
