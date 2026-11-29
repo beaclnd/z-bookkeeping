@@ -398,6 +398,25 @@ app.delete('/categories/:id', async (c) => {
 
 /* ---------------- 账目 ---------------- */
 
+app.get('/notes/history', async (c) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT category_id AS categoryId, note, MAX(id) AS lastId
+     FROM transactions
+     WHERE family_id = ? AND user_id = ? AND note != ''
+     GROUP BY category_id, note
+     ORDER BY category_id, lastId DESC`,
+  )
+    .bind(c.get('fid'), c.get('uid'))
+    .all<{ categoryId: number; note: string }>();
+
+  const map: Record<number, string[]> = {};
+  for (const r of results) {
+    const arr = (map[r.categoryId] ??= []);
+    if (arr.length < 8) arr.push(r.note);
+  }
+  return c.json(map);
+});
+
 app.get('/transactions', async (c) => {
   const { start, end } = monthRange(c.req.query('month'));
   const userId = Number(c.req.query('userId')) || 0;

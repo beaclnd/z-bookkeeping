@@ -19,6 +19,7 @@ const PREFIX = 'zb:v1:';
 const SESSION_KEY = `${PREFIX}session`;
 const CATS_KEY = `${PREFIX}categories`;
 const QUEUE_KEY = `${PREFIX}pending_txs`;
+const NOTES_KEY = `${PREFIX}note_history`;
 const TX_PREFIX = `${PREFIX}tx:`;
 const STATS_PREFIX = `${PREFIX}stats:`;
 
@@ -64,6 +65,10 @@ export const cacheStats = (month: string, type: TxType, userId: number, data: St
 
 export const readPendingTxs = () => readJson<PendingTx[]>(QUEUE_KEY) ?? [];
 export const writePendingTxs = (list: PendingTx[]) => writeJson(QUEUE_KEY, list);
+
+export type NoteHistoryMap = Record<number, string[]>;
+export const readCachedNoteHistory = () => readJson<NoteHistoryMap>(NOTES_KEY) ?? {};
+export const cacheNoteHistory = (m: NoteHistoryMap) => writeJson(NOTES_KEY, m);
 
 export function clearUserCaches() {
   try {

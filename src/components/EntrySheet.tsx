@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useDragControls } from 'motion/react';
-import { CalendarDays, Delete, Trash2, X } from 'lucide-react';
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Delete, History, Trash2, X } from 'lucide-react';
 import { useStore } from '../store';
 import { api, ApiError } from '../api';
 import { genClientId } from '../lib/offline';
-import { money, shortDay, today } from '../lib/format';
+import { daysInMonth, money, monthLabel, shiftMonth, shortDay, thisMonth, toDateStr, today } from '../lib/format';
 import { Segmented } from './ui';
 import type { TxType } from '../types';
 
 const KEYS = ['7', '8', '9', 'del', '4', '5', '6', '+', '1', '2', '3', '-', '.', '0'];
+const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
 
 /** "12.5+3-1" -> 分 */
 function evaluate(expr: string) {
@@ -36,8 +37,152 @@ function nextExpr(e: string, k: string) {
   return e + k;
 }
 
+/** 适配移动端的毛玻璃日期选择面板（快捷按钮 + 拇指友好日历网格） */
+function DatePickerPanel({
+  value,
+  onSelect,
+  onClose,
+}: {
+  value: string;
+  onSelect: (d: string) => void;
+  onClose: () => void;
+}) {
+  const maxDate = today();
+  const maxMonth = thisMonth();
+  const [viewMonth, setViewMonth] = useState(() => value.slice(0, 7));
+
+  useEffect(() => {
+    setViewMonth(value.slice(0, 7));
+  }, [value]);
+
+  const quickDates = useMemo(() => {
+    const now = Date.now();
+    return [
+      { label: '今天', date: toDateStr(new Date(now)) },
+      { label: '昨天', date: toDateStr(new Date(now - 86400000)) },
+      { label: '前天', date: toDateStr(new Date(now - 86400000 * 2)) },
+    ];
+  }, []);
+
+  const cells = useMemo(() => {
+    const [y, m] = viewMonth.split('-').map(Number);
+    const firstDow = new Date(y, m - 1, 1).getDay();
+    const total = daysInMonth(viewMonth);
+    const list: (string | null)[] = Array.from({ length: firstDow }, () => null);
+    for (let d = 1; d <= total; d++) {
+      list.push(`${viewMonth}-${String(d).padStart(2, '0')}`);
+    }
+    return list;
+  }, [viewMonth]);
+
+  const pick = (d: string) => {
+    navigator.vibrate?.(5);
+    onSelect(d);
+    onClose();
+  };
+
+  return (
+    <motion.div
+      key="date-picker"
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 8 }}
+      transition={{ duration: 0.18, ease: 'easeOut' }}
+      className="glass-tile mt-2.5 rounded-[22px] p-3"
+    >
+      {/* 快捷选择：今天 / 昨天 / 前天 */}
+      <div className="mb-2.5 flex items-center justify-between gap-2">
+        <div className="flex gap-1.5">
+          {quickDates.map((q) => {
+            const active = value === q.date;
+            return (
+              <button
+                key={q.label}
+                type="button"
+                onClick={() => pick(q.date)}
+                className={`rounded-full px-3 py-1 text-xs font-medium transition-all active:scale-95 ${
+                  active ? 'btn-primary !rounded-full !shadow-none' : 'bg-black/5 text-muted dark:bg-white/10'
+                }`}
+              >
+                {q.label}
+              </button>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-full bg-black/5 px-2.5 py-1 text-xs font-medium text-muted active:scale-95 dark:bg-white/10"
+        >
+          返回键盘
+        </button>
+      </div>
+
+      {/* 月份切换 */}
+      <div className="mb-2 flex items-center justify-between px-1">
+        <button
+          type="button"
+          onClick={() => setViewMonth(shiftMonth(viewMonth, -1))}
+          className="grid size-8 place-items-center rounded-full hover:bg-black/5 active:scale-90 dark:hover:bg-white/10"
+          aria-label="上个月"
+        >
+          <ChevronLeft size={16} />
+        </button>
+        <span className="num text-sm font-semibold">{monthLabel(viewMonth)}</span>
+        <button
+          type="button"
+          disabled={viewMonth >= maxMonth}
+          onClick={() => setViewMonth(shiftMonth(viewMonth, 1))}
+          className="grid size-8 place-items-center rounded-full hover:bg-black/5 active:scale-90 disabled:opacity-25 dark:hover:bg-white/10"
+          aria-label="下个月"
+        >
+          <ChevronRight size={16} />
+        </button>
+      </div>
+
+      {/* 星期头 */}
+      <div className="mb-1 grid grid-cols-7 text-center text-[11px] font-medium text-muted">
+        {WEEKDAYS.map((w) => (
+          <span key={w} className="py-0.5">
+            {w}
+          </span>
+        ))}
+      </div>
+
+      {/* 日期网格 */}
+      <div className="grid grid-cols-7 gap-y-1 text-center">
+        {cells.map((d, idx) => {
+          if (!d) return <span key={`e-${idx}`} />;
+          const dayNum = Number(d.slice(8));
+          const isSelected = d === value;
+          const isToday = d === maxDate;
+          const disabled = d > maxDate;
+          return (
+            <button
+              key={d}
+              type="button"
+              disabled={disabled}
+              onClick={() => pick(d)}
+              className={`num relative mx-auto grid size-9 place-items-center rounded-full text-sm transition-transform active:scale-90 disabled:opacity-25 ${
+                isSelected
+                  ? 'btn-primary !rounded-full font-bold'
+                  : isToday
+                    ? 'font-bold text-accent ring-1 ring-accent/45'
+                    : 'font-medium hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              {dayNum}
+            </button>
+          );
+        })}
+      </div>
+    </motion.div>
+  );
+}
+
 export default function EntrySheet() {
-  const { entry, closeEntry, categories, toast, celebrate, bump, session, online, enqueueTx } = useStore();
+  const { entry, closeEntry, categories, toast, celebrate, bump, session, online, enqueueTx, noteHistory, rememberNote } =
+    useStore();
   const editing = entry.tx;
   const [type, setType] = useState<TxType>('expense');
   const [categoryId, setCategoryId] = useState<number | null>(null);
@@ -45,6 +190,9 @@ export default function EntrySheet() {
   const [note, setNote] = useState('');
   const [date, setDate] = useState(today());
   const [busy, setBusy] = useState(false);
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [noteFocused, setNoteFocused] = useState(false);
+  const noteInputRef = useRef<HTMLInputElement>(null);
   const drag = useDragControls();
 
   useEffect(() => {
@@ -56,11 +204,14 @@ export default function EntrySheet() {
     setExpr(tx ? centsToExpr(tx.amount) : '');
     setNote(tx?.note ?? '');
     setDate(tx?.date ?? today());
+    setShowDatePicker(false);
+    setNoteFocused(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entry.open, entry.tx]);
 
   const cats = useMemo(() => categories.filter((c) => c.type === type), [categories, type]);
   const selected = categories.find((c) => c.id === categoryId);
+  const categoryNotes = useMemo(() => (categoryId ? noteHistory[categoryId] ?? [] : []), [categoryId, noteHistory]);
   const hasOp = /[+-]/.test(expr);
   const cents = evaluate(expr);
 
@@ -74,6 +225,22 @@ export default function EntrySheet() {
     setExpr((e) => nextExpr(e, k));
   };
 
+  const finishNoteInput = () => {
+    noteInputRef.current?.blur();
+    setNoteFocused(false);
+  };
+
+  const toggleDatePicker = () => {
+    navigator.vibrate?.(5);
+    if (noteFocused) {
+      noteInputRef.current?.blur();
+      setNoteFocused(false);
+      setShowDatePicker(true);
+    } else {
+      setShowDatePicker((v) => !v);
+    }
+  };
+
   async function submit() {
     if (busy) return;
     if (hasOp) {
@@ -83,11 +250,14 @@ export default function EntrySheet() {
     if (cents <= 0) return toast('请输入金额');
     if (!categoryId || !selected) return toast('请选择分类');
 
+    const cleanNote = note.trim();
+
     if (editing) {
       if (!online) return toast('离线暂不支持修改已同步账目，联网后再试');
       setBusy(true);
       try {
-        await api(`/transactions/${editing.id}`, 'PUT', { type, amount: cents, categoryId, note, date });
+        await api(`/transactions/${editing.id}`, 'PUT', { type, amount: cents, categoryId, note: cleanNote, date });
+        rememberNote(categoryId, cleanNote);
         celebrate({ icon: selected.icon, color: selected.color, type, amount: cents });
         bump();
         closeEntry();
@@ -112,10 +282,11 @@ export default function EntrySheet() {
         categoryName: selected.name,
         categoryIcon: selected.icon,
         categoryColor: selected.color,
-        note: note.trim(),
+        note: cleanNote,
         date,
         createdAt: Date.now(),
       });
+      rememberNote(categoryId, cleanNote);
       celebrate({ icon: selected.icon, color: selected.color, type, amount: cents, offline: true });
       closeEntry();
     };
@@ -127,7 +298,8 @@ export default function EntrySheet() {
 
     setBusy(true);
     try {
-      await api('/transactions', 'POST', { type, amount: cents, categoryId, note, date, clientId });
+      await api('/transactions', 'POST', { type, amount: cents, categoryId, note: cleanNote, date, clientId });
+      rememberNote(categoryId, cleanNote);
       celebrate({ icon: selected.icon, color: selected.color, type, amount: cents });
       bump();
       closeEntry();
@@ -160,7 +332,10 @@ export default function EntrySheet() {
     if (!entry.open) return;
     const onKey = (ev: KeyboardEvent) => {
       if ((ev.target as HTMLElement)?.tagName === 'INPUT') {
-        if (ev.key === 'Enter') submitRef.current();
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          finishNoteInput();
+        }
         return;
       }
       if (/^[0-9.+-]$/.test(ev.key)) press(ev.key);
@@ -213,7 +388,7 @@ export default function EntrySheet() {
               </div>
 
               {/* 顶栏 */}
-              <div className="mb-3 flex items-center justify-between gap-3">
+              <div className="mb-2.5 flex items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={closeEntry}
@@ -248,40 +423,48 @@ export default function EntrySheet() {
                 )}
               </div>
 
-              {/* 分类图标网格（无嵌套 backdrop-filter，丝滑滚动） */}
-              <div className="no-scrollbar fade-mask-b grid max-h-[27vh] grid-cols-5 gap-y-1.5 overflow-y-auto pb-3">
-                {cats.map((c) => {
-                  const active = c.id === categoryId;
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => {
-                        navigator.vibrate?.(5);
-                        setCategoryId(c.id);
-                      }}
-                      className="flex flex-col items-center gap-1 rounded-2xl py-1 transition-transform duration-150 active:scale-90"
-                    >
-                      <span
-                        className="grid size-11 place-items-center rounded-[16px] text-xl transition-all duration-200"
-                        style={{
-                          background: active ? c.color : c.color + '24',
-                          boxShadow: active ? `0 8px 18px -5px ${c.color}aa` : undefined,
-                          transform: active ? 'scale(1.1) translateY(-1px)' : 'scale(1)',
+              {/* 分类图标网格（输入备注聚焦时自动收起，防止与手机系统键盘争抢空间） */}
+              {!noteFocused && (
+                <div className="no-scrollbar fade-mask-b grid max-h-[25vh] grid-cols-5 gap-y-1.5 overflow-y-auto pb-3">
+                  {cats.map((c) => {
+                    const active = c.id === categoryId;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          navigator.vibrate?.(5);
+                          setCategoryId(c.id);
                         }}
+                        className="flex flex-col items-center gap-1 rounded-2xl py-1 transition-transform duration-150 active:scale-90"
                       >
-                        {c.icon}
-                      </span>
-                      <span className={`text-[11px] transition-colors ${active ? 'font-semibold text-fg' : 'text-muted'}`}>
-                        {c.name}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+                        <span
+                          className="grid size-11 place-items-center rounded-[16px] text-xl transition-all duration-200"
+                          style={{
+                            background: active ? c.color : c.color + '24',
+                            boxShadow: active ? `0 8px 18px -5px ${c.color}aa` : undefined,
+                            transform: active ? 'scale(1.1) translateY(-1px)' : 'scale(1)',
+                          }}
+                        >
+                          {c.icon}
+                        </span>
+                        <span className={`text-[11px] transition-colors ${active ? 'font-semibold text-fg' : 'text-muted'}`}>
+                          {c.name}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
-              {/* 金额预览条（平滑切换分类徽章，打字零抖动） */}
-              <div className="glass-tile mt-1 flex items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5">
+              {/* 金额预览条（点击可收起备注键盘回到数字键盘） */}
+              <div
+                onClick={() => {
+                  if (noteFocused) finishNoteInput();
+                  if (showDatePicker) setShowDatePicker(false);
+                }}
+                className="glass-tile mt-1 flex items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5"
+              >
                 <div className="flex min-w-0 items-center gap-2">
                   <AnimatePresence mode="popLayout" initial={false}>
                     {selected && (
@@ -309,61 +492,130 @@ export default function EntrySheet() {
                 </div>
               </div>
 
-              {/* 日期与备注 */}
-              <div className="mt-2 flex gap-2">
-                <label className="glass-tile relative flex shrink-0 items-center gap-1.5 rounded-[14px] px-3 text-xs font-medium">
-                  <CalendarDays size={14} className="text-accent" />
-                  {shortDay(date)}
-                  <input
-                    type="date"
-                    value={date}
-                    max={today()}
-                    onChange={(e) => e.target.value && setDate(e.target.value)}
-                    onClick={(e) => {
-                      try {
-                        e.currentTarget.showPicker();
-                      } catch {
-                        /* 不支持则使用默认行为 */
-                      }
-                    }}
-                    className="absolute inset-0 opacity-0"
-                  />
-                </label>
-                <input
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  maxLength={60}
-                  placeholder="添加备注…"
-                  className="glass-input !py-2 text-sm"
-                />
-              </div>
-
-              {/* 轻量极速数字键盘（无嵌套 blur，60/120fps 跟手回弹） */}
-              <div className="mt-2.5 grid grid-cols-4 gap-2">
-                {KEYS.map((k) => {
-                  const isOp = k === '+' || k === '-' || k === 'del';
-                  return (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => press(k)}
-                      className={`glass-tile num grid h-[46px] place-items-center rounded-[15px] text-lg font-semibold transition-transform duration-100 active:scale-92 ${
-                        isOp ? 'text-accent' : ''
-                      }`}
-                    >
-                      {k === 'del' ? <Delete size={19} /> : k === '-' ? '−' : k}
-                    </button>
-                  );
-                })}
+              {/* 日期选择按钮 + 备注输入框 */}
+              <div className="mt-2 flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={submit}
-                  disabled={busy}
-                  className="btn-primary col-span-2 h-[46px] rounded-[15px] text-base"
+                  onPointerDown={(e) => {
+                    // 在输入备注弹出系统键盘时，阻止先 blur 导致视口位移错点
+                    if (noteFocused) e.preventDefault();
+                  }}
+                  onClick={toggleDatePicker}
+                  className={`glass-tile flex h-10 shrink-0 items-center gap-1.5 rounded-[14px] px-3 text-xs font-medium transition-all active:scale-95 ${
+                    showDatePicker ? 'ring-2 ring-accent/55 text-accent' : ''
+                  }`}
                 >
-                  {hasOp ? '=' : busy ? '保存中…' : editing ? '保存修改' : '完成'}
+                  <CalendarDays size={14} className="text-accent" />
+                  <span>{shortDay(date)}</span>
                 </button>
+
+                <div className="relative flex-1">
+                  <input
+                    ref={noteInputRef}
+                    value={note}
+                    onFocus={() => {
+                      setShowDatePicker(false);
+                      setNoteFocused(true);
+                    }}
+                    onBlur={() => setNoteFocused(false)}
+                    onChange={(e) => setNote(e.target.value)}
+                    maxLength={60}
+                    enterKeyHint="done"
+                    placeholder="添加备注…"
+                    className="glass-input !h-10 !py-0 !pr-8 text-sm"
+                  />
+                  {note && (
+                    <button
+                      type="button"
+                      aria-label="清空备注"
+                      onPointerDown={(e) => e.preventDefault()}
+                      onClick={() => setNote('')}
+                      className="absolute top-1/2 right-2 grid size-5 -translate-y-1/2 place-items-center rounded-full bg-black/10 text-muted dark:bg-white/15"
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
+
+                {noteFocused && (
+                  <button
+                    type="button"
+                    onPointerDown={(e) => e.preventDefault()}
+                    onClick={finishNoteInput}
+                    className="btn-primary flex h-10 shrink-0 items-center gap-1 !rounded-[14px] px-3 text-xs"
+                  >
+                    <Check size={14} /> 确定
+                  </button>
+                )}
               </div>
+
+              {/* 当前分类的历史备注快速复用（横向滚动，点一下即填入） */}
+              {categoryNotes.length > 0 && (
+                <div className="no-scrollbar mt-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  <History size={12} className="shrink-0 text-muted" />
+                  {categoryNotes.map((h) => {
+                    const active = note.trim() === h;
+                    return (
+                      <button
+                        key={h}
+                        type="button"
+                        onPointerDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          navigator.vibrate?.(5);
+                          setNote(active ? '' : h);
+                        }}
+                        className={`shrink-0 rounded-full px-2.5 py-1 text-xs transition-all active:scale-95 ${
+                          active
+                            ? 'bg-accent/18 font-semibold text-accent ring-1 ring-accent/40'
+                            : 'glass-tile text-muted'
+                        }`}
+                      >
+                        {h}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* 底部交互区：日期面板 / 备注输入时隐藏数字键盘（彻底杜绝手机键盘错位误触） / 数字键盘 */}
+              <AnimatePresence mode="wait" initial={false}>
+                {showDatePicker ? (
+                  <DatePickerPanel value={date} onSelect={setDate} onClose={() => setShowDatePicker(false)} />
+                ) : !noteFocused ? (
+                  <motion.div
+                    key="keypad"
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.14 }}
+                    className="mt-2.5 grid grid-cols-4 gap-2"
+                  >
+                    {KEYS.map((k) => {
+                      const isOp = k === '+' || k === '-' || k === 'del';
+                      return (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() => press(k)}
+                          className={`glass-tile num grid h-[46px] place-items-center rounded-[15px] text-lg font-semibold transition-transform duration-100 active:scale-92 ${
+                            isOp ? 'text-accent' : ''
+                          }`}
+                        >
+                          {k === 'del' ? <Delete size={19} /> : k === '-' ? '−' : k}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={submit}
+                      disabled={busy}
+                      className="btn-primary col-span-2 h-[46px] rounded-[15px] text-base"
+                    >
+                      {hasOp ? '=' : busy ? '保存中…' : editing ? '保存修改' : '完成'}
+                    </button>
+                  </motion.div>
+                ) : null}
+              </AnimatePresence>
             </div>
           </motion.div>
         </>

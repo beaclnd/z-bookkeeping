@@ -5,12 +5,15 @@ import { thisMonth } from './lib/format';
 import SaveBurst, { type BurstPayload } from './components/SaveBurst';
 import {
   cacheCategories,
+  cacheNoteHistory,
   cacheSession,
   clearUserCaches,
   readCachedCategories,
+  readCachedNoteHistory,
   readCachedSession,
   readPendingTxs,
   writePendingTxs,
+  type NoteHistoryMap,
   type PendingTx,
 } from './lib/offline';
 import type { Category, Member, Session, Transaction } from './types';
@@ -46,6 +49,8 @@ interface Store {
   enqueueTx: (tx: PendingTx) => void;
   removePendingTx: (clientId: string) => void;
   syncPending: (opts?: { silent?: boolean }) => Promise<void>;
+  noteHistory: NoteHistoryMap;
+  rememberNote: (categoryId: number, note: string) => void;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -70,6 +75,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [online, setOnline] = useState<boolean>(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
   const [syncing, setSyncing] = useState(false);
   const [pendingTxs, setPendingTxs] = useState<PendingTx[]>(() => readPendingTxs());
+  const [noteHistory, setNoteHistory] = useState<NoteHistoryMap>(() => readCachedNoteHistory());
 
   const timer = useRef<number | undefined>(undefined);
   const burstTimer = useRef<number | undefined>(undefined);
@@ -90,6 +96,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const bump = useCallback(() => setVersion((v) => v + 1), []);
+
+  const reloadNoteHistory = useCallback(async () => {
+    try {
+      const map = await api<NoteHistoryMap>('/notes/history');
+      setNoteHistory(map);
+      cacheNoteHistory(map);
+    } catch {
+      /* 离线时沿用本地缓存 */
+    }
+  }, []);
+
+  const rememberNote = useCallback((categoryId: number, rawNote: string) => {
+    const note = rawNote.trim();
+    if (!note) return;
+    setNoteHistory((prev) => {
+      const list = [note, ...(prev[categoryId] ?? []).filter((n) => n !== note)].slice(0, 8);
+      const next = { ...prev, [categoryId]: list };
+      cacheNoteHistory(next);
+      return next;
+    });
+  }, []);
 
   const reloadCategories = useCallback(async () => {
     try {
@@ -200,7 +227,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       sessionRef.current = s;
       cacheSession(s);
       setOnline(true);
-      await reloadCategories();
+      await Promise.all([reloadCategories(), reloadNoteHistory()]);
     } catch (err) {
       if (err instanceof ApiError && err.status === 0) {
         // 离线冷启动：保留本地缓存的登录态和分类，支持离线查看与记账
@@ -211,17 +238,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           sessionRef.current = cached;
           const cachedCats = readCachedCategories();
           if (cachedCats.length) setCategories(cachedCats);
+          setNoteHistory(readCachedNoteHistory());
         }
       } else {
         setSession(null);
         sessionRef.current = null;
         clearUserCaches();
         setPendingTxs([]);
+        setNoteHistory({});
       }
     } finally {
       setLoading(false);
     }
-  }, [reloadCategories]);
+  }, [reloadCategories, reloadNoteHistory]);
 
   useEffect(() => {
     refreshSession().then(() => syncPending({ silent: true }));
@@ -270,6 +299,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setSession(null);
       sessionRef.current = null;
       setPendingTxs([]);
+      setNoteHistory({});
       setMemberFilter(0);
     },
     categories,
@@ -294,6 +324,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     enqueueTx,
     removePendingTx,
     syncPending,
+    noteHistory,
+    rememberNote,
   };
 
   return (

@@ -46,15 +46,21 @@
   color-scheme: dark;
 }
 
-html,
+html {
+  background: var(--base);
+  min-height: 100%;
+  min-height: 100lvh;
+}
+
 body,
 #root {
-  min-height: 100%;
+  min-height: 100dvh;
+  min-height: 100lvh;
 }
 
 body {
   margin: 0;
-  background: var(--base);
+  background: transparent;
   color: var(--fg);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei', sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -83,10 +89,14 @@ a:focus:not(:focus-visible) {
   outline: none;
 }
 
-/* ---------- 零重绘高性能流光极光背景（无大面积 filter: blur 逐帧重算） ---------- */
+/* ---------- 零重绘高性能流光极光背景（铺满含安全区在内的完整视口） ---------- */
 .bg-scene {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  min-height: 100lvh;
   z-index: -1;
   pointer-events: none;
   background-color: var(--base);
@@ -193,6 +203,7 @@ a:focus:not(:focus-visible) {
 
 .pb-safe { padding-bottom: max(env(safe-area-inset-bottom), 0.75rem); }
 .pt-safe { padding-top: max(env(safe-area-inset-top), 0.75rem); }
+.pb-nav-safe { padding-bottom: calc(6.5rem + env(safe-area-inset-bottom)); }
 
 .fade-mask-b {
   -webkit-mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);

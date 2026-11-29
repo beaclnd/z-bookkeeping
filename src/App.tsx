@@ -30,7 +30,7 @@ function Protected() {
   if (!session) return <Navigate to="/login" replace />;
   return (
     <>
-      <main className="mx-auto max-w-md px-4 pt-safe pb-28">
+      <main className="mx-auto min-h-lvh max-w-md px-4 pt-safe pb-nav-safe">
         <motion.div
           key={location.pathname}
           initial={{ opacity: 0, y: 6 }}
