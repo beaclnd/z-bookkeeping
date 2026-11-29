@@ -1,7 +1,17 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { api } from './api';
+import { api, ApiError } from './api';
 import { thisMonth } from './lib/format';
+import {
+  cacheCategories,
+  cacheSession,
+  clearUserCaches,
+  readCachedCategories,
+  readCachedSession,
+  readPendingTxs,
+  writePendingTxs,
+  type PendingTx,
+} from './lib/offline';
 import type { Category, Member, Session, Transaction } from './types';
 
 type Theme = 'light' | 'dark';
@@ -13,7 +23,7 @@ interface Store {
   logout: () => Promise<void>;
   categories: Category[];
   reloadCategories: () => Promise<void>;
-  /** 数据版本号，增删改账目后 +1，页面据此刷新 */
+  /** 数据版本号，增删改账目或离线同步后 +1，页面据此刷新 */
   version: number;
   bump: () => void;
   month: string;
@@ -28,6 +38,12 @@ interface Store {
   entry: { open: boolean; tx?: Transaction };
   openEntry: (tx?: Transaction) => void;
   closeEntry: () => void;
+  online: boolean;
+  syncing: boolean;
+  pendingTxs: PendingTx[];
+  enqueueTx: (tx: PendingTx) => void;
+  removePendingTx: (clientId: string) => void;
+  syncPending: (opts?: { silent?: boolean }) => Promise<void>;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -39,45 +55,192 @@ export function useStore() {
 }
 
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSession] = useState<Session | null>(() => readCachedSession());
   const [loading, setLoading] = useState(true);
-  const [categories, setCategories] = useState<Category[]>([]);
+  const [categories, setCategories] = useState<Category[]>(() => readCachedCategories());
   const [version, setVersion] = useState(0);
   const [month, setMonth] = useState(thisMonth());
   const [memberFilter, setMemberFilter] = useState(0);
   const [theme, setTheme] = useState<Theme>(() => (document.documentElement.dataset.theme as Theme) || 'light');
   const [entry, setEntry] = useState<{ open: boolean; tx?: Transaction }>({ open: false });
   const [toastMsg, setToastMsg] = useState<{ id: number; text: string } | null>(null);
+  const [online, setOnline] = useState<boolean>(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  const [syncing, setSyncing] = useState(false);
+  const [pendingTxs, setPendingTxs] = useState<PendingTx[]>(() => readPendingTxs());
+
   const timer = useRef<number | undefined>(undefined);
+  const syncingRef = useRef(false);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
 
   const toast = useCallback((text: string) => {
     setToastMsg({ id: Date.now(), text });
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setToastMsg(null), 2200);
+    timer.current = window.setTimeout(() => setToastMsg(null), 2400);
   }, []);
 
+  const bump = useCallback(() => setVersion((v) => v + 1), []);
+
   const reloadCategories = useCallback(async () => {
-    setCategories(await api<Category[]>('/categories'));
+    try {
+      const list = await api<Category[]>('/categories');
+      setCategories(list);
+      cacheCategories(list);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 0) {
+        const cached = readCachedCategories();
+        if (cached.length) setCategories(cached);
+        return;
+      }
+      throw err;
+    }
   }, []);
+
+  const enqueueTx = useCallback(
+    (tx: PendingTx) => {
+      setPendingTxs((prev) => {
+        const next = [...prev, tx];
+        writePendingTxs(next);
+        return next;
+      });
+      bump();
+    },
+    [bump],
+  );
+
+  const removePendingTx = useCallback(
+    (clientId: string) => {
+      setPendingTxs((prev) => {
+        const next = prev.filter((p) => p.clientId !== clientId);
+        writePendingTxs(next);
+        return next;
+      });
+      bump();
+    },
+    [bump],
+  );
+
+  const syncPending = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      if (syncingRef.current) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      const currentSession = sessionRef.current;
+      if (!currentSession) return;
+
+      const all = readPendingTxs();
+      const mine = all.filter((p) => p.familyId === currentSession.family.id && p.userId === currentSession.user.id);
+      if (mine.length === 0) return;
+
+      syncingRef.current = true;
+      setSyncing(true);
+      let synced = 0;
+      let dropped = 0;
+      const doneIds = new Set<string>();
+
+      try {
+        for (const item of mine) {
+          try {
+            await api('/transactions', 'POST', {
+              type: item.type,
+              amount: item.amount,
+              categoryId: item.categoryId,
+              note: item.note,
+              date: item.date,
+              clientId: item.clientId,
+            });
+            doneIds.add(item.clientId);
+            synced++;
+          } catch (err) {
+            if (err instanceof ApiError && (err.status === 0 || err.status >= 500 || err.status === 429)) {
+              // 网络异常或服务暂时不可用，停止本轮同步，稍后自动重试
+              break;
+            }
+            if (err instanceof ApiError && err.status === 401) {
+              break;
+            }
+            // 其他 4xx（例如分类已被删除），移除该异常条目避免阻塞后续同步
+            doneIds.add(item.clientId);
+            dropped++;
+          }
+        }
+      } finally {
+        if (doneIds.size > 0) {
+          const remaining = readPendingTxs().filter((p) => !doneIds.has(p.clientId));
+          writePendingTxs(remaining);
+          setPendingTxs(remaining);
+          bump();
+        }
+        syncingRef.current = false;
+        setSyncing(false);
+      }
+
+      if (synced > 0) {
+        toast(`已自动同步 ${synced} 笔离线账目 ✨`);
+      } else if (dropped > 0 && !opts?.silent) {
+        toast(`有 ${dropped} 笔离线账目因分类变动未能同步`);
+      }
+    },
+    [bump, toast],
+  );
 
   const refreshSession = useCallback(async () => {
     try {
       const s = await api<Session>('/me');
       setSession(s);
+      sessionRef.current = s;
+      cacheSession(s);
+      setOnline(true);
       await reloadCategories();
-    } catch {
-      setSession(null);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 0) {
+        // 离线冷启动：保留本地缓存的登录态和分类，支持离线查看与记账
+        setOnline(false);
+        const cached = readCachedSession();
+        if (cached) {
+          setSession(cached);
+          sessionRef.current = cached;
+          const cachedCats = readCachedCategories();
+          if (cachedCats.length) setCategories(cachedCats);
+        }
+      } else {
+        setSession(null);
+        sessionRef.current = null;
+        clearUserCaches();
+        setPendingTxs([]);
+      }
     } finally {
       setLoading(false);
     }
   }, [reloadCategories]);
 
   useEffect(() => {
-    refreshSession();
-    const onUnauthorized = () => setSession(null);
+    refreshSession().then(() => syncPending({ silent: true }));
+    const onUnauthorized = () => {
+      setSession(null);
+      sessionRef.current = null;
+    };
+    const onOnline = () => {
+      setOnline(true);
+      refreshSession().then(() => syncPending());
+    };
+    const onOffline = () => setOnline(false);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        syncPending({ silent: true });
+      }
+    };
+
     window.addEventListener('zb:unauthorized', onUnauthorized);
-    return () => window.removeEventListener('zb:unauthorized', onUnauthorized);
-  }, [refreshSession]);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('zb:unauthorized', onUnauthorized);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [refreshSession, syncPending]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -93,13 +256,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     refreshSession,
     logout: async () => {
       await api('/auth/logout', 'POST').catch(() => {});
+      clearUserCaches();
       setSession(null);
+      sessionRef.current = null;
+      setPendingTxs([]);
       setMemberFilter(0);
     },
     categories,
     reloadCategories,
     version,
-    bump: () => setVersion((v) => v + 1),
+    bump,
     month,
     setMonth,
     memberFilter,
@@ -111,6 +277,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     entry,
     openEntry: (tx) => setEntry({ open: true, tx }),
     closeEntry: () => setEntry((e) => ({ ...e, open: false })),
+    online,
+    syncing,
+    pendingTxs,
+    enqueueTx,
+    removePendingTx,
+    syncPending,
   };
 
   return (

@@ -1,0 +1,79 @@
+import type { Category, Session, Stats, Transaction, TxType } from '../types';
+
+export interface PendingTx {
+  clientId: string;
+  familyId: number;
+  userId: number;
+  type: TxType;
+  amount: number;
+  categoryId: number;
+  categoryName: string;
+  categoryIcon: string;
+  categoryColor: string;
+  note: string;
+  date: string;
+  createdAt: number;
+}
+
+const PREFIX = 'zb:v1:';
+const SESSION_KEY = `${PREFIX}session`;
+const CATS_KEY = `${PREFIX}categories`;
+const QUEUE_KEY = `${PREFIX}pending_txs`;
+const TX_PREFIX = `${PREFIX}tx:`;
+const STATS_PREFIX = `${PREFIX}stats:`;
+
+function readJson<T>(key: string): T | null {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeJson(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* ignore storage quota or private mode errors */
+  }
+}
+
+export function genClientId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `tx-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export const readCachedSession = () => readJson<Session>(SESSION_KEY);
+export const cacheSession = (s: Session) => writeJson(SESSION_KEY, s);
+
+export const readCachedCategories = () => readJson<Category[]>(CATS_KEY) ?? [];
+export const cacheCategories = (c: Category[]) => writeJson(CATS_KEY, c);
+
+export const readCachedTransactions = (month: string, userId: number) =>
+  readJson<Transaction[]>(`${TX_PREFIX}${month}:${userId}`);
+export const cacheTransactions = (month: string, userId: number, list: Transaction[]) =>
+  writeJson(`${TX_PREFIX}${month}:${userId}`, list);
+
+export const readCachedStats = (month: string, type: TxType, userId: number) =>
+  readJson<Stats>(`${STATS_PREFIX}${month}:${type}:${userId}`);
+export const cacheStats = (month: string, type: TxType, userId: number, data: Stats) =>
+  writeJson(`${STATS_PREFIX}${month}:${type}:${userId}`, data);
+
+export const readPendingTxs = () => readJson<PendingTx[]>(QUEUE_KEY) ?? [];
+export const writePendingTxs = (list: PendingTx[]) => writeJson(QUEUE_KEY, list);
+
+export function clearUserCaches() {
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(PREFIX)) keys.push(k);
+    }
+    for (const k of keys) localStorage.removeItem(k);
+  } catch {
+    /* ignore */
+  }
+}

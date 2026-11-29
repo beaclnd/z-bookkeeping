@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'motion/react';
+import { CloudOff, RefreshCw } from 'lucide-react';
 import { useStore } from '../store';
-import { api } from '../api';
+import { api, ApiError } from '../api';
+import { cacheTransactions, readCachedTransactions, type PendingTx } from '../lib/offline';
 import { dayLabel, daysInMonth, money, thisMonth, today } from '../lib/format';
 import { Avatar, Card, Empty, MemberChips, MonthSwitcher, Skeleton, fadeUp } from '../components/ui';
 import type { Transaction } from '../types';
+
+type DisplayTx = (Transaction & { pending?: false }) | (PendingTx & { id: string; pending: true });
 
 function greeting() {
   const h = new Date().getHours();
@@ -17,32 +21,85 @@ function greeting() {
 }
 
 export default function Home() {
-  const { session, month, memberFilter, version, openEntry, memberById, toast } = useStore();
-  const [txs, setTxs] = useState<Transaction[] | null>(null);
+  const {
+    session,
+    month,
+    memberFilter,
+    version,
+    openEntry,
+    memberById,
+    toast,
+    online,
+    syncing,
+    pendingTxs,
+    removePendingTx,
+    syncPending,
+  } = useStore();
+  const [txs, setTxs] = useState<Transaction[] | null>(() => readCachedTransactions(month, memberFilter));
 
   useEffect(() => {
     let alive = true;
-    setTxs(null);
+    const cached = readCachedTransactions(month, memberFilter);
+    setTxs(cached);
+
+    if (!online) {
+      if (!cached) setTxs([]);
+      return;
+    }
+
     api<Transaction[]>(`/transactions?month=${month}&userId=${memberFilter}`)
-      .then((r) => alive && setTxs(r))
-      .catch((e) => alive && (setTxs([]), toast(e.message)));
+      .then((r) => {
+        if (!alive) return;
+        setTxs(r);
+        cacheTransactions(month, memberFilter, r);
+      })
+      .catch((e) => {
+        if (!alive) return;
+        if (e instanceof ApiError && e.status === 0) {
+          setTxs(cached ?? []);
+        } else {
+          setTxs(cached ?? []);
+          toast(e.message);
+        }
+      });
     return () => {
       alive = false;
     };
-  }, [month, memberFilter, version, toast]);
+  }, [month, memberFilter, version, online, toast]);
+
+  const familyPending = useMemo(
+    () => (session ? pendingTxs.filter((p) => p.familyId === session.family.id) : []),
+    [pendingTxs, session],
+  );
+
+  const visiblePending = useMemo<DisplayTx[]>(
+    () =>
+      familyPending
+        .filter((p) => p.date.startsWith(month) && (memberFilter === 0 || p.userId === memberFilter))
+        .slice()
+        .reverse()
+        .map((p) => ({ ...p, id: `pending:${p.clientId}`, pending: true as const })),
+    [familyPending, month, memberFilter],
+  );
+
+  const merged = useMemo<DisplayTx[]>(() => {
+    const synced: DisplayTx[] = (txs ?? []).map((t) => ({ ...t, pending: false as const }));
+    return [...visiblePending, ...synced];
+  }, [visiblePending, txs]);
 
   const { expense, income } = useMemo(() => {
     let expense = 0;
     let income = 0;
-    for (const t of txs ?? []) t.type === 'expense' ? (expense += t.amount) : (income += t.amount);
+    for (const t of merged) t.type === 'expense' ? (expense += t.amount) : (income += t.amount);
     return { expense, income };
-  }, [txs]);
+  }, [merged]);
 
   const groups = useMemo(() => {
-    const map = new Map<string, Transaction[]>();
-    for (const t of txs ?? []) map.set(t.date, [...(map.get(t.date) ?? []), t]);
+    const map = new Map<string, DisplayTx[]>();
+    const sorted = [...merged].sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? 1 : -1));
+    for (const t of sorted) map.set(t.date, [...(map.get(t.date) ?? []), t]);
     return [...map.entries()];
-  }, [txs]);
+  }, [merged]);
 
   if (!session) return null;
   const { user, family } = session;
@@ -69,6 +126,36 @@ export default function Home() {
         <MonthSwitcher />
       </div>
       <MemberChips />
+
+      {(!online || familyPending.length > 0) && (
+        <div className="glass flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-xs">
+          <div className="flex items-center gap-2 text-muted">
+            {!online ? (
+              <>
+                <CloudOff size={15} className="shrink-0 text-amber-500" />
+                <span>
+                  当前离线 · 记账会先保存在本地
+                  {familyPending.length > 0 ? `（${familyPending.length} 笔待同步）` : ''}
+                </span>
+              </>
+            ) : (
+              <>
+                <RefreshCw size={14} className={`shrink-0 text-accent ${syncing ? 'animate-spin' : ''}`} />
+                <span>{syncing ? `正在同步 ${familyPending.length} 笔离线账目…` : `有 ${familyPending.length} 笔离线账目待同步`}</span>
+              </>
+            )}
+          </div>
+          {online && familyPending.length > 0 && (
+            <button
+              onClick={() => syncPending()}
+              disabled={syncing}
+              className="shrink-0 rounded-full bg-accent/15 px-3 py-1 font-medium text-accent disabled:opacity-50"
+            >
+              {syncing ? '同步中' : '立即同步'}
+            </button>
+          )}
+        </div>
+      )}
 
       <motion.div {...fadeUp}>
         <Card className="relative overflow-hidden !p-5">
@@ -115,7 +202,7 @@ export default function Home() {
         </Card>
       </motion.div>
 
-      {txs === null ? (
+      {txs === null && visiblePending.length === 0 ? (
         <div className="space-y-3">
           <Skeleton className="h-24" />
           <Skeleton className="h-40" />
@@ -148,14 +235,31 @@ export default function Home() {
                     <motion.button
                       key={t.id}
                       whileTap={{ scale: 0.98 }}
-                      onClick={() => (mine ? openEntry(t) : toast(`这是 ${m?.nickname ?? '家人'} 记的账，只能查看哦`))}
+                      onClick={() => {
+                        if (t.pending) {
+                          if (confirm('这笔离线账目尚未同步，要删除它吗？')) {
+                            removePendingTx(t.clientId);
+                            toast('已移除待同步账目');
+                          }
+                          return;
+                        }
+                        if (mine) openEntry(t);
+                        else toast(`这是 ${m?.nickname ?? '家人'} 记的账，只能查看哦`);
+                      }}
                       className="flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-white/20"
                     >
                       <span className="grid size-10 shrink-0 place-items-center rounded-2xl text-lg" style={{ background: t.categoryColor + '2a' }}>
                         {t.categoryIcon}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <div className="font-medium">{t.categoryName}</div>
+                        <div className="flex items-center gap-1.5 font-medium">
+                          <span>{t.categoryName}</span>
+                          {t.pending && (
+                            <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                              待同步
+                            </span>
+                          )}
+                        </div>
                         {t.note && <div className="truncate text-xs text-muted">{t.note}</div>}
                       </div>
                       {memberFilter === 0 && m && session.members.length > 1 && <Avatar name={m.nickname} color={m.color} size={22} />}

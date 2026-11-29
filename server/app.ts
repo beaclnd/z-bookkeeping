@@ -94,7 +94,9 @@ function parseTx(b: Record<string, unknown>) {
   const date = String(b.date ?? '');
   if (!DATE_RE.test(date) || Number.isNaN(Date.parse(date))) throw fail('日期无效');
   const note = typeof b.note === 'string' ? b.note.trim().slice(0, 60) : '';
-  return { type, amount, categoryId, date, note };
+  const rawClientId = typeof b.clientId === 'string' ? b.clientId.trim() : '';
+  const clientId = rawClientId && rawClientId.length <= 64 ? rawClientId : null;
+  return { type, amount, categoryId, date, note, clientId };
 }
 
 async function assertCategory(c: C, id: number, type: string) {
@@ -410,13 +412,30 @@ app.get('/transactions', async (c) => {
 app.post('/transactions', async (c) => {
   const tx = parseTx(await readJson(c));
   await assertCategory(c, tx.categoryId, tx.type);
-  const row = await c.env.DB.prepare(
-    `INSERT INTO transactions (family_id, user_id, category_id, type, amount, note, occurred_on)
-     VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-  )
-    .bind(c.get('fid'), c.get('uid'), tx.categoryId, tx.type, tx.amount, tx.note, tx.date)
-    .first();
-  return c.json(row);
+  const fid = c.get('fid');
+  if (tx.clientId) {
+    const existing = await c.env.DB.prepare('SELECT id FROM transactions WHERE family_id = ? AND client_id = ?')
+      .bind(fid, tx.clientId)
+      .first<{ id: number }>();
+    if (existing) return c.json({ id: existing.id, deduplicated: true });
+  }
+  try {
+    const row = await c.env.DB.prepare(
+      `INSERT INTO transactions (family_id, user_id, category_id, type, amount, note, occurred_on, client_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+    )
+      .bind(fid, c.get('uid'), tx.categoryId, tx.type, tx.amount, tx.note, tx.date, tx.clientId)
+      .first<{ id: number }>();
+    return c.json(row);
+  } catch (err) {
+    if (tx.clientId && String(err).includes('UNIQUE constraint failed')) {
+      const existing = await c.env.DB.prepare('SELECT id FROM transactions WHERE family_id = ? AND client_id = ?')
+        .bind(fid, tx.clientId)
+        .first<{ id: number }>();
+      if (existing) return c.json({ id: existing.id, deduplicated: true });
+    }
+    throw err;
+  }
 });
 
 app.put('/transactions/:id', async (c) => {

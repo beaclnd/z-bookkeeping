@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useDragControls } from 'motion/react';
 import { CalendarDays, Delete, Trash2, X } from 'lucide-react';
 import { useStore } from '../store';
-import { api } from '../api';
+import { api, ApiError } from '../api';
+import { genClientId } from '../lib/offline';
 import { money, shortDay, today } from '../lib/format';
 import { Segmented } from './ui';
 import type { TxType } from '../types';
@@ -36,7 +37,7 @@ function nextExpr(e: string, k: string) {
 }
 
 export default function EntrySheet() {
-  const { entry, closeEntry, categories, toast, bump } = useStore();
+  const { entry, closeEntry, categories, toast, bump, session, online, enqueueTx } = useStore();
   const editing = entry.tx;
   const [type, setType] = useState<TxType>('expense');
   const [categoryId, setCategoryId] = useState<number | null>(null);
@@ -80,17 +81,62 @@ export default function EntrySheet() {
       return;
     }
     if (cents <= 0) return toast('请输入金额');
-    if (!categoryId) return toast('请选择分类');
+    if (!categoryId || !selected) return toast('请选择分类');
+
+    if (editing) {
+      if (!online) return toast('离线暂不支持修改已同步账目，联网后再试');
+      setBusy(true);
+      try {
+        await api(`/transactions/${editing.id}`, 'PUT', { type, amount: cents, categoryId, note, date });
+        toast('已更新 ✨');
+        bump();
+        closeEntry();
+      } catch (e) {
+        toast((e as Error).message);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    const clientId = genClientId();
+    const saveOffline = (msg: string) => {
+      if (!session) return;
+      enqueueTx({
+        clientId,
+        familyId: session.family.id,
+        userId: session.user.id,
+        type,
+        amount: cents,
+        categoryId,
+        categoryName: selected.name,
+        categoryIcon: selected.icon,
+        categoryColor: selected.color,
+        note: note.trim(),
+        date,
+        createdAt: Date.now(),
+      });
+      toast(msg);
+      closeEntry();
+    };
+
+    if (!online) {
+      saveOffline('已离线暂存，联网后自动同步 ☁️');
+      return;
+    }
+
     setBusy(true);
     try {
-      const body = { type, amount: cents, categoryId, note, date };
-      if (editing) await api(`/transactions/${editing.id}`, 'PUT', body);
-      else await api('/transactions', 'POST', body);
-      toast(editing ? '已更新 ✨' : '记好啦 ✨');
+      await api('/transactions', 'POST', { type, amount: cents, categoryId, note, date, clientId });
+      toast('记好啦 ✨');
       bump();
       closeEntry();
     } catch (e) {
-      toast((e as Error).message);
+      if (e instanceof ApiError && e.status === 0) {
+        saveOffline('网络波动，已暂存本地，稍后自动同步 ☁️');
+      } else {
+        toast((e as Error).message);
+      }
     } finally {
       setBusy(false);
     }

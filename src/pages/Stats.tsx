@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { Area, AreaChart, Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import { useStore } from '../store';
-import { api } from '../api';
+import { api, ApiError } from '../api';
+import { cacheStats, readCachedStats } from '../lib/offline';
 import { compactMoney, daysInMonth, money, shiftMonth } from '../lib/format';
 import { Avatar, Card, Empty, MemberChips, MonthSwitcher, PageTitle, Segmented, Skeleton, fadeUp } from '../components/ui';
 import type { Stats as StatsData, TxType } from '../types';
@@ -27,19 +28,30 @@ function Tip({ active, payload, label, unit }: any) {
 }
 
 export default function Stats() {
-  const { month, memberFilter, version, toast, session, theme, memberById } = useStore();
+  const { month, memberFilter, version, toast, session, theme, memberById, online } = useStore();
   const [type, setType] = useState<TxType>('expense');
-  const [data, setData] = useState<StatsData | null>(null);
+  const [data, setData] = useState<StatsData | null>(() => readCachedStats(month, 'expense', memberFilter));
 
   useEffect(() => {
     let alive = true;
+    const cached = readCachedStats(month, type, memberFilter);
+    if (cached) setData(cached);
+    if (!online) return;
+
     api<StatsData>(`/stats?month=${month}&type=${type}&userId=${memberFilter}`)
-      .then((r) => alive && setData(r))
-      .catch((e) => toast(e.message));
+      .then((r) => {
+        if (!alive) return;
+        setData(r);
+        cacheStats(month, type, memberFilter, r);
+      })
+      .catch((e) => {
+        if (!alive) return;
+        if (!(e instanceof ApiError && e.status === 0)) toast(e.message);
+      });
     return () => {
       alive = false;
     };
-  }, [month, type, memberFilter, version, toast]);
+  }, [month, type, memberFilter, version, online, toast]);
 
   const axis = theme === 'dark' ? 'rgba(255,255,255,0.45)' : 'rgba(31,27,58,0.45)';
   const isExp = type === 'expense';
