@@ -526,6 +526,111 @@ app.post('/transactions', async (c) => {
   }
 });
 
+app.post('/transactions/import', async (c) => {
+  const b = await readJson(c);
+  if (!Array.isArray(b.items)) throw fail('请提供导入数据');
+  if (b.items.length === 0) return c.json({ imported: 0, duplicates: 0, createdCategories: [] });
+  if (b.items.length > 500) throw fail('单批最多导入 500 条记录');
+
+  const db = c.env.DB;
+  const fid = c.get('fid');
+  const uid = c.get('uid');
+
+  type ImportItem = {
+    type: 'expense' | 'income';
+    amount: number;
+    categoryName: string;
+    date: string;
+    note: string;
+    clientId: string | null;
+  };
+
+  const parsed: ImportItem[] = [];
+  for (const raw of b.items) {
+    if (!raw || typeof raw !== 'object') throw fail('导入数据格式错误');
+    const item = raw as Record<string, unknown>;
+    const type = item.type === 'income' ? 'income' : item.type === 'expense' ? 'expense' : null;
+    if (!type) throw fail('收支类型无效');
+    const amount = Number(item.amount);
+    if (!Number.isInteger(amount) || amount <= 0 || amount > 100_000_000_00) throw fail('金额无效');
+    const date = String(item.date ?? '');
+    if (!DATE_RE.test(date) || Number.isNaN(Date.parse(date))) throw fail('日期无效');
+    const rawName = typeof item.categoryName === 'string' ? item.categoryName.trim() : '';
+    const categoryName = [...(rawName || '其他')].slice(0, 6).join('');
+    const note = typeof item.note === 'string' ? item.note.trim().slice(0, 60) : '';
+    const rawCid = typeof item.clientId === 'string' ? item.clientId.trim() : '';
+    const clientId = rawCid && rawCid.length <= 64 ? rawCid : null;
+    parsed.push({ type, amount, categoryName, date, note, clientId });
+  }
+
+  // 加载家庭已有分类，缺失分类自动恢复或创建
+  const existingCats = await db
+    .prepare('SELECT id, type, name, archived, sort_order AS sortOrder FROM categories WHERE family_id = ?')
+    .bind(fid)
+    .all<{ id: number; type: string; name: string; archived: number; sortOrder: number }>();
+
+  const catMap = new Map<string, { id: number; archived: number }>();
+  let maxSort = 0;
+  for (const row of existingCats.results) {
+    catMap.set(`${row.type}:${row.name}`, { id: row.id, archived: row.archived });
+    if (row.sortOrder > maxSort) maxSort = row.sortOrder;
+  }
+
+  const defaultCatLookup = new Map(DEFAULT_CATEGORIES.map((d) => [`${d.type}:${d.name}`, d]));
+  const createdCategories: string[] = [];
+  const toUnarchive: number[] = [];
+
+  for (const item of parsed) {
+    const key = `${item.type}:${item.categoryName}`;
+    const found = catMap.get(key);
+    if (found) {
+      if (found.archived === 1) {
+        found.archived = 0;
+        toUnarchive.push(found.id);
+      }
+      continue;
+    }
+    const preset = defaultCatLookup.get(key);
+    const icon = preset?.icon ?? (item.type === 'income' ? '💵' : '🏷️');
+    const color = preset?.color ?? MEMBER_COLORS[(catMap.size + createdCategories.length) % MEMBER_COLORS.length];
+    maxSort++;
+    const inserted = await db
+      .prepare('INSERT INTO categories (family_id, type, name, icon, color, sort_order) VALUES (?, ?, ?, ?, ?, ?) RETURNING id')
+      .bind(fid, item.type, item.categoryName, icon, color, maxSort)
+      .first<{ id: number }>();
+    catMap.set(key, { id: inserted!.id, archived: 0 });
+    createdCategories.push(item.categoryName);
+  }
+
+  if (toUnarchive.length > 0) {
+    await db.batch(toUnarchive.map((id) => db.prepare('UPDATE categories SET archived = 0 WHERE id = ?').bind(id)));
+  }
+
+  // 批量插入（利用 (family_id, client_id) 唯一索引自动忽略重复项）
+  let imported = 0;
+  let duplicates = 0;
+  const CHUNK = 100;
+  for (let i = 0; i < parsed.length; i += CHUNK) {
+    const slice = parsed.slice(i, i + CHUNK);
+    const stmts = slice.map((item) => {
+      const catId = catMap.get(`${item.type}:${item.categoryName}`)!.id;
+      return db
+        .prepare(
+          `INSERT OR IGNORE INTO transactions (family_id, user_id, category_id, type, amount, note, occurred_on, client_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(fid, uid, catId, item.type, item.amount, item.note, item.date, item.clientId);
+    });
+    const results = await db.batch(stmts);
+    for (const r of results) {
+      if ((r.meta?.changes ?? 0) > 0) imported++;
+      else duplicates++;
+    }
+  }
+
+  return c.json({ imported, duplicates, createdCategories });
+});
+
 app.put('/transactions/:id', async (c) => {
   const id = Number(c.req.param('id'));
   await assertOwnTx(c, id);

@@ -1,8 +1,10 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ChevronRight, Download, Eye, EyeOff, KeyRound, LogOut, Moon, Pencil, Plus, Shield, Sparkles, Sun, Tags, X } from 'lucide-react';
+import { ChevronRight, Download, Eye, EyeOff, FileUp, KeyRound, LogOut, Moon, Pencil, Plus, Shield, Sparkles, Sun, Tags, Upload, X } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
+import { decodeCsvFile, parseCsvText, type CsvParseResult } from '../lib/csvImport';
+import { money } from '../lib/format';
 import { Avatar, Card, PageTitle, Segmented, fadeUp } from '../components/ui';
 import type { TxType, Visibility } from '../types';
 
@@ -166,9 +168,151 @@ function CategoryManager() {
   );
 }
 
+function CsvImporter({ onDone }: { onDone: () => void }) {
+  const { categories, reloadCategories, refreshSession, bump, toast } = useStore();
+  const [fileName, setFileName] = useState('');
+  const [parsed, setParsed] = useState<CsvParseResult | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [progress, setProgress] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const newCatNames = useMemo(() => {
+    if (!parsed) return [];
+    const existing = new Set(categories.map((c) => `${c.type}:${c.name}`));
+    const missing = new Set<string>();
+    for (const r of parsed.rows) {
+      if (!existing.has(`${r.type}:${r.categoryName}`)) missing.add(r.categoryName);
+    }
+    return [...missing];
+  }, [parsed, categories]);
+
+  async function onPickFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFileName(file.name);
+    try {
+      const text = await decodeCsvFile(file);
+      setParsed(parseCsvText(text));
+    } catch {
+      toast('读取文件失败，请确认是有效的 CSV 文件');
+      setParsed(null);
+    }
+  }
+
+  async function runImport() {
+    if (!parsed || parsed.rows.length === 0 || importing) return;
+    setImporting(true);
+    let totalImported = 0;
+    let totalDuplicates = 0;
+    const CHUNK = 300;
+    try {
+      for (let i = 0; i < parsed.rows.length; i += CHUNK) {
+        const batch = parsed.rows.slice(i, i + CHUNK);
+        setProgress(`正在导入 ${Math.min(i + batch.length, parsed.rows.length)} / ${parsed.rows.length}…`);
+        const res = await api<{ imported: number; duplicates: number; createdCategories: string[] }>(
+          '/transactions/import',
+          'POST',
+          { items: batch },
+        );
+        totalImported += res.imported;
+        totalDuplicates += res.duplicates;
+      }
+      await Promise.all([reloadCategories(), refreshSession()]);
+      bump();
+      toast(
+        totalDuplicates > 0
+          ? `导入完成：新增 ${totalImported} 笔，跳过重复 ${totalDuplicates} 笔 ✨`
+          : `成功导入 ${totalImported} 笔账目 ✨`,
+      );
+      setParsed(null);
+      setFileName('');
+      if (inputRef.current) inputRef.current.value = '';
+      onDone();
+    } catch (err) {
+      toast((err as Error).message || '导入失败，请稍后重试');
+    } finally {
+      setImporting(false);
+      setProgress('');
+    }
+  }
+
+  return (
+    <div className="space-y-2.5">
+      <label className="glass-tile flex cursor-pointer items-center justify-center gap-2 rounded-2xl border-dashed px-4 py-3 text-sm font-medium text-accent transition-transform active:scale-98">
+        <FileUp size={16} />
+        <span className="truncate">{fileName || '选择 CSV / TSV 账单文件'}</span>
+        <input
+          ref={inputRef}
+          type="file"
+          accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain"
+          onChange={onPickFile}
+          className="hidden"
+        />
+      </label>
+
+      <p className="px-1 text-[11px] leading-relaxed text-muted">
+        支持逗号或制表符分隔，兼容 <code className="rounded bg-black/5 px-1 dark:bg-white/10">2026年02月01日</code> 与{' '}
+        <code className="rounded bg-black/5 px-1 dark:bg-white/10">2026-02-01</code> 日期格式，重复导入自动去重。
+      </p>
+
+      {parsed && (
+        <div className="glass-tile space-y-2.5 rounded-2xl p-3 text-xs">
+          {parsed.rows.length > 0 ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-fg">解析成功 {parsed.rows.length} 笔</span>
+                <span className="num text-muted">
+                  支 {parsed.expenseCount}笔 ¥{money(parsed.expenseTotal)}
+                  {parsed.incomeCount > 0 && ` · 收 ${parsed.incomeCount}笔 ¥${money(parsed.incomeTotal)}`}
+                </span>
+              </div>
+
+              {newCatNames.length > 0 && (
+                <div className="rounded-xl bg-accent/10 px-2.5 py-1.5 text-[11px] text-accent">
+                  将自动创建新分类：{newCatNames.slice(0, 6).join('、')}
+                  {newCatNames.length > 6 ? ` 等 ${newCatNames.length} 个` : ''}
+                </div>
+              )}
+
+              <div className="space-y-1">
+                {parsed.rows.slice(0, 3).map((r) => (
+                  <div key={r.clientId} className="flex items-center justify-between gap-2 rounded-xl bg-black/4 px-2.5 py-1.5 dark:bg-white/6">
+                    <span className="min-w-0 truncate">
+                      <span className="num text-muted">{r.date}</span> · <span className="font-medium">{r.categoryName}</span>
+                      {r.note && <span className="text-muted">（{r.note}）</span>}
+                    </span>
+                    <span className={`num shrink-0 font-semibold ${r.type === 'income' ? 'text-income' : ''}`}>
+                      {r.type === 'income' ? '+' : '-'}¥{money(r.amount)}
+                    </span>
+                  </div>
+                ))}
+                {parsed.rows.length > 3 && (
+                  <div className="text-center text-[11px] text-muted">… 共 {parsed.rows.length} 条记录</div>
+                )}
+              </div>
+
+              {parsed.skipped > 0 && (
+                <div className="text-[11px] text-amber-600 dark:text-amber-400">
+                  已跳过 {parsed.skipped} 行（{parsed.errors.join('；')}）
+                </div>
+              )}
+
+              <button type="button" onClick={runImport} disabled={importing} className="btn-primary h-10 w-full text-sm">
+                {importing ? progress || '导入中…' : `确认导入 ${parsed.rows.length} 笔`}
+              </button>
+            </>
+          ) : (
+            <div className="text-expense">{parsed.errors[0] || '未解析出有效账目'}</div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Me() {
   const { session, refreshSession, patchUser, logout, theme, toggleTheme, toast, bump } = useStore();
-  const [open, setOpen] = useState<'' | 'profile' | 'privacy' | 'cats' | 'export' | 'password'>('');
+  const [open, setOpen] = useState<'' | 'profile' | 'privacy' | 'cats' | 'import' | 'export' | 'password'>('');
   const [profile, setProfile] = useState({ nickname: session?.user.nickname ?? '', color: session?.user.color ?? PALETTE[0] });
   const [pw, setPw] = useState({ oldPassword: '', newPassword: '' });
   const privacyReqId = useRef(0);
@@ -318,6 +462,12 @@ export default function Me() {
             <Row icon={<Tags size={16} />} label="分类管理" onClick={() => toggle('cats')} />
             <Collapse open={open === 'cats'}>
               <CategoryManager />
+            </Collapse>
+          </div>
+          <div>
+            <Row icon={<Upload size={16} />} label="导入账单 (CSV)" onClick={() => toggle('import')} />
+            <Collapse open={open === 'import'}>
+              <CsvImporter onDone={() => setOpen('')} />
             </Collapse>
           </div>
           <div>
