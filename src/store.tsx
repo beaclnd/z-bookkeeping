@@ -93,7 +93,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const celebrate = useCallback((payload: Omit<BurstPayload, 'id'>) => {
     setBurst({ ...payload, id: Date.now() });
     window.clearTimeout(burstTimer.current);
-    burstTimer.current = window.setTimeout(() => setBurst(null), 1500);
+    burstTimer.current = window.setTimeout(() => setBurst(null), 1800);
   }, []);
 
   const bump = useCallback(() => setVersion((v) => v + 1), []);

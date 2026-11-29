@@ -258,7 +258,7 @@ export default function EntrySheet() {
       try {
         await api(`/transactions/${editing.id}`, 'PUT', { type, amount: cents, categoryId, note: cleanNote, date });
         rememberNote(categoryId, cleanNote);
-        celebrate({ icon: selected.icon, color: selected.color, type, amount: cents });
+        celebrate({ icon: selected.icon, name: selected.name, color: selected.color, type, amount: cents });
         bump();
         closeEntry();
       } catch (e) {
@@ -287,7 +287,7 @@ export default function EntrySheet() {
         createdAt: Date.now(),
       });
       rememberNote(categoryId, cleanNote);
-      celebrate({ icon: selected.icon, color: selected.color, type, amount: cents, offline: true });
+      celebrate({ icon: selected.icon, name: selected.name, color: selected.color, type, amount: cents, offline: true });
       closeEntry();
     };
 
@@ -296,22 +296,36 @@ export default function EntrySheet() {
       return;
     }
 
-    setBusy(true);
-    try {
-      await api('/transactions', 'POST', { type, amount: cents, categoryId, note: cleanNote, date, clientId });
-      rememberNote(categoryId, cleanNote);
-      celebrate({ icon: selected.icon, color: selected.color, type, amount: cents });
-      bump();
-      closeEntry();
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 0) {
-        saveOffline();
-      } else {
-        toast((e as Error).message);
-      }
-    } finally {
-      setBusy(false);
-    }
+    // 0ms 乐观收起面板并立即绽放庆祝动效，后台静默入库（弱网失败自动降级本地离线队列）
+    rememberNote(categoryId, cleanNote);
+    celebrate({ icon: selected.icon, name: selected.name, color: selected.color, type, amount: cents });
+    closeEntry();
+
+    api('/transactions', 'POST', { type, amount: cents, categoryId, note: cleanNote, date, clientId })
+      .then(() => bump())
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 0) {
+          if (session) {
+            enqueueTx({
+              clientId,
+              familyId: session.family.id,
+              userId: session.user.id,
+              type,
+              amount: cents,
+              categoryId,
+              categoryName: selected.name,
+              categoryIcon: selected.icon,
+              categoryColor: selected.color,
+              note: cleanNote,
+              date,
+              createdAt: Date.now(),
+            });
+          }
+          toast('网络波动，已暂存本地，稍后自动同步 ☁️');
+        } else {
+          toast((e as Error).message || '保存失败，请重试');
+        }
+      });
   }
 
   async function remove() {
