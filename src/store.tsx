@@ -1,8 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { api, ApiError } from './api';
 import { thisMonth } from './lib/format';
-import SaveBurst, { type BurstPayload } from './components/SaveBurst';
+import type { BurstPayload } from './components/SaveBurst';
 import {
   cacheCategories,
   cacheNoteHistory,
@@ -17,6 +17,8 @@ import {
   type PendingTx,
 } from './lib/offline';
 import type { Category, Member, Session, Transaction, User } from './types';
+
+const SaveBurst = lazy(() => import('./components/SaveBurst'));
 
 type Theme = 'light' | 'dark';
 
@@ -64,7 +66,7 @@ export function useStore() {
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(() => readCachedSession());
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [categories, setCategories] = useState<Category[]>(() => readCachedCategories());
   const [version, setVersion] = useState(0);
   const [month, setMonth] = useState(thisMonth());
@@ -73,6 +75,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [entry, setEntry] = useState<{ open: boolean; tx?: Transaction }>({ open: false });
   const [toastMsg, setToastMsg] = useState<{ id: number; text: string } | null>(null);
   const [burst, setBurst] = useState<BurstPayload | null>(null);
+  const [burstMounted, setBurstMounted] = useState(false);
   const [online, setOnline] = useState<boolean>(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
   const [syncing, setSyncing] = useState(false);
   const [pendingTxs, setPendingTxs] = useState<PendingTx[]>(() => readPendingTxs());
@@ -81,6 +84,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const timer = useRef<number | undefined>(undefined);
   const burstTimer = useRef<number | undefined>(undefined);
   const syncingRef = useRef(false);
+  const refreshInFlightRef = useRef<Promise<void> | null>(null);
   const sessionRef = useRef(session);
   sessionRef.current = session;
 
@@ -91,6 +95,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const celebrate = useCallback((payload: Omit<BurstPayload, 'id'>) => {
+    setBurstMounted(true);
     setBurst({ ...payload, id: Date.now() });
     window.clearTimeout(burstTimer.current);
     burstTimer.current = window.setTimeout(() => setBurst(null), 1800);
@@ -246,43 +251,49 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const refreshSession = useCallback(async () => {
-    try {
-      const { session: s } = await api<{ session: Session | null }>('/auth/session');
-      if (!s) {
-        setSession(null);
-        sessionRef.current = null;
-        clearUserCaches();
-        setPendingTxs([]);
-        setNoteHistory({});
-        return;
-      }
-      setSession(s);
-      sessionRef.current = s;
-      cacheSession(s);
-      setOnline(true);
-      await Promise.all([reloadCategories(), reloadNoteHistory()]);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 0) {
-        // 离线冷启动：保留本地缓存的登录态和分类，支持离线查看与记账
-        setOnline(false);
-        const cached = readCachedSession();
-        if (cached) {
-          setSession(cached);
-          sessionRef.current = cached;
-          const cachedCats = readCachedCategories();
-          if (cachedCats.length) setCategories(cachedCats);
-          setNoteHistory(readCachedNoteHistory());
+    if (refreshInFlightRef.current) return refreshInFlightRef.current;
+    const task = (async () => {
+      try {
+        const { session: s } = await api<{ session: Session | null }>('/auth/session');
+        if (!s) {
+          setSession(null);
+          sessionRef.current = null;
+          clearUserCaches();
+          setPendingTxs([]);
+          setNoteHistory({});
+          return;
         }
-      } else {
-        setSession(null);
-        sessionRef.current = null;
-        clearUserCaches();
-        setPendingTxs([]);
-        setNoteHistory({});
+        setSession(s);
+        sessionRef.current = s;
+        cacheSession(s);
+        setOnline(true);
+        await Promise.all([reloadCategories(), reloadNoteHistory()]);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 0) {
+          // 离线冷启动：保留本地缓存的登录态和分类，支持离线查看与记账
+          setOnline(false);
+          const cached = readCachedSession();
+          if (cached) {
+            setSession(cached);
+            sessionRef.current = cached;
+            const cachedCats = readCachedCategories();
+            if (cachedCats.length) setCategories(cachedCats);
+            setNoteHistory(readCachedNoteHistory());
+          }
+        } else {
+          setSession(null);
+          sessionRef.current = null;
+          clearUserCaches();
+          setPendingTxs([]);
+          setNoteHistory({});
+        }
+      } finally {
+        setLoading(false);
+        refreshInFlightRef.current = null;
       }
-    } finally {
-      setLoading(false);
-    }
+    })();
+    refreshInFlightRef.current = task;
+    return task;
   }, [reloadCategories, reloadNoteHistory]);
 
   useEffect(() => {
@@ -365,8 +376,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={value}>
       {children}
-      <SaveBurst burst={burst} />
-      <div className="pointer-events-none fixed inset-x-0 top-0 z-[60] flex justify-center pt-safe">
+      {burstMounted && (
+        <Suspense fallback={null}>
+          <SaveBurst burst={burst} />
+        </Suspense>
+      )}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="pointer-events-none fixed inset-x-0 top-0 z-[60] flex justify-center pt-safe"
+      >
         <AnimatePresence>
           {toastMsg && (
             <motion.div

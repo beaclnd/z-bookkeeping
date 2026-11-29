@@ -123,20 +123,20 @@ function DatePickerPanel({
         <button
           type="button"
           onClick={() => setViewMonth(shiftMonth(viewMonth, -1))}
-          className="grid size-8 place-items-center rounded-full hover:bg-black/5 active:scale-90 dark:hover:bg-white/10"
+          className="grid size-11 place-items-center rounded-full hover:bg-black/5 active:scale-90 dark:hover:bg-white/10"
           aria-label="上个月"
         >
-          <ChevronLeft size={16} />
+          <ChevronLeft size={16} aria-hidden="true" />
         </button>
         <span className="num text-sm font-semibold">{monthLabel(viewMonth)}</span>
         <button
           type="button"
           disabled={viewMonth >= maxMonth}
           onClick={() => setViewMonth(shiftMonth(viewMonth, 1))}
-          className="grid size-8 place-items-center rounded-full hover:bg-black/5 active:scale-90 disabled:opacity-25 dark:hover:bg-white/10"
+          className="grid size-11 place-items-center rounded-full hover:bg-black/5 active:scale-90 disabled:opacity-25 dark:hover:bg-white/10"
           aria-label="下个月"
         >
-          <ChevronRight size={16} />
+          <ChevronRight size={16} aria-hidden="true" />
         </button>
       </div>
 
@@ -162,8 +162,9 @@ function DatePickerPanel({
               key={d}
               type="button"
               disabled={disabled}
+              aria-pressed={isSelected}
               onClick={() => pick(d)}
-              className={`num relative mx-auto grid size-9 place-items-center rounded-full text-sm transition-transform active:scale-90 disabled:opacity-25 ${
+              className={`num relative mx-auto grid size-11 place-items-center rounded-full text-sm transition-transform active:scale-90 disabled:opacity-25 ${
                 isSelected
                   ? 'btn-primary !rounded-full font-bold'
                   : isToday
@@ -193,10 +194,13 @@ export default function EntrySheet() {
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [noteFocused, setNoteFocused] = useState(false);
   const noteInputRef = useRef<HTMLInputElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
   const drag = useDragControls();
 
   useEffect(() => {
     if (!entry.open) return;
+    const prevFocused = document.activeElement as HTMLElement | null;
+    const raf = window.requestAnimationFrame(() => sheetRef.current?.focus());
     // 锁定底层页面滚动（含 iOS WebKit position:fixed 方案），彻底杜绝滑动分类时穿透滚到底层页面
     const scrollY = window.scrollY;
     const html = document.documentElement;
@@ -218,6 +222,7 @@ export default function EntrySheet() {
     body.style.right = '0';
     body.style.width = '100%';
     return () => {
+      window.cancelAnimationFrame(raf);
       html.style.overflow = prevHtmlOverflow;
       body.style.overflow = prevBodyStyle.overflow;
       body.style.position = prevBodyStyle.position;
@@ -226,6 +231,7 @@ export default function EntrySheet() {
       body.style.right = prevBodyStyle.right;
       body.style.width = prevBodyStyle.width;
       window.scrollTo(0, scrollY);
+      prevFocused?.focus?.();
     };
   }, [entry.open]);
 
@@ -415,7 +421,12 @@ export default function EntrySheet() {
           />
           <motion.div
             key="sheet"
-            className="fixed inset-x-0 bottom-0 z-[55] mx-auto max-w-md"
+            ref={sheetRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={editing ? '编辑账目' : '记一笔'}
+            tabIndex={-1}
+            className="fixed inset-x-0 bottom-0 z-[55] mx-auto max-w-md outline-none"
             initial={{ y: '100%' }}
             animate={{ y: 0 }}
             exit={{ y: '100%' }}
@@ -431,7 +442,7 @@ export default function EntrySheet() {
           >
             <div className="glass-strong rounded-t-[30px] px-4 pt-1 pb-safe shadow-[0_-12px_40px_-10px_rgba(0,0,0,0.22)]">
               {/* 顶部拖拽指示条 */}
-              <div className="flex cursor-grab touch-none justify-center py-2" onPointerDown={(e) => drag.start(e)}>
+              <div aria-hidden="true" className="flex cursor-grab touch-none justify-center py-2" onPointerDown={(e) => drag.start(e)}>
                 <div className="h-1 w-9 rounded-full bg-current opacity-20" />
               </div>
 
@@ -440,15 +451,16 @@ export default function EntrySheet() {
                 <button
                   type="button"
                   onClick={closeEntry}
-                  className="glass-tile grid size-9 place-items-center rounded-full transition-transform active:scale-90"
+                  className="glass-tile grid size-11 place-items-center rounded-full transition-transform active:scale-90"
                   aria-label="关闭"
                 >
-                  <X size={17} />
+                  <X size={18} aria-hidden="true" />
                 </button>
                 <div className="w-44">
                   <Segmented
                     layoutId="entry-type"
                     surface="tile"
+                    ariaLabel="收支类型"
                     value={type}
                     onChange={switchType}
                     options={[
@@ -461,13 +473,13 @@ export default function EntrySheet() {
                   <button
                     type="button"
                     onClick={remove}
-                    className="glass-tile grid size-9 place-items-center rounded-full text-expense transition-transform active:scale-90"
+                    className="glass-tile grid size-11 place-items-center rounded-full text-expense transition-transform active:scale-90"
                     aria-label="删除"
                   >
-                    <Trash2 size={16} />
+                    <Trash2 size={17} aria-hidden="true" />
                   </button>
                 ) : (
-                  <div className="size-9" />
+                  <div className="size-11" />
                 )}
               </div>
 
@@ -510,9 +522,19 @@ export default function EntrySheet() {
 
               {/* 金额预览条（点击可收起备注键盘回到数字键盘） */}
               <div
+                role={noteFocused || showDatePicker ? 'button' : undefined}
+                tabIndex={noteFocused || showDatePicker ? 0 : undefined}
+                aria-label={noteFocused || showDatePicker ? '返回数字键盘' : undefined}
                 onClick={() => {
                   if (noteFocused) finishNoteInput();
                   if (showDatePicker) setShowDatePicker(false);
+                }}
+                onKeyDown={(ev) => {
+                  if (ev.key === 'Enter' || ev.key === ' ') {
+                    ev.preventDefault();
+                    if (noteFocused) finishNoteInput();
+                    if (showDatePicker) setShowDatePicker(false);
+                  }
                 }}
                 className="glass-tile mt-1 flex items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5"
               >
@@ -552,11 +574,12 @@ export default function EntrySheet() {
                     if (noteFocused) e.preventDefault();
                   }}
                   onClick={toggleDatePicker}
-                  className={`glass-tile flex h-10 shrink-0 items-center gap-1.5 rounded-[14px] px-3 text-xs font-medium transition-all active:scale-95 ${
+                  aria-expanded={showDatePicker}
+                  className={`glass-tile flex h-11 shrink-0 items-center gap-1.5 rounded-[14px] px-3 text-xs font-medium transition-all active:scale-95 ${
                     showDatePicker ? 'ring-2 ring-accent/55 text-accent' : ''
                   }`}
                 >
-                  <CalendarDays size={14} className="text-accent" />
+                  <CalendarDays size={14} aria-hidden="true" className="text-accent" />
                   <span>{shortDay(date)}</span>
                 </button>
 
@@ -574,7 +597,7 @@ export default function EntrySheet() {
                     maxLength={60}
                     enterKeyHint="done"
                     placeholder="添加备注…"
-                    className="glass-input !h-10 !py-0 !pr-8 text-sm"
+                    className="glass-input !h-11 !py-0 !pr-11 text-sm"
                   />
                   {note && (
                     <button
@@ -582,9 +605,11 @@ export default function EntrySheet() {
                       aria-label="清空备注"
                       onPointerDown={(e) => e.preventDefault()}
                       onClick={() => setNote('')}
-                      className="absolute top-1/2 right-2 grid size-5 -translate-y-1/2 place-items-center rounded-full bg-black/10 text-muted dark:bg-white/15"
+                      className="absolute top-1/2 right-0 grid size-11 -translate-y-1/2 place-items-center rounded-full text-muted"
                     >
-                      <X size={12} />
+                      <span className="grid size-5 place-items-center rounded-full bg-black/10 dark:bg-white/15">
+                        <X size={12} aria-hidden="true" />
+                      </span>
                     </button>
                   )}
                 </div>
@@ -594,9 +619,9 @@ export default function EntrySheet() {
                     type="button"
                     onPointerDown={(e) => e.preventDefault()}
                     onClick={finishNoteInput}
-                    className="btn-primary flex h-10 shrink-0 items-center gap-1 !rounded-[14px] px-3 text-xs"
+                    className="btn-primary flex h-11 shrink-0 items-center gap-1 !rounded-[14px] px-3 text-xs"
                   >
-                    <Check size={14} /> 确定
+                    <Check size={14} aria-hidden="true" /> 确定
                   </button>
                 )}
               </div>
@@ -604,19 +629,20 @@ export default function EntrySheet() {
               {/* 当前分类的历史备注快速复用（横向滚动，点一下即填入） */}
               {categoryNotes.length > 0 && (
                 <div className="no-scrollbar mt-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                  <History size={12} className="shrink-0 text-muted" />
+                  <History size={12} aria-hidden="true" className="shrink-0 text-muted" />
                   {categoryNotes.map((h) => {
                     const active = note.trim() === h;
                     return (
                       <button
                         key={h}
                         type="button"
+                        aria-pressed={active}
                         onPointerDown={(e) => e.preventDefault()}
                         onClick={() => {
                           navigator.vibrate?.(5);
                           setNote(active ? '' : h);
                         }}
-                        className={`shrink-0 rounded-full px-2.5 py-1 text-xs transition-all active:scale-95 ${
+                        className={`min-h-9 shrink-0 rounded-full px-3 py-1 text-xs transition-all active:scale-95 ${
                           active
                             ? 'bg-accent/18 font-semibold text-accent ring-1 ring-accent/40'
                             : 'glass-tile text-muted'
@@ -644,16 +670,18 @@ export default function EntrySheet() {
                   >
                     {KEYS.map((k) => {
                       const isOp = k === '+' || k === '-' || k === 'del';
+                      const keyLabel = k === 'del' ? '删除' : k === '+' ? '加' : k === '-' ? '减' : k === '.' ? '小数点' : undefined;
                       return (
                         <button
                           key={k}
                           type="button"
+                          aria-label={keyLabel}
                           onClick={() => press(k)}
                           className={`glass-tile num grid h-[46px] place-items-center rounded-[15px] text-lg font-semibold transition-transform duration-100 active:scale-92 ${
                             isOp ? 'text-accent' : ''
                           }`}
                         >
-                          {k === 'del' ? <Delete size={19} /> : k === '-' ? '−' : k}
+                          {k === 'del' ? <Delete size={19} aria-hidden="true" /> : k === '-' ? '−' : k}
                         </button>
                       );
                     })}

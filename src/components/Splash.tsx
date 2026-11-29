@@ -27,6 +27,7 @@ export default function Splash() {
         <div className="relative grid size-44 place-items-center">
           {/* 外层细光环 */}
           <motion.svg
+            aria-hidden="true"
             viewBox="0 0 180 180"
             className="absolute inset-0 size-full"
             initial={{ opacity: 0, scale: 0.78, rotate: -30 }}
@@ -49,6 +50,7 @@ export default function Splash() {
 
           {/* 内层反旋光环 */}
           <motion.svg
+            aria-hidden="true"
             viewBox="0 0 180 180"
             className="absolute inset-0 size-full"
             initial={{ opacity: 0, scale: 0.85, rotate: 20 }}
@@ -107,7 +109,7 @@ export default function Splash() {
               style={{ background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.42), transparent)' }}
             />
             {/* 内部玻璃柔光圆币 + 描边绘制的 ¥ */}
-            <svg viewBox="0 0 64 64" className="relative size-14">
+            <svg viewBox="0 0 64 64" className="relative size-14" aria-hidden="true">
               <motion.circle
                 cx="32"
                 cy="32"

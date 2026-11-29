@@ -17,6 +17,7 @@ function Tab({ to, label, Icon }: { to: string; label: string; Icon: LucideIcon 
   return (
     <button
       type="button"
+      aria-current={isActive ? 'page' : undefined}
       onPointerDown={(e) => {
         if (e.pointerType === 'mouse' && e.button !== 0) return;
         startPos.current = { x: e.clientX, y: e.clientY };
@@ -45,13 +46,14 @@ function Tab({ to, label, Icon }: { to: string; label: string; Icon: LucideIcon 
       className="relative flex h-12 flex-col items-center justify-center gap-0.5 rounded-2xl select-none"
     >
       <span
-        aria-hidden
+        aria-hidden="true"
         className={`pointer-events-none absolute inset-x-1.5 inset-y-0.5 rounded-2xl transition-colors duration-150 ${
           isActive ? 'bg-accent/14 dark:bg-white/14' : 'bg-transparent'
         }`}
       />
       <Icon
         size={20}
+        aria-hidden="true"
         strokeWidth={isActive ? 2.35 : 1.75}
         className={`pointer-events-none relative transition-colors duration-150 ${isActive ? 'text-accent' : 'text-muted'}`}
       />
@@ -70,6 +72,7 @@ export default function BottomNav() {
   const { openEntry, entry } = useStore();
   return (
     <nav
+      aria-label="主导航"
       className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-4 pb-safe"
       style={{ transform: 'translate3d(0, 0, 0)', WebkitTransform: 'translate3d(0, 0, 0)', isolation: 'isolate' }}
     >
@@ -85,6 +88,7 @@ export default function BottomNav() {
           >
             <Plus
               size={26}
+              aria-hidden="true"
               strokeWidth={2.6}
               className={`pointer-events-none transition-transform duration-300 ${entry.open ? 'rotate-45' : 'rotate-0'}`}
             />

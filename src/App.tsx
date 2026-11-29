@@ -1,22 +1,25 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
-import { AnimatePresence } from 'motion/react';
+import { AnimatePresence, MotionConfig } from 'motion/react';
 import { useStore } from './store';
 import Background from './components/Background';
-import BottomNav from './components/BottomNav';
-import EntrySheet from './components/EntrySheet';
-import Splash from './components/Splash';
 import { Skeleton } from './components/ui';
 import Login from './pages/Login';
-import Home from './pages/Home';
 
+const loadHome = () => import('./pages/Home');
 const loadStats = () => import('./pages/Stats');
 const loadFamily = () => import('./pages/Family');
 const loadMe = () => import('./pages/Me');
 
+const Home = lazy(loadHome);
 const Stats = lazy(loadStats);
 const Family = lazy(loadFamily);
 const Me = lazy(loadMe);
+const BottomNav = lazy(() => import('./components/BottomNav'));
+const EntrySheet = lazy(() => import('./components/EntrySheet'));
+const Splash = lazy(() => import('./components/Splash'));
+
+type NetworkConnection = { saveData?: boolean; effectiveType?: string };
 
 function TabFallback() {
   return (
@@ -32,13 +35,26 @@ function Protected() {
   const { session } = useStore();
   const location = useLocation();
 
-  // 空闲时静默预加载其他 Tab 代码块，切换瞬间响应无卡顿
+  // 空闲时静默预加载其他 Tab 代码块；省流或慢网（2g）环境下跳过重型图表页 Stats
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      loadStats().catch(() => {});
+    const conn = (navigator as Navigator & { connection?: NetworkConnection }).connection;
+    const isConstrained = Boolean(conn?.saveData || conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g');
+
+    const prefetch = () => {
       loadFamily().catch(() => {});
       loadMe().catch(() => {});
-    }, 1000);
+      if (!isConstrained) loadStats().catch(() => {});
+    };
+
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (win.requestIdleCallback) {
+      const idleId = win.requestIdleCallback(prefetch, { timeout: 2500 });
+      return () => win.cancelIdleCallback?.(idleId);
+    }
+    const timer = window.setTimeout(prefetch, 1500);
     return () => window.clearTimeout(timer);
   }, []);
 
@@ -52,8 +68,10 @@ function Protected() {
           </div>
         </Suspense>
       </main>
-      <BottomNav />
-      <EntrySheet />
+      <Suspense fallback={null}>
+        <BottomNav />
+        <EntrySheet />
+      </Suspense>
     </>
   );
 }
@@ -82,9 +100,15 @@ export default function App() {
   const showSplash = loading || !introReady;
 
   return (
-    <>
+    <MotionConfig reducedMotion="user">
       <Background />
-      <AnimatePresence>{showSplash && <Splash />}</AnimatePresence>
+      <AnimatePresence>
+        {showSplash && (
+          <Suspense fallback={null}>
+            <Splash />
+          </Suspense>
+        )}
+      </AnimatePresence>
       {!loading && (
         <Routes>
           <Route
@@ -104,6 +128,6 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       )}
-    </>
+    </MotionConfig>
   );
 }

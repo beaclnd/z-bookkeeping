@@ -52,26 +52,31 @@ export function Segmented<T extends string>({
   onChange,
   layoutId,
   surface = 'glass',
+  ariaLabel,
 }: {
   value: T;
   options: { value: T; label: string }[];
   onChange: (v: T) => void;
   layoutId: string;
   surface?: 'glass' | 'tile';
+  ariaLabel?: string;
 }) {
   return (
-    <div className={`${surface === 'tile' ? 'glass-tile' : 'glass'} flex rounded-full p-1`}>
+    <div role="tablist" aria-label={ariaLabel} className={`${surface === 'tile' ? 'glass-tile' : 'glass'} flex rounded-full p-1`}>
       {options.map((o) => {
         const active = value === o.value;
         return (
           <button
             key={o.value}
             type="button"
+            role="tab"
+            aria-selected={active}
             onClick={() => onChange(o.value)}
-            className="relative flex-1 rounded-full px-4 py-1.5 text-sm font-medium transition-colors"
+            className="relative flex min-h-11 flex-1 items-center justify-center rounded-full px-4 py-2 text-sm font-medium transition-colors"
           >
             {active && (
               <motion.span
+                aria-hidden="true"
                 layoutId={layoutId}
                 className="absolute inset-0 rounded-full bg-white/90 shadow-sm dark:bg-white/18"
                 transition={{ type: 'spring', stiffness: 460, damping: 36 }}
@@ -91,22 +96,24 @@ export function MonthSwitcher({ compact = false }: { compact?: boolean }) {
   return (
     <div className={`${compact ? 'glass-tile' : 'glass'} inline-flex items-center rounded-full p-0.5`}>
       <button
+        type="button"
         onClick={() => setMonth(shiftMonth(month, -1))}
-        className="grid size-7 place-items-center rounded-full transition-transform active:scale-90"
+        className="grid size-11 place-items-center rounded-full transition-transform active:scale-90"
         aria-label="上个月"
       >
-        <ChevronLeft size={15} />
+        <ChevronLeft size={16} aria-hidden="true" />
       </button>
-      <span className={`num text-center font-semibold ${compact ? 'min-w-[4.8rem] text-xs' : 'min-w-[5.4rem] text-sm'}`}>
+      <span className={`num text-center font-semibold ${compact ? 'min-w-[4.6rem] text-xs' : 'min-w-[5.2rem] text-sm'}`}>
         {monthLabel(month)}
       </span>
       <button
+        type="button"
         disabled={atLatest}
         onClick={() => setMonth(shiftMonth(month, 1))}
-        className="grid size-7 place-items-center rounded-full transition-transform active:scale-90 disabled:opacity-30"
+        className="grid size-11 place-items-center rounded-full transition-transform active:scale-90 disabled:opacity-30"
         aria-label="下个月"
       >
-        <ChevronRight size={15} />
+        <ChevronRight size={16} aria-hidden="true" />
       </button>
     </div>
   );
@@ -123,13 +130,17 @@ export function MemberChips() {
         return (
           <button
             key={m.id}
+            type="button"
+            aria-pressed={active}
             onClick={() => setMemberFilter(m.id)}
-            className={`flex shrink-0 items-center gap-1.5 rounded-full py-1 pr-3.5 pl-1 text-xs font-medium transition-all active:scale-95 ${
+            className={`flex min-h-11 shrink-0 items-center gap-1.5 rounded-full py-1.5 pr-3.5 pl-1.5 text-xs font-medium transition-all active:scale-95 ${
               active ? 'glass-strong font-semibold text-fg ring-2 ring-accent/45' : 'glass-tile text-muted'
             }`}
           >
             {m.id === 0 ? (
-              <span className="grid size-6 place-items-center rounded-full bg-gradient-to-br from-violet-500 to-pink-500 text-[11px]">🏠</span>
+              <span aria-hidden="true" className="grid size-6 place-items-center rounded-full bg-gradient-to-br from-violet-500 to-pink-500 text-[11px]">
+                🏠
+              </span>
             ) : (
               <Avatar name={m.nickname} color={m.color} size={24} />
             )}
