@@ -180,6 +180,7 @@ export default function Family() {
           <h2 className="mb-3 font-semibold">家庭成员</h2>
           <ul className="space-y-3">
             {members.map((m) => {
+              const isOtherPrivate = m.id !== user.id && m.visibility === 'private';
               const t = stats?.byMember.find((b) => b.userId === m.id)?.total ?? 0;
               return (
                 <li key={m.id} className="flex items-center gap-3">
@@ -189,13 +190,18 @@ export default function Family() {
                       {m.nickname}
                       {m.id === user.id && <span className="rounded-full bg-accent/15 px-1.5 text-[10px] text-accent">我</span>}
                       {m.role === 'owner' && <span className="rounded-full bg-amber-500/15 px-1.5 text-[10px] text-amber-600 dark:text-amber-400">创建者</span>}
-                      {!m.shareDetails && (
+                      {m.visibility === 'total' && (
                         <span className="rounded-full bg-slate-500/15 px-1.5 text-[10px] text-muted">🔒 仅公开总额</span>
+                      )}
+                      {m.visibility === 'private' && (
+                        <span className="rounded-full bg-violet-500/15 px-1.5 text-[10px] text-accent">🛡️ 完全私密</span>
                       )}
                     </div>
                     <div className="text-xs text-muted">本月支出</div>
                   </div>
-                  <div className="num font-semibold">¥{money(t)}</div>
+                  <div className={`num font-semibold ${isOtherPrivate ? 'text-xs text-muted' : ''}`}>
+                    {isOtherPrivate ? '已隐藏' : `¥${money(t)}`}
+                  </div>
                 </li>
               );
             })}

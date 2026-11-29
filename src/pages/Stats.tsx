@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
+import { Shield } from 'lucide-react';
 import { Area, AreaChart, Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import { useStore } from '../store';
 import { api, ApiError } from '../api';
@@ -80,7 +81,8 @@ export default function Stats() {
   const pie = data?.byCategory.map((c) => ({ name: c.name, value: c.total / 100, color: c.color })) ?? [];
   const memberTotal = data?.byMember.reduce((s, m) => s + m.total, 0) ?? 0;
   const filteredMember = memberFilter > 0 ? memberById(memberFilter) : undefined;
-  const viewingPrivateMember = Boolean(filteredMember && filteredMember.id !== session.user.id && !filteredMember.shareDetails);
+  const viewingTotalsOnlyMember = Boolean(filteredMember && filteredMember.id !== session.user.id && filteredMember.visibility === 'total');
+  const viewingFullyPrivateMember = Boolean(filteredMember && filteredMember.id !== session.user.id && filteredMember.visibility === 'private');
 
   return (
     <div className="space-y-4">
@@ -96,7 +98,19 @@ export default function Stats() {
       />
       <MemberChips />
 
-      {!data ? (
+      {viewingFullyPrivateMember ? (
+        <motion.div {...fadeUp}>
+          <Card className="flex flex-col items-center gap-2.5 py-12 text-center">
+            <span className="grid size-14 place-items-center rounded-2xl bg-accent/14 text-accent">
+              <Shield size={26} />
+            </span>
+            <div className="text-base font-semibold">{filteredMember?.nickname} 已开启「完全私密」</div>
+            <p className="max-w-[250px] text-xs leading-relaxed text-muted">
+              该成员已隐藏明细、总额与趋势统计，仅其本人可见
+            </p>
+          </Card>
+        </motion.div>
+      ) : !data ? (
         <>
           <Skeleton className="h-72" />
           <Skeleton className="h-48" />
@@ -171,11 +185,11 @@ export default function Stats() {
             <Card>
               <div className="mb-2 flex items-baseline justify-between gap-2">
                 <h2 className="font-semibold">每日{label}</h2>
-                {data.hasHiddenDetails && !viewingPrivateMember && (
+                {data.hasHiddenDetails && !viewingTotalsOnlyMember && (
                   <span className="text-[11px] text-muted">仅含已公开明细的成员</span>
                 )}
               </div>
-              {viewingPrivateMember ? (
+              {viewingTotalsOnlyMember ? (
                 <div className="py-8 text-center text-xs text-muted">
                   🔒 {filteredMember?.nickname} 已开启「仅公开总额」，每日明细已隐藏
                 </div>
@@ -205,25 +219,30 @@ export default function Stats() {
                 <h2 className="mb-3 font-semibold">成员{label}</h2>
                 <ul className="space-y-3">
                   {session.members.map((m) => {
+                    const isOtherPrivate = m.id !== session.user.id && m.visibility === 'private';
                     const t = data.byMember.find((b) => b.userId === m.id)?.total ?? 0;
-                    const pct = memberTotal ? t / memberTotal : 0;
+                    const pct = memberTotal && !isOtherPrivate ? t / memberTotal : 0;
                     return (
                       <li key={m.id} className="flex items-center gap-3">
                         <Avatar name={m.nickname} color={m.color} size={32} />
                         <div className="flex-1">
                           <div className="flex justify-between text-sm">
                             <span className="font-medium">{memberById(m.id)?.nickname}</span>
-                            <span className="num font-semibold">{money(t)}</span>
+                            <span className={`num font-semibold ${isOtherPrivate ? 'text-xs text-muted' : ''}`}>
+                              {isOtherPrivate ? '🛡️ 完全私密' : money(t)}
+                            </span>
                           </div>
-                          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-black/5 dark:bg-white/10">
-                            <motion.div
-                              initial={{ scaleX: 0 }}
-                              animate={{ scaleX: pct }}
-                              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-                              style={{ transformOrigin: 'left', background: m.color }}
-                              className="h-full w-full rounded-full"
-                            />
-                          </div>
+                          {!isOtherPrivate && (
+                            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-black/5 dark:bg-white/10">
+                              <motion.div
+                                initial={{ scaleX: 0 }}
+                                animate={{ scaleX: pct }}
+                                transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+                                style={{ transformOrigin: 'left', background: m.color }}
+                                className="h-full w-full rounded-full"
+                              />
+                            </div>
+                          )}
                         </div>
                       </li>
                     );

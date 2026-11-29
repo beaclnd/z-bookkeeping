@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { CloudOff, Lock, RefreshCw } from 'lucide-react';
+import { CloudOff, Lock, RefreshCw, Shield } from 'lucide-react';
 import { useStore } from '../store';
 import { api, ApiError } from '../api';
 import { cacheTransactions, readCachedTransactions, type PendingTx } from '../lib/offline';
@@ -115,7 +115,8 @@ export default function Home() {
   const dailyAvg = Math.round(expense / Math.max(elapsedDays, 1));
 
   const filteredMember = memberFilter > 0 ? memberById(memberFilter) : undefined;
-  const viewingPrivateMember = Boolean(filteredMember && filteredMember.id !== user.id && !filteredMember.shareDetails);
+  const viewingTotalsOnlyMember = Boolean(filteredMember && filteredMember.id !== user.id && filteredMember.visibility === 'total');
+  const viewingFullyPrivateMember = Boolean(filteredMember && filteredMember.id !== user.id && filteredMember.visibility === 'private');
   const hiddenMembers = txPage?.hiddenMembers ?? [];
   const hiddenWithActivity = hiddenMembers.filter((h) => h.expense > 0 || h.income > 0);
 
@@ -170,72 +171,86 @@ export default function Home() {
         </div>
       )}
 
-      {/* 核心月度总览卡（月份切换器内嵌右上角，首屏更紧凑美观） */}
-      <motion.div {...fadeUp}>
-        <Card className="relative overflow-hidden !p-4">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-muted">本月支出</span>
-            <MonthSwitcher compact />
-          </div>
+      {/* 核心月度总览卡（当查看“完全私密”的其他成员时直接展示隐私锁卡片，不误导为 0.00） */}
+      {viewingFullyPrivateMember ? (
+        <motion.div {...fadeUp}>
+          <Card className="flex flex-col items-center gap-2.5 py-12 text-center">
+            <span className="grid size-14 place-items-center rounded-2xl bg-accent/14 text-accent">
+              <Shield size={26} />
+            </span>
+            <div className="text-base font-semibold">{filteredMember?.nickname} 已开启「完全私密」</div>
+            <p className="max-w-[250px] text-xs leading-relaxed text-muted">
+              该成员已隐藏记账明细与收支总额，仅其本人可见
+            </p>
+          </Card>
+        </motion.div>
+      ) : (
+        <motion.div {...fadeUp}>
+          <Card className="relative overflow-hidden !p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted">本月支出</span>
+              <MonthSwitcher compact />
+            </div>
 
-          <div className="num mt-2 text-[36px] font-extrabold leading-none tracking-tight">
-            <span className="mr-1 text-lg font-semibold opacity-75">¥</span>
-            <AnimatedMoney value={expense} />
-          </div>
+            <div className="num mt-2 text-[36px] font-extrabold leading-none tracking-tight">
+              <span className="mr-1 text-lg font-semibold opacity-75">¥</span>
+              <AnimatedMoney value={expense} />
+            </div>
 
-          {/* 三项核心指标卡 */}
-          <div className="mt-4 grid grid-cols-3 gap-2">
-            <div className="glass-tile rounded-2xl px-2.5 py-2">
-              <div className="text-[11px] text-muted">本月收入</div>
-              <div className="num mt-0.5 truncate text-sm font-bold text-income">
-                <AnimatedMoney value={income} />
+            {/* 三项核心指标卡 */}
+            <div className="mt-4 grid grid-cols-3 gap-2">
+              <div className="glass-tile rounded-2xl px-2.5 py-2">
+                <div className="text-[11px] text-muted">本月收入</div>
+                <div className="num mt-0.5 truncate text-sm font-bold text-income">
+                  <AnimatedMoney value={income} />
+                </div>
+              </div>
+              <div className="glass-tile rounded-2xl px-2.5 py-2">
+                <div className="text-[11px] text-muted">本月结余</div>
+                <div className="num mt-0.5 truncate text-sm font-bold">
+                  <AnimatedMoney value={income - expense} />
+                </div>
+              </div>
+              <div className="glass-tile rounded-2xl px-2.5 py-2">
+                <div className="text-[11px] text-muted">日均支出</div>
+                <div className="num mt-0.5 truncate text-sm font-bold">
+                  <AnimatedMoney value={dailyAvg} />
+                </div>
               </div>
             </div>
-            <div className="glass-tile rounded-2xl px-2.5 py-2">
-              <div className="text-[11px] text-muted">本月结余</div>
-              <div className="num mt-0.5 truncate text-sm font-bold">
-                <AnimatedMoney value={income - expense} />
-              </div>
-            </div>
-            <div className="glass-tile rounded-2xl px-2.5 py-2">
-              <div className="text-[11px] text-muted">日均支出</div>
-              <div className="num mt-0.5 truncate text-sm font-bold">
-                <AnimatedMoney value={dailyAvg} />
-              </div>
-            </div>
-          </div>
 
-          {/* 预算进度条 */}
-          {showBudget && (
-            <div className="mt-3.5">
-              <div className="mb-1.5 flex items-center justify-between text-xs">
-                <span className="text-muted">
-                  预算 ¥{money(budget, { decimals: false })} ·{' '}
-                  <strong className={pct > 1 ? 'text-expense' : 'text-fg'}>{Math.round(pct * 100)}%</strong>
-                </span>
-                <span className={`num ${pct > 1 ? 'font-semibold text-expense' : 'text-muted'}`}>
-                  {pct > 1 ? `超支 ¥${money(expense - budget)}` : `剩余 ¥${money(budget - expense)}`}
-                </span>
+            {/* 预算进度条 */}
+            {showBudget && (
+              <div className="mt-3.5">
+                <div className="mb-1.5 flex items-center justify-between text-xs">
+                  <span className="text-muted">
+                    预算 ¥{money(budget, { decimals: false })} ·{' '}
+                    <strong className={pct > 1 ? 'text-expense' : 'text-fg'}>{Math.round(pct * 100)}%</strong>
+                  </span>
+                  <span className={`num ${pct > 1 ? 'font-semibold text-expense' : 'text-muted'}`}>
+                    {pct > 1 ? `超支 ¥${money(expense - budget)}` : `剩余 ¥${money(budget - expense)}`}
+                  </span>
+                </div>
+                <div className="h-2 overflow-hidden rounded-full bg-black/6 dark:bg-white/10">
+                  <motion.div
+                    initial={{ scaleX: 0 }}
+                    animate={{ scaleX: Math.min(pct, 1) }}
+                    transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+                    style={{ transformOrigin: 'left' }}
+                    className={`h-full w-full rounded-full ${
+                      pct > 1
+                        ? 'bg-expense'
+                        : pct > 0.8
+                          ? 'bg-gradient-to-r from-amber-400 to-orange-500'
+                          : 'bg-gradient-to-r from-violet-500 to-pink-500'
+                    }`}
+                  />
+                </div>
               </div>
-              <div className="h-2 overflow-hidden rounded-full bg-black/6 dark:bg-white/10">
-                <motion.div
-                  initial={{ scaleX: 0 }}
-                  animate={{ scaleX: Math.min(pct, 1) }}
-                  transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
-                  style={{ transformOrigin: 'left' }}
-                  className={`h-full w-full rounded-full ${
-                    pct > 1
-                      ? 'bg-expense'
-                      : pct > 0.8
-                        ? 'bg-gradient-to-r from-amber-400 to-orange-500'
-                        : 'bg-gradient-to-r from-violet-500 to-pink-500'
-                  }`}
-                />
-              </div>
-            </div>
-          )}
-        </Card>
-      </motion.div>
+            )}
+          </Card>
+        </motion.div>
+      )}
 
       {/* 全家视图下，仅公开总额的成员月度汇总提示卡 */}
       {memberFilter === 0 && hiddenWithActivity.length > 0 && (
@@ -267,12 +282,12 @@ export default function Home() {
       )}
 
       {/* 按日分组账单列表 */}
-      {txPage === null && visiblePending.length === 0 ? (
+      {viewingFullyPrivateMember ? null : txPage === null && visiblePending.length === 0 ? (
         <div className="space-y-3">
           <Skeleton className="h-20" />
           <Skeleton className="h-36" />
         </div>
-      ) : viewingPrivateMember ? (
+      ) : viewingTotalsOnlyMember ? (
         <Card className="flex flex-col items-center gap-2 py-10 text-center">
           <span className="grid size-12 place-items-center rounded-2xl bg-accent/12 text-accent">
             <Lock size={22} />

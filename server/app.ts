@@ -24,6 +24,7 @@ const HAS_CJK_RE = /[\u4e00-\u9fff]/;
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH_RE = /^\d{4}-\d{2}$/;
+const VISIBILITIES = new Set(['details', 'total', 'private']);
 
 const app = new Hono<Env>().basePath('/api');
 
@@ -272,26 +273,26 @@ app.get('/me', async (c) => {
   const db = c.env.DB;
   const [user, family, members] = await Promise.all([
     db
-      .prepare('SELECT id, username, nickname, color, role, share_details AS shareDetails FROM users WHERE id = ?')
+      .prepare('SELECT id, username, nickname, color, role, visibility FROM users WHERE id = ?')
       .bind(c.get('uid'))
-      .first<{ id: number; username: string; nickname: string; color: string; role: string; shareDetails: number }>(),
+      .first<{ id: number; username: string; nickname: string; color: string; role: string; visibility: string }>(),
     db
       .prepare('SELECT id, name, invite_code AS inviteCode, monthly_budget AS monthlyBudget FROM families WHERE id = ?')
       .bind(c.get('fid'))
       .first(),
     db
-      .prepare('SELECT id, nickname, color, role, share_details AS shareDetails FROM users WHERE family_id = ? ORDER BY id')
+      .prepare('SELECT id, nickname, color, role, visibility FROM users WHERE family_id = ? ORDER BY id')
       .bind(c.get('fid'))
-      .all<{ id: number; nickname: string; color: string; role: string; shareDetails: number }>(),
+      .all<{ id: number; nickname: string; color: string; role: string; visibility: string }>(),
   ]);
   if (!user || !family) {
     deleteCookie(c, COOKIE, { path: '/' });
     throw fail('账号不存在', 401);
   }
   return c.json({
-    user: { ...user, shareDetails: Boolean(user.shareDetails) },
+    user,
     family,
-    members: members.results.map((m) => ({ ...m, shareDetails: Boolean(m.shareDetails) })),
+    members: members.results,
   });
 });
 
@@ -299,12 +300,19 @@ app.put('/me', async (c) => {
   const b = await readJson(c);
   const nickname = b.nickname === undefined ? null : str(b.nickname, '昵称', 1, 12);
   const color = typeof b.color === 'string' && COLOR_RE.test(b.color) ? b.color : null;
-  const shareDetails = typeof b.shareDetails === 'boolean' ? (b.shareDetails ? 1 : 0) : null;
-  if (nickname === null && color === null && shareDetails === null) throw fail('没有需要修改的内容');
+  let visibility: string | null = null;
+  if (b.visibility !== undefined) {
+    if (typeof b.visibility !== 'string' || !VISIBILITIES.has(b.visibility)) throw fail('隐私选项无效');
+    visibility = b.visibility;
+  } else if (typeof b.shareDetails === 'boolean') {
+    visibility = b.shareDetails ? 'details' : 'total';
+  }
+  if (nickname === null && color === null && visibility === null) throw fail('没有需要修改的内容');
+  const shareDetails = visibility === null ? null : visibility === 'details' ? 1 : 0;
   await c.env.DB.prepare(
-    'UPDATE users SET nickname = COALESCE(?, nickname), color = COALESCE(?, color), share_details = COALESCE(?, share_details) WHERE id = ?',
+    'UPDATE users SET nickname = COALESCE(?, nickname), color = COALESCE(?, color), visibility = COALESCE(?, visibility), share_details = COALESCE(?, share_details) WHERE id = ?',
   )
-    .bind(nickname, color, shareDetails, c.get('uid'))
+    .bind(nickname, color, visibility, shareDetails, c.get('uid'))
     .run();
   return c.json({ ok: true });
 });
@@ -439,7 +447,7 @@ app.get('/transactions', async (c) => {
   const userId = Number(c.req.query('userId')) || 0;
 
   const [visibleRes, totalsRes, hiddenRes] = await db.batch([
-    // 仅返回自己的明细 + 已公开明细的成员明细（服务端严格隔离）
+    // 仅返回自己的明细 + 已公开明细(details)的成员明细
     db
       .prepare(
         `SELECT t.id, t.type, t.amount, t.note, t.occurred_on AS date, t.user_id AS userId, t.category_id AS categoryId,
@@ -449,21 +457,23 @@ app.get('/transactions', async (c) => {
          JOIN users u ON u.id = t.user_id
          WHERE t.family_id = ?1 AND t.occurred_on >= ?2 AND t.occurred_on < ?3
            AND (?4 = 0 OR t.user_id = ?4)
-           AND (t.user_id = ?5 OR u.share_details = 1)
+           AND (t.user_id = ?5 OR u.visibility = 'details')
          ORDER BY t.occurred_on DESC, t.id DESC`,
       )
       .bind(fid, start, end, userId, uid),
-    // 月度真实总额（包含仅公开总额的成员）
+    // 月度总额：包含自己 + details + total，严格排除其他人的 private 账目
     db
       .prepare(
         `SELECT t.type, SUM(t.amount) AS total
          FROM transactions t
+         JOIN users u ON u.id = t.user_id
          WHERE t.family_id = ?1 AND t.occurred_on >= ?2 AND t.occurred_on < ?3
            AND (?4 = 0 OR t.user_id = ?4)
+           AND (t.user_id = ?5 OR u.visibility != 'private')
          GROUP BY t.type`,
       )
-      .bind(fid, start, end, userId),
-    // 仅公开总额的其他成员汇总
+      .bind(fid, start, end, userId, uid),
+    // 仅公开总额(total)的其他成员汇总（不含 private 成员）
     db
       .prepare(
         `SELECT u.id AS userId,
@@ -472,7 +482,7 @@ app.get('/transactions', async (c) => {
          FROM users u
          LEFT JOIN transactions t
            ON t.user_id = u.id AND t.family_id = ?1 AND t.occurred_on >= ?2 AND t.occurred_on < ?3
-         WHERE u.family_id = ?1 AND u.id != ?5 AND u.share_details = 0 AND (?4 = 0 OR u.id = ?4)
+         WHERE u.family_id = ?1 AND u.id != ?5 AND u.visibility = 'total' AND (?4 = 0 OR u.id = ?4)
          GROUP BY u.id
          ORDER BY u.id`,
       )
@@ -551,55 +561,68 @@ app.get('/stats', async (c) => {
   const byUser = '(?4 = 0 OR t.user_id = ?4)';
 
   const [totals, byCategory, hiddenTotalRes, daily, byMember, trend, hiddenMemberCountRes] = await db.batch([
+    // 总额：排除其他人的 private 账目
     db
-      .prepare(`SELECT t.type, SUM(t.amount) AS total, COUNT(*) AS count FROM transactions t WHERE ${scope} AND ${byUser} GROUP BY t.type`)
-      .bind(fid, start, end, userId),
-    // 分类明细仅统计自己与已公开明细的成员
+      .prepare(
+        `SELECT t.type, SUM(t.amount) AS total, COUNT(*) AS count
+         FROM transactions t JOIN users u ON u.id = t.user_id
+         WHERE ${scope} AND ${byUser} AND (t.user_id = ?5 OR u.visibility != 'private')
+         GROUP BY t.type`,
+      )
+      .bind(fid, start, end, userId, uid),
+    // 分类明细：仅自己 + details 成员
     db
       .prepare(
         `SELECT c.id, c.name, c.icon, c.color, SUM(t.amount) AS total, COUNT(*) AS count
          FROM transactions t
          JOIN categories c ON c.id = t.category_id
          JOIN users u ON u.id = t.user_id
-         WHERE ${scope} AND ${byUser} AND t.type = ?5 AND (t.user_id = ?6 OR u.share_details = 1)
+         WHERE ${scope} AND ${byUser} AND t.type = ?5 AND (t.user_id = ?6 OR u.visibility = 'details')
          GROUP BY c.id ORDER BY total DESC`,
       )
       .bind(fid, start, end, userId, type, uid),
-    // 仅公开总额的其他成员在当前筛选下的总额（不泄露分类与笔数）
+    // 仅公开总额(total)的其他成员在当前筛选下的总额（排除 private）
     db
       .prepare(
         `SELECT COALESCE(SUM(t.amount), 0) AS total
          FROM transactions t
          JOIN users u ON u.id = t.user_id
-         WHERE ${scope} AND ${byUser} AND t.type = ?5 AND t.user_id != ?6 AND u.share_details = 0`,
+         WHERE ${scope} AND ${byUser} AND t.type = ?5 AND t.user_id != ?6 AND u.visibility = 'total'`,
       )
       .bind(fid, start, end, userId, type, uid),
-    // 每日明细仅统计自己与已公开明细的成员（不泄露隐私成员消费日期）
+    // 每日明细：仅自己 + details 成员
     db
       .prepare(
         `SELECT t.occurred_on AS date, SUM(t.amount) AS total
          FROM transactions t
          JOIN users u ON u.id = t.user_id
-         WHERE ${scope} AND ${byUser} AND t.type = ?5 AND (t.user_id = ?6 OR u.share_details = 1)
+         WHERE ${scope} AND ${byUser} AND t.type = ?5 AND (t.user_id = ?6 OR u.visibility = 'details')
          GROUP BY t.occurred_on ORDER BY date`,
       )
       .bind(fid, start, end, userId, type, uid),
-    // 成员对比展示总额（包含仅公开总额的成员）
-    db
-      .prepare(`SELECT t.user_id AS userId, SUM(t.amount) AS total FROM transactions t WHERE ${scope} AND t.type = ?4 GROUP BY t.user_id`)
-      .bind(fid, start, end, type),
-    // 近 6 个月月度总额趋势（包含仅公开总额的成员）
+    // 成员对比：排除其他人的 private 账目
     db
       .prepare(
-        `SELECT substr(t.occurred_on, 1, 7) AS month, t.type, SUM(t.amount) AS total FROM transactions t
-         WHERE ${scope} AND ${byUser} GROUP BY month, t.type ORDER BY month`,
+        `SELECT t.user_id AS userId, SUM(t.amount) AS total
+         FROM transactions t JOIN users u ON u.id = t.user_id
+         WHERE ${scope} AND t.type = ?4 AND (t.user_id = ?5 OR u.visibility != 'private')
+         GROUP BY t.user_id`,
       )
-      .bind(fid, trendStart, end, userId),
+      .bind(fid, start, end, type, uid),
+    // 近 6 个月趋势：排除其他人的 private 账目
+    db
+      .prepare(
+        `SELECT substr(t.occurred_on, 1, 7) AS month, t.type, SUM(t.amount) AS total
+         FROM transactions t JOIN users u ON u.id = t.user_id
+         WHERE ${scope} AND ${byUser} AND (t.user_id = ?5 OR u.visibility != 'private')
+         GROUP BY month, t.type ORDER BY month`,
+      )
+      .bind(fid, trendStart, end, userId, uid),
     // 当前筛选下是否存在“仅公开总额”的其他成员
     db
       .prepare(
         `SELECT COUNT(*) AS n FROM users
-         WHERE family_id = ?1 AND id != ?2 AND share_details = 0 AND (?3 = 0 OR id = ?3)`,
+         WHERE family_id = ?1 AND id != ?2 AND visibility = 'total' AND (?3 = 0 OR id = ?3)`,
       )
       .bind(fid, uid, userId),
   ]);
@@ -634,7 +657,7 @@ app.get('/export', async (c) => {
     `SELECT t.occurred_on AS date, t.type, c.name AS category, t.amount, t.note, u.nickname
      FROM transactions t JOIN categories c ON c.id = t.category_id JOIN users u ON u.id = t.user_id
      WHERE t.family_id = ?1 AND t.occurred_on >= ?2 AND t.occurred_on < ?3
-       AND (t.user_id = ?4 OR u.share_details = 1)
+       AND (t.user_id = ?4 OR u.visibility = 'details')
      ORDER BY t.occurred_on, t.id`,
   )
     .bind(c.get('fid'), `${year}-01-01`, `${Number(year) + 1}-01-01`, c.get('uid'))

@@ -1,4 +1,5 @@
 export type TxType = 'expense' | 'income';
+export type Visibility = 'details' | 'total' | 'private';
 
 export interface User {
   id: number;
@@ -6,7 +7,7 @@ export interface User {
   nickname: string;
   color: string;
   role: 'owner' | 'member';
-  shareDetails: boolean;
+  visibility: Visibility;
 }
 
 export interface Member {
@@ -14,7 +15,7 @@ export interface Member {
   nickname: string;
   color: string;
   role: 'owner' | 'member';
-  shareDetails: boolean;
+  visibility: Visibility;
 }
 
 export interface Family {

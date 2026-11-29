@@ -1,12 +1,30 @@
 import { useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ChevronRight, Download, Eye, EyeOff, KeyRound, LogOut, Moon, Pencil, Plus, Sparkles, Sun, Tags, X } from 'lucide-react';
+import { ChevronRight, Download, Eye, EyeOff, KeyRound, LogOut, Moon, Pencil, Plus, Shield, Sparkles, Sun, Tags, X } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
 import { Avatar, Card, PageTitle, Segmented, fadeUp } from '../components/ui';
-import type { TxType } from '../types';
+import type { TxType, Visibility } from '../types';
 
 const PALETTE = ['#8b5cf6', '#ec4899', '#06b6d4', '#f59e0b', '#10b981', '#6366f1', '#ef4444', '#14b8a6', '#f97316', '#64748b'];
+
+const VISIBILITY_META: Record<Visibility, { label: string; desc: string; toast: string }> = {
+  details: {
+    label: '公开明细',
+    desc: '家人可查看你的每笔分类、备注与收支总额',
+    toast: '已切换为「公开明细」',
+  },
+  total: {
+    label: '仅公开总额',
+    desc: '家人仅能看到你的月度收支总额，隐藏单笔明细与分类',
+    toast: '已切换为「仅公开总额」🔒',
+  },
+  private: {
+    label: '完全私密',
+    desc: '明细与收支总额均不对其他家人公开，仅自己可见',
+    toast: '已切换为「完全私密」🛡️',
+  },
+};
 
 function Row({
   icon,
@@ -150,7 +168,7 @@ function CategoryManager() {
 
 export default function Me() {
   const { session, refreshSession, logout, theme, toggleTheme, toast, bump } = useStore();
-  const [open, setOpen] = useState<'' | 'profile' | 'cats' | 'export' | 'password'>('');
+  const [open, setOpen] = useState<'' | 'profile' | 'privacy' | 'cats' | 'export' | 'password'>('');
   const [savingPrivacy, setSavingPrivacy] = useState(false);
   const [profile, setProfile] = useState({ nickname: session?.user.nickname ?? '', color: session?.user.color ?? PALETTE[0] });
   const [pw, setPw] = useState({ oldPassword: '', newPassword: '' });
@@ -159,17 +177,17 @@ export default function Me() {
 
   if (!session) return null;
   const { user } = session;
+  const vis: Visibility = user.visibility ?? 'details';
   const toggle = (k: typeof open) => setOpen(open === k ? '' : k);
 
-  async function toggleShareDetails() {
-    if (savingPrivacy) return;
-    const next = !user.shareDetails;
+  async function setVisibility(next: Visibility) {
+    if (savingPrivacy || next === vis) return;
     setSavingPrivacy(true);
     try {
-      await api('/me', 'PUT', { shareDetails: next });
+      await api('/me', 'PUT', { visibility: next });
       await refreshSession();
       bump();
-      toast(next ? '已切换为「向家人公开明细」' : '已切换为「仅向家人公开总额」🔒');
+      toast(VISIBILITY_META[next].toast);
     } catch (err) {
       toast((err as Error).message);
     } finally {
@@ -244,21 +262,36 @@ export default function Me() {
 
       <motion.div {...fadeUp}>
         <div className="glass divide-y divide-black/5 overflow-hidden rounded-3xl dark:divide-white/5">
-          <Row
-            icon={user.shareDetails ? <Eye size={16} /> : <EyeOff size={16} />}
-            label="向家人公开记账明细"
-            desc={user.shareDetails ? '家人可查看你的每笔分类与备注' : '仅公开收支总额，隐藏单笔明细与分类'}
-            onClick={toggleShareDetails}
-            right={
-              <span
-                className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition ${
-                  user.shareDetails ? 'bg-accent' : 'bg-black/15 dark:bg-white/15'
-                } ${savingPrivacy ? 'opacity-60' : ''}`}
-              >
-                <motion.span layout className={`size-5 rounded-full bg-white shadow ${user.shareDetails ? 'ml-auto' : ''}`} />
-              </span>
-            }
-          />
+          <div>
+            <Row
+              icon={vis === 'private' ? <Shield size={16} /> : vis === 'total' ? <EyeOff size={16} /> : <Eye size={16} />}
+              label="账本隐私设置"
+              desc={VISIBILITY_META[vis].desc}
+              onClick={() => toggle('privacy')}
+              right={
+                <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-accent">
+                  {VISIBILITY_META[vis].label}
+                  <ChevronRight size={15} className={`transition-transform ${open === 'privacy' ? 'rotate-90' : ''}`} />
+                </span>
+              }
+            />
+            <Collapse open={open === 'privacy'}>
+              <div className={`space-y-2 ${savingPrivacy ? 'pointer-events-none opacity-60' : ''}`}>
+                <Segmented
+                  layoutId="privacy-level"
+                  surface="tile"
+                  value={vis}
+                  onChange={setVisibility}
+                  options={[
+                    { value: 'details', label: '公开明细' },
+                    { value: 'total', label: '仅公开总额' },
+                    { value: 'private', label: '完全私密' },
+                  ]}
+                />
+                <p className="px-1 text-xs leading-relaxed text-muted">{VISIBILITY_META[vis].desc}</p>
+              </div>
+            </Collapse>
+          </div>
           <Row
             icon={theme === 'dark' ? <Moon size={16} /> : <Sun size={16} />}
             label="深色模式"
