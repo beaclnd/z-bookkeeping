@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { motion } from 'motion/react';
+import { m as motion } from 'motion/react';
 import { Shield } from 'lucide-react';
 import { Area, AreaChart, Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
 import { useStore } from '../store';
 import { api, ApiError } from '../api';
 import { cacheStats, readCachedStats } from '../lib/offline';
 import { compactMoney, daysInMonth, money, shiftMonth } from '../lib/format';
-import { Avatar, Card, Empty, MemberChips, MonthSwitcher, PageTitle, Segmented, Skeleton, fadeUp } from '../components/ui';
+import { Avatar, Card, Empty, MemberChips, MonthSwitcher, PageTitle, Segmented, Skeleton } from '../components/ui';
 import type { Stats as StatsData, TxType } from '../types';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -100,7 +100,7 @@ export default function Stats() {
       <MemberChips />
 
       {viewingFullyPrivateMember ? (
-        <motion.div {...fadeUp}>
+        <div className="animate-fade-up">
           <Card className="flex flex-col items-center gap-2.5 py-12 text-center">
             <span className="grid size-14 place-items-center rounded-2xl bg-accent/14 text-accent">
               <Shield size={26} />
@@ -110,7 +110,7 @@ export default function Stats() {
               该成员已隐藏明细、总额与趋势统计，仅其本人可见
             </p>
           </Card>
-        </motion.div>
+        </div>
       ) : !data ? (
         <>
           <Skeleton className="h-72" />
@@ -118,7 +118,7 @@ export default function Stats() {
         </>
       ) : (
         <>
-          <motion.div {...fadeUp}>
+          <div className="animate-fade-up">
             <Card>
               <div className="relative h-56">
                 {pie.length ? (
@@ -191,9 +191,9 @@ export default function Stats() {
                 </ul>
               )}
             </Card>
-          </motion.div>
+          </div>
 
-          <motion.div {...fadeUp}>
+          <div className="animate-fade-up">
             <Card>
               <div className="mb-2 flex items-baseline justify-between gap-2">
                 <h2 className="font-semibold">每日{label}</h2>
@@ -223,10 +223,10 @@ export default function Stats() {
                 </div>
               )}
             </Card>
-          </motion.div>
+          </div>
 
           {memberFilter === 0 && session.members.length > 1 && (
-            <motion.div {...fadeUp}>
+            <div className="animate-fade-up">
               <Card>
                 <h2 className="mb-3 font-semibold">成员{label}</h2>
                 <ul role="list" className="space-y-3">
@@ -261,10 +261,10 @@ export default function Stats() {
                   })}
                 </ul>
               </Card>
-            </motion.div>
+            </div>
           )}
 
-          <motion.div {...fadeUp}>
+          <div className="animate-fade-up">
             <Card>
               <h2 className="mb-2 font-semibold">近 6 个月趋势</h2>
               <div className="h-44">
@@ -298,7 +298,7 @@ export default function Stats() {
                 </span>
               </div>
             </Card>
-          </motion.div>
+          </div>
         </>
       )}
     </div>

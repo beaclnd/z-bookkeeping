@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { Check, Copy, Link2, Pencil, RefreshCw } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
 import { money, thisMonth } from '../lib/format';
-import { Avatar, Card, PageTitle, fadeUp } from '../components/ui';
+import { Avatar, Card, PageTitle } from '../components/ui';
 import type { Stats } from '../types';
 
 function Ring({ pct, size = 148, stroke = 14 }: { pct: number; size?: number; stroke?: number }) {
@@ -20,7 +20,7 @@ function Ring({ pct, size = 148, stroke = 14 }: { pct: number; size?: number; st
         </linearGradient>
       </defs>
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="currentColor" strokeOpacity={0.1} strokeWidth={stroke} />
-      <motion.circle
+      <m.circle
         cx={size / 2}
         cy={size / 2}
         r={r}
@@ -92,7 +92,7 @@ export default function Family() {
     <div className="space-y-4">
       <PageTitle title="家庭" />
 
-      <motion.div {...fadeUp}>
+      <div className="animate-fade-up">
         <Card className="!p-5">
           <div className="flex items-center justify-between">
             {editingName ? (
@@ -190,9 +190,9 @@ export default function Family() {
             </div>
           </div>
         </Card>
-      </motion.div>
+      </div>
 
-      <motion.div {...fadeUp}>
+      <div className="animate-fade-up">
         <Card>
           <h2 className="mb-3 font-semibold">家庭成员</h2>
           <ul role="list" className="space-y-3">
@@ -206,7 +206,7 @@ export default function Family() {
                     <div className="flex flex-wrap items-center gap-1.5 font-medium">
                       {m.nickname}
                       {m.id === user.id && <span className="rounded-full bg-accent/15 px-1.5 text-[10px] text-accent">我</span>}
-                      {m.role === 'owner' && <span className="rounded-full bg-amber-500/15 px-1.5 text-[10px] text-amber-600 dark:text-amber-400">创建者</span>}
+                      {m.role === 'owner' && <span className="rounded-full bg-amber-500/15 px-1.5 text-[10px] text-amber-800 dark:text-amber-300">创建者</span>}
                       {m.visibility === 'total' && (
                         <span className="rounded-full bg-slate-500/15 px-1.5 text-[10px] text-muted">🔒 仅公开总额</span>
                       )}
@@ -224,9 +224,9 @@ export default function Family() {
             })}
           </ul>
         </Card>
-      </motion.div>
+      </div>
 
-      <motion.div {...fadeUp}>
+      <div className="animate-fade-up">
         <Card>
           <h2 className="font-semibold">邀请家人</h2>
           <p className="mt-1 text-xs text-muted">家人注册时选择「加入家庭」并填写邀请码，或直接打开邀请链接</p>
@@ -257,7 +257,7 @@ export default function Family() {
             </button>
           )}
         </Card>
-      </motion.div>
+      </div>
     </div>
   );
 }

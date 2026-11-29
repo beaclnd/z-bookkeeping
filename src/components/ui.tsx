@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useStore } from '../store';
 import { money, monthLabel, shiftMonth, thisMonth } from '../lib/format';
@@ -75,7 +75,7 @@ export function Segmented<T extends string>({
             className="relative flex min-h-11 flex-1 items-center justify-center rounded-full px-4 py-2 text-sm font-medium transition-colors"
           >
             {active && (
-              <motion.span
+              <m.span
                 aria-hidden="true"
                 layoutId={layoutId}
                 className="absolute inset-0 rounded-full bg-white/90 shadow-sm dark:bg-white/18"
@@ -174,9 +174,3 @@ export function PageTitle({ title, right }: { title: string; right?: ReactNode }
     </header>
   );
 }
-
-export const fadeUp = {
-  initial: { opacity: 0, y: 10 },
-  animate: { opacity: 1, y: 0 },
-  transition: { duration: 0.26, ease: [0.22, 1, 0.36, 1] as const },
-};

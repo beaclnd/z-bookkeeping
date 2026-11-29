@@ -1,4 +1,4 @@
-import { motion } from 'motion/react';
+import { m as motion } from 'motion/react';
 
 const MOTES = [
   { x: -72, y: -54, size: 7, delay: 0.05, color: '#f472b6' },

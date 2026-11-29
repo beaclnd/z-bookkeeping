@@ -1,11 +1,11 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, m as motion } from 'motion/react';
 import { ChevronRight, Download, Eye, EyeOff, FileUp, KeyRound, LogOut, Moon, Pencil, Plus, Shield, Sparkles, Sun, Tags, Upload, X } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
 import { decodeCsvFile, parseCsvText, type CsvParseResult } from '../lib/csvImport';
 import { money } from '../lib/format';
-import { Avatar, Card, PageTitle, Segmented, fadeUp } from '../components/ui';
+import { Avatar, Card, PageTitle, Segmented } from '../components/ui';
 import type { TxType, Visibility } from '../types';
 
 const PALETTE = ['#8b5cf6', '#ec4899', '#06b6d4', '#f59e0b', '#10b981', '#6366f1', '#ef4444', '#14b8a6', '#f97316', '#64748b'];
@@ -370,7 +370,7 @@ function CsvImporter({ onDone }: { onDone: () => void }) {
               </div>
 
               {parsed.skipped > 0 && (
-                <div className="text-[11px] text-amber-600 dark:text-amber-400">
+                <div className="text-[11px] text-amber-800 dark:text-amber-300">
                   已跳过 {parsed.skipped} 行（{parsed.errors.join('；')}）
                 </div>
               )}
@@ -449,7 +449,7 @@ export default function Me() {
     <div className="space-y-4">
       <PageTitle title="我的" />
 
-      <motion.div {...fadeUp}>
+      <div className="animate-fade-up">
         <Card className="flex items-center gap-4 !p-5">
           <Avatar name={user.nickname} color={user.color} size={60} />
           <div className="min-w-0 flex-1">
@@ -469,7 +469,7 @@ export default function Me() {
             <Pencil size={16} aria-hidden="true" />
           </button>
         </Card>
-      </motion.div>
+      </div>
 
       <AnimatePresence>
         {open === 'profile' && (
@@ -488,7 +488,7 @@ export default function Me() {
         )}
       </AnimatePresence>
 
-      <motion.div {...fadeUp}>
+      <div className="animate-fade-up">
         <div className="glass divide-y divide-black/5 overflow-hidden rounded-3xl dark:divide-white/5">
           <div>
             <Row
@@ -602,7 +602,7 @@ export default function Me() {
           </div>
           <Row icon={<LogOut size={16} />} label="退出登录" onClick={() => confirm('确定退出登录吗？') && logout()} right={<span />} />
         </div>
-      </motion.div>
+      </div>
 
       <p className="pt-2 text-center text-xs text-muted">拾光记账 v0.1 · 部署于 Cloudflare</p>
     </div>

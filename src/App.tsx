@@ -1,22 +1,24 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
-import { AnimatePresence, MotionConfig } from 'motion/react';
+import { AnimatePresence, LazyMotion, MotionConfig } from 'motion/react';
 import { useStore } from './store';
 import Background from './components/Background';
 import { Skeleton } from './components/ui';
 import Login from './pages/Login';
 
+const loadMotionFeatures = () => import('./lib/motionFeatures').then((m) => m.default);
 const loadHome = () => import('./pages/Home');
 const loadStats = () => import('./pages/Stats');
 const loadFamily = () => import('./pages/Family');
 const loadMe = () => import('./pages/Me');
+const loadEntrySheet = () => import('./components/EntrySheet');
 
 const Home = lazy(loadHome);
 const Stats = lazy(loadStats);
 const Family = lazy(loadFamily);
 const Me = lazy(loadMe);
 const BottomNav = lazy(() => import('./components/BottomNav'));
-const EntrySheet = lazy(() => import('./components/EntrySheet'));
+const EntrySheet = lazy(loadEntrySheet);
 const Splash = lazy(() => import('./components/Splash'));
 
 type NetworkConnection = { saveData?: boolean; effectiveType?: string };
@@ -32,30 +34,59 @@ function TabFallback() {
 }
 
 function Protected() {
-  const { session } = useStore();
+  const { session, entry } = useStore();
   const location = useLocation();
+  const [sheetMounted, setSheetMounted] = useState(false);
 
-  // 空闲时静默预加载其他 Tab 代码块；省流或慢网（2g）环境下跳过重型图表页 Stats
+  useEffect(() => {
+    if (entry.open) setSheetMounted(true);
+  }, [entry.open]);
+
+  // 等待首屏加载并稳定（load + 2s）后再在空闲时静默预加载其他 Tab 与记账面板，避免抢占首屏 LCP 带宽与主线程
   useEffect(() => {
     const conn = (navigator as Navigator & { connection?: NetworkConnection }).connection;
     const isConstrained = Boolean(conn?.saveData || conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g');
 
-    const prefetch = () => {
-      loadFamily().catch(() => {});
-      loadMe().catch(() => {});
-      if (!isConstrained) loadStats().catch(() => {});
-    };
+    let cancelled = false;
+    let delayTimer: number | undefined;
+    let idleId: number | undefined;
 
     const win = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
       cancelIdleCallback?: (id: number) => void;
     };
-    if (win.requestIdleCallback) {
-      const idleId = win.requestIdleCallback(prefetch, { timeout: 2500 });
-      return () => win.cancelIdleCallback?.(idleId);
+
+    const prefetch = () => {
+      if (cancelled) return;
+      loadEntrySheet().catch(() => {});
+      loadFamily().catch(() => {});
+      loadMe().catch(() => {});
+      if (!isConstrained) loadStats().catch(() => {});
+    };
+
+    const scheduleAfterLoad = () => {
+      delayTimer = window.setTimeout(() => {
+        if (cancelled) return;
+        if (win.requestIdleCallback) {
+          idleId = win.requestIdleCallback(prefetch, { timeout: 3000 });
+        } else {
+          prefetch();
+        }
+      }, 2000);
+    };
+
+    if (document.readyState === 'complete') {
+      scheduleAfterLoad();
+    } else {
+      window.addEventListener('load', scheduleAfterLoad, { once: true });
     }
-    const timer = window.setTimeout(prefetch, 1500);
-    return () => window.clearTimeout(timer);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('load', scheduleAfterLoad);
+      if (delayTimer !== undefined) window.clearTimeout(delayTimer);
+      if (idleId !== undefined) win.cancelIdleCallback?.(idleId);
+    };
   }, []);
 
   if (!session) return <Navigate to="/login" replace />;
@@ -70,7 +101,7 @@ function Protected() {
       </main>
       <Suspense fallback={null}>
         <BottomNav />
-        <EntrySheet />
+        {(sheetMounted || entry.open) && <EntrySheet />}
       </Suspense>
     </>
   );
@@ -100,34 +131,36 @@ export default function App() {
   const showSplash = loading || !introReady;
 
   return (
-    <MotionConfig reducedMotion="user">
-      <Background />
-      <AnimatePresence>
-        {showSplash && (
-          <Suspense fallback={null}>
-            <Splash />
-          </Suspense>
+    <LazyMotion features={loadMotionFeatures} strict>
+      <MotionConfig reducedMotion="user">
+        <Background />
+        <AnimatePresence>
+          {showSplash && (
+            <Suspense fallback={null}>
+              <Splash />
+            </Suspense>
+          )}
+        </AnimatePresence>
+        {!loading && (
+          <Routes>
+            <Route
+              path="/login"
+              element={
+                <PublicOnly>
+                  <Login />
+                </PublicOnly>
+              }
+            />
+            <Route element={<Protected />}>
+              <Route index element={<Home />} />
+              <Route path="stats" element={<Stats />} />
+              <Route path="family" element={<Family />} />
+              <Route path="me" element={<Me />} />
+            </Route>
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
         )}
-      </AnimatePresence>
-      {!loading && (
-        <Routes>
-          <Route
-            path="/login"
-            element={
-              <PublicOnly>
-                <Login />
-              </PublicOnly>
-            }
-          />
-          <Route element={<Protected />}>
-            <Route index element={<Home />} />
-            <Route path="stats" element={<Stats />} />
-            <Route path="family" element={<Family />} />
-            <Route path="me" element={<Me />} />
-          </Route>
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      )}
-    </MotionConfig>
+      </MotionConfig>
+    </LazyMotion>
   );
 }

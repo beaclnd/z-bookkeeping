@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { motion, AnimatePresence } from 'motion/react';
+import { m, AnimatePresence } from 'motion/react';
 import { api } from '../api';
 import { useStore } from '../store';
 import { Segmented } from '../components/ui';
@@ -131,7 +131,7 @@ export default function Login() {
 
         <AnimatePresence initial={false}>
           {mode === 'register' && (
-            <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="space-y-3 overflow-hidden">
+            <m.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="space-y-3 overflow-hidden">
               <div>
                 <label htmlFor="register-nickname" className="sr-only">
                   昵称
@@ -190,7 +190,7 @@ export default function Login() {
                   />
                 </div>
               )}
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
 

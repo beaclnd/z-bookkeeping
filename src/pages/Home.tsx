@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, m as motion } from 'motion/react';
 import { CloudOff, Lock, RefreshCw, Shield } from 'lucide-react';
 import { useStore } from '../store';
 import { api, ApiError } from '../api';
 import { cacheTransactions, readCachedTransactions, type PendingTx } from '../lib/offline';
 import { dayLabel, daysInMonth, money, thisMonth, today } from '../lib/format';
-import { AnimatedMoney, Avatar, Card, Empty, MemberChips, MonthSwitcher, Skeleton, fadeUp } from '../components/ui';
+import { AnimatedMoney, Avatar, Card, Empty, MemberChips, MonthSwitcher, Skeleton } from '../components/ui';
 import SwipeTxRow from '../components/SwipeTxRow';
 import type { Transaction, TransactionsResponse } from '../types';
 
@@ -174,7 +174,7 @@ export default function Home() {
 
       {/* 核心月度总览卡（当查看“完全私密”的其他成员时直接展示隐私锁卡片，不误导为 0.00） */}
       {viewingFullyPrivateMember ? (
-        <motion.div {...fadeUp}>
+        <div className="animate-fade-up">
           <Card className="flex flex-col items-center gap-2.5 py-12 text-center">
             <span className="grid size-14 place-items-center rounded-2xl bg-accent/14 text-accent">
               <Shield size={26} />
@@ -184,9 +184,9 @@ export default function Home() {
               该成员已隐藏记账明细与收支总额，仅其本人可见
             </p>
           </Card>
-        </motion.div>
+        </div>
       ) : (
-        <motion.div {...fadeUp}>
+        <div className="animate-fade-up">
           <Card className="relative overflow-hidden !p-4">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-muted">本月支出</span>
@@ -250,7 +250,7 @@ export default function Home() {
               </div>
             )}
           </Card>
-        </motion.div>
+        </div>
       )}
 
       {/* 全家视图下，仅公开总额的成员月度汇总提示卡 */}
@@ -417,7 +417,7 @@ export default function Home() {
                               <div className="flex items-center gap-1.5 text-[15px] font-medium">
                                 <span className="truncate">{t.categoryName}</span>
                                 {t.pending && (
-                                  <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                                  <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300">
                                     待同步
                                   </span>
                                 )}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion, useDragControls } from 'motion/react';
+import { AnimatePresence, m as motion, useDragControls } from 'motion/react';
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Delete, History, Trash2, X } from 'lucide-react';
 import { useStore } from '../store';
 import { api, ApiError } from '../api';
