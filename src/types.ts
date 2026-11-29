@@ -6,6 +6,7 @@ export interface User {
   nickname: string;
   color: string;
   role: 'owner' | 'member';
+  shareDetails: boolean;
 }
 
 export interface Member {
@@ -13,6 +14,7 @@ export interface Member {
   nickname: string;
   color: string;
   role: 'owner' | 'member';
+  shareDetails: boolean;
 }
 
 export interface Family {
@@ -49,12 +51,26 @@ export interface Transaction {
   categoryColor: string;
 }
 
+export interface HiddenMemberSummary {
+  userId: number;
+  expense: number;
+  income: number;
+}
+
+export interface TransactionsResponse {
+  items: Transaction[];
+  totals: { expense: number; income: number };
+  hiddenMembers: HiddenMemberSummary[];
+}
+
 export interface Stats {
   month: string;
   expense: number;
   income: number;
-  byCategory: { id: number; name: string; icon: string; color: string; total: number; count: number }[];
+  byCategory: { id: number; name: string; icon: string; color: string; total: number; count: number; hidden?: boolean }[];
   daily: { date: string; total: number }[];
   byMember: { userId: number; total: number }[];
   trend: { month: string; type: TxType; total: number }[];
+  hasHiddenDetails?: boolean;
+  hiddenTotal?: number;
 }

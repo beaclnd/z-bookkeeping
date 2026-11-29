@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ChevronRight, Download, KeyRound, LogOut, Moon, Pencil, Plus, Sparkles, Sun, Tags, X } from 'lucide-react';
+import { ChevronRight, Download, Eye, EyeOff, KeyRound, LogOut, Moon, Pencil, Plus, Sparkles, Sun, Tags, X } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
 import { Avatar, Card, PageTitle, Segmented, fadeUp } from '../components/ui';
@@ -8,11 +8,26 @@ import type { TxType } from '../types';
 
 const PALETTE = ['#8b5cf6', '#ec4899', '#06b6d4', '#f59e0b', '#10b981', '#6366f1', '#ef4444', '#14b8a6', '#f97316', '#64748b'];
 
-function Row({ icon, label, right, onClick }: { icon: ReactNode; label: string; right?: ReactNode; onClick?: () => void }) {
+function Row({
+  icon,
+  label,
+  desc,
+  right,
+  onClick,
+}: {
+  icon: ReactNode;
+  label: string;
+  desc?: string;
+  right?: ReactNode;
+  onClick?: () => void;
+}) {
   return (
     <button onClick={onClick} className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-white/20">
-      <span className="grid size-8 place-items-center rounded-xl bg-accent/15 text-accent">{icon}</span>
-      <span className="flex-1 font-medium">{label}</span>
+      <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-accent/15 text-accent">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-medium">{label}</span>
+        {desc && <span className="mt-0.5 block text-xs text-muted">{desc}</span>}
+      </span>
       {right ?? <ChevronRight size={16} className="text-muted" />}
     </button>
   );
@@ -134,8 +149,9 @@ function CategoryManager() {
 }
 
 export default function Me() {
-  const { session, refreshSession, logout, theme, toggleTheme, toast } = useStore();
+  const { session, refreshSession, logout, theme, toggleTheme, toast, bump } = useStore();
   const [open, setOpen] = useState<'' | 'profile' | 'cats' | 'export' | 'password'>('');
+  const [savingPrivacy, setSavingPrivacy] = useState(false);
   const [profile, setProfile] = useState({ nickname: session?.user.nickname ?? '', color: session?.user.color ?? PALETTE[0] });
   const [pw, setPw] = useState({ oldPassword: '', newPassword: '' });
   const thisYear = new Date().getFullYear();
@@ -144,6 +160,22 @@ export default function Me() {
   if (!session) return null;
   const { user } = session;
   const toggle = (k: typeof open) => setOpen(open === k ? '' : k);
+
+  async function toggleShareDetails() {
+    if (savingPrivacy) return;
+    const next = !user.shareDetails;
+    setSavingPrivacy(true);
+    try {
+      await api('/me', 'PUT', { shareDetails: next });
+      await refreshSession();
+      bump();
+      toast(next ? '已切换为「向家人公开明细」' : '已切换为「仅向家人公开总额」🔒');
+    } catch (err) {
+      toast((err as Error).message);
+    } finally {
+      setSavingPrivacy(false);
+    }
+  }
 
   async function saveProfile(e: React.FormEvent) {
     e.preventDefault();
@@ -212,6 +244,21 @@ export default function Me() {
 
       <motion.div {...fadeUp}>
         <div className="glass divide-y divide-black/5 overflow-hidden rounded-3xl dark:divide-white/5">
+          <Row
+            icon={user.shareDetails ? <Eye size={16} /> : <EyeOff size={16} />}
+            label="向家人公开记账明细"
+            desc={user.shareDetails ? '家人可查看你的每笔分类与备注' : '仅公开收支总额，隐藏单笔明细与分类'}
+            onClick={toggleShareDetails}
+            right={
+              <span
+                className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition ${
+                  user.shareDetails ? 'bg-accent' : 'bg-black/15 dark:bg-white/15'
+                } ${savingPrivacy ? 'opacity-60' : ''}`}
+              >
+                <motion.span layout className={`size-5 rounded-full bg-white shadow ${user.shareDetails ? 'ml-auto' : ''}`} />
+              </span>
+            }
+          />
           <Row
             icon={theme === 'dark' ? <Moon size={16} /> : <Sun size={16} />}
             label="深色模式"

@@ -185,10 +185,13 @@ export default function Family() {
                 <li key={m.id} className="flex items-center gap-3">
                   <Avatar name={m.nickname} color={m.color} size={40} />
                   <div className="flex-1">
-                    <div className="flex items-center gap-1.5 font-medium">
+                    <div className="flex flex-wrap items-center gap-1.5 font-medium">
                       {m.nickname}
                       {m.id === user.id && <span className="rounded-full bg-accent/15 px-1.5 text-[10px] text-accent">我</span>}
                       {m.role === 'owner' && <span className="rounded-full bg-amber-500/15 px-1.5 text-[10px] text-amber-600 dark:text-amber-400">创建者</span>}
+                      {!m.shareDetails && (
+                        <span className="rounded-full bg-slate-500/15 px-1.5 text-[10px] text-muted">🔒 仅公开总额</span>
+                      )}
                     </div>
                     <div className="text-xs text-muted">本月支出</div>
                   </div>

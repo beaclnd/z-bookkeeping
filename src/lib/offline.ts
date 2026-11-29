@@ -1,4 +1,4 @@
-import type { Category, Session, Stats, Transaction, TxType } from '../types';
+import type { Category, Session, Stats, TransactionsResponse, TxType } from '../types';
 
 export interface PendingTx {
   clientId: string;
@@ -20,8 +20,8 @@ const SESSION_KEY = `${PREFIX}session`;
 const CATS_KEY = `${PREFIX}categories`;
 const QUEUE_KEY = `${PREFIX}pending_txs`;
 const NOTES_KEY = `${PREFIX}note_history`;
-const TX_PREFIX = `${PREFIX}tx:`;
-const STATS_PREFIX = `${PREFIX}stats:`;
+const TX_PREFIX = `${PREFIX}tx2:`;
+const STATS_PREFIX = `${PREFIX}stats2:`;
 
 function readJson<T>(key: string): T | null {
   try {
@@ -54,9 +54,9 @@ export const readCachedCategories = () => readJson<Category[]>(CATS_KEY) ?? [];
 export const cacheCategories = (c: Category[]) => writeJson(CATS_KEY, c);
 
 export const readCachedTransactions = (month: string, userId: number) =>
-  readJson<Transaction[]>(`${TX_PREFIX}${month}:${userId}`);
-export const cacheTransactions = (month: string, userId: number, list: Transaction[]) =>
-  writeJson(`${TX_PREFIX}${month}:${userId}`, list);
+  readJson<TransactionsResponse>(`${TX_PREFIX}${month}:${userId}`);
+export const cacheTransactions = (month: string, userId: number, data: TransactionsResponse) =>
+  writeJson(`${TX_PREFIX}${month}:${userId}`, data);
 
 export const readCachedStats = (month: string, type: TxType, userId: number) =>
   readJson<Stats>(`${STATS_PREFIX}${month}:${type}:${userId}`);

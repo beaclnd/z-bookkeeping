@@ -271,26 +271,40 @@ app.use('*', async (c, next) => {
 app.get('/me', async (c) => {
   const db = c.env.DB;
   const [user, family, members] = await Promise.all([
-    db.prepare('SELECT id, username, nickname, color, role FROM users WHERE id = ?').bind(c.get('uid')).first(),
+    db
+      .prepare('SELECT id, username, nickname, color, role, share_details AS shareDetails FROM users WHERE id = ?')
+      .bind(c.get('uid'))
+      .first<{ id: number; username: string; nickname: string; color: string; role: string; shareDetails: number }>(),
     db
       .prepare('SELECT id, name, invite_code AS inviteCode, monthly_budget AS monthlyBudget FROM families WHERE id = ?')
       .bind(c.get('fid'))
       .first(),
-    db.prepare('SELECT id, nickname, color, role FROM users WHERE family_id = ? ORDER BY id').bind(c.get('fid')).all(),
+    db
+      .prepare('SELECT id, nickname, color, role, share_details AS shareDetails FROM users WHERE family_id = ? ORDER BY id')
+      .bind(c.get('fid'))
+      .all<{ id: number; nickname: string; color: string; role: string; shareDetails: number }>(),
   ]);
   if (!user || !family) {
     deleteCookie(c, COOKIE, { path: '/' });
     throw fail('账号不存在', 401);
   }
-  return c.json({ user, family, members: members.results });
+  return c.json({
+    user: { ...user, shareDetails: Boolean(user.shareDetails) },
+    family,
+    members: members.results.map((m) => ({ ...m, shareDetails: Boolean(m.shareDetails) })),
+  });
 });
 
 app.put('/me', async (c) => {
   const b = await readJson(c);
-  const nickname = str(b.nickname, '昵称', 1, 12);
+  const nickname = b.nickname === undefined ? null : str(b.nickname, '昵称', 1, 12);
   const color = typeof b.color === 'string' && COLOR_RE.test(b.color) ? b.color : null;
-  await c.env.DB.prepare('UPDATE users SET nickname = ?, color = COALESCE(?, color) WHERE id = ?')
-    .bind(nickname, color, c.get('uid'))
+  const shareDetails = typeof b.shareDetails === 'boolean' ? (b.shareDetails ? 1 : 0) : null;
+  if (nickname === null && color === null && shareDetails === null) throw fail('没有需要修改的内容');
+  await c.env.DB.prepare(
+    'UPDATE users SET nickname = COALESCE(?, nickname), color = COALESCE(?, color), share_details = COALESCE(?, share_details) WHERE id = ?',
+  )
+    .bind(nickname, color, shareDetails, c.get('uid'))
     .run();
   return c.json({ ok: true });
 });
@@ -418,18 +432,59 @@ app.get('/notes/history', async (c) => {
 });
 
 app.get('/transactions', async (c) => {
+  const db = c.env.DB;
+  const fid = c.get('fid');
+  const uid = c.get('uid');
   const { start, end } = monthRange(c.req.query('month'));
   const userId = Number(c.req.query('userId')) || 0;
-  const { results } = await c.env.DB.prepare(
-    `SELECT t.id, t.type, t.amount, t.note, t.occurred_on AS date, t.user_id AS userId, t.category_id AS categoryId,
-            c.name AS categoryName, c.icon AS categoryIcon, c.color AS categoryColor
-     FROM transactions t JOIN categories c ON c.id = t.category_id
-     WHERE t.family_id = ?1 AND t.occurred_on >= ?2 AND t.occurred_on < ?3 AND (?4 = 0 OR t.user_id = ?4)
-     ORDER BY t.occurred_on DESC, t.id DESC`,
-  )
-    .bind(c.get('fid'), start, end, userId)
-    .all();
-  return c.json(results);
+
+  const [visibleRes, totalsRes, hiddenRes] = await db.batch([
+    // 仅返回自己的明细 + 已公开明细的成员明细（服务端严格隔离）
+    db
+      .prepare(
+        `SELECT t.id, t.type, t.amount, t.note, t.occurred_on AS date, t.user_id AS userId, t.category_id AS categoryId,
+                c.name AS categoryName, c.icon AS categoryIcon, c.color AS categoryColor
+         FROM transactions t
+         JOIN categories c ON c.id = t.category_id
+         JOIN users u ON u.id = t.user_id
+         WHERE t.family_id = ?1 AND t.occurred_on >= ?2 AND t.occurred_on < ?3
+           AND (?4 = 0 OR t.user_id = ?4)
+           AND (t.user_id = ?5 OR u.share_details = 1)
+         ORDER BY t.occurred_on DESC, t.id DESC`,
+      )
+      .bind(fid, start, end, userId, uid),
+    // 月度真实总额（包含仅公开总额的成员）
+    db
+      .prepare(
+        `SELECT t.type, SUM(t.amount) AS total
+         FROM transactions t
+         WHERE t.family_id = ?1 AND t.occurred_on >= ?2 AND t.occurred_on < ?3
+           AND (?4 = 0 OR t.user_id = ?4)
+         GROUP BY t.type`,
+      )
+      .bind(fid, start, end, userId),
+    // 仅公开总额的其他成员汇总
+    db
+      .prepare(
+        `SELECT u.id AS userId,
+                COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0) AS expense,
+                COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0) AS income
+         FROM users u
+         LEFT JOIN transactions t
+           ON t.user_id = u.id AND t.family_id = ?1 AND t.occurred_on >= ?2 AND t.occurred_on < ?3
+         WHERE u.family_id = ?1 AND u.id != ?5 AND u.share_details = 0 AND (?4 = 0 OR u.id = ?4)
+         GROUP BY u.id
+         ORDER BY u.id`,
+      )
+      .bind(fid, start, end, userId, uid),
+  ]);
+
+  const sum = (t: string) => (totalsRes.results as { type: string; total: number }[]).find((r) => r.type === t)?.total ?? 0;
+  return c.json({
+    items: visibleRes.results,
+    totals: { expense: sum('expense'), income: sum('income') },
+    hiddenMembers: hiddenRes.results,
+  });
 });
 
 app.post('/transactions', async (c) => {
@@ -487,6 +542,7 @@ app.delete('/transactions/:id', async (c) => {
 app.get('/stats', async (c) => {
   const db = c.env.DB;
   const fid = c.get('fid');
+  const uid = c.get('uid');
   const { start, end, month } = monthRange(c.req.query('month'));
   const type = c.req.query('type') === 'income' ? 'income' : 'expense';
   const userId = Number(c.req.query('userId')) || 0;
@@ -494,43 +550,79 @@ app.get('/stats', async (c) => {
   const scope = 't.family_id = ?1 AND t.occurred_on >= ?2 AND t.occurred_on < ?3';
   const byUser = '(?4 = 0 OR t.user_id = ?4)';
 
-  const [totals, byCategory, daily, byMember, trend] = await db.batch([
+  const [totals, byCategory, hiddenTotalRes, daily, byMember, trend, hiddenMemberCountRes] = await db.batch([
     db
       .prepare(`SELECT t.type, SUM(t.amount) AS total, COUNT(*) AS count FROM transactions t WHERE ${scope} AND ${byUser} GROUP BY t.type`)
       .bind(fid, start, end, userId),
+    // 分类明细仅统计自己与已公开明细的成员
     db
       .prepare(
         `SELECT c.id, c.name, c.icon, c.color, SUM(t.amount) AS total, COUNT(*) AS count
-         FROM transactions t JOIN categories c ON c.id = t.category_id
-         WHERE ${scope} AND ${byUser} AND t.type = ?5 GROUP BY c.id ORDER BY total DESC`,
+         FROM transactions t
+         JOIN categories c ON c.id = t.category_id
+         JOIN users u ON u.id = t.user_id
+         WHERE ${scope} AND ${byUser} AND t.type = ?5 AND (t.user_id = ?6 OR u.share_details = 1)
+         GROUP BY c.id ORDER BY total DESC`,
       )
-      .bind(fid, start, end, userId, type),
+      .bind(fid, start, end, userId, type, uid),
+    // 仅公开总额的其他成员在当前筛选下的总额（不泄露分类与笔数）
     db
       .prepare(
-        `SELECT t.occurred_on AS date, SUM(t.amount) AS total FROM transactions t
-         WHERE ${scope} AND ${byUser} AND t.type = ?5 GROUP BY t.occurred_on ORDER BY date`,
+        `SELECT COALESCE(SUM(t.amount), 0) AS total
+         FROM transactions t
+         JOIN users u ON u.id = t.user_id
+         WHERE ${scope} AND ${byUser} AND t.type = ?5 AND t.user_id != ?6 AND u.share_details = 0`,
       )
-      .bind(fid, start, end, userId, type),
+      .bind(fid, start, end, userId, type, uid),
+    // 每日明细仅统计自己与已公开明细的成员（不泄露隐私成员消费日期）
+    db
+      .prepare(
+        `SELECT t.occurred_on AS date, SUM(t.amount) AS total
+         FROM transactions t
+         JOIN users u ON u.id = t.user_id
+         WHERE ${scope} AND ${byUser} AND t.type = ?5 AND (t.user_id = ?6 OR u.share_details = 1)
+         GROUP BY t.occurred_on ORDER BY date`,
+      )
+      .bind(fid, start, end, userId, type, uid),
+    // 成员对比展示总额（包含仅公开总额的成员）
     db
       .prepare(`SELECT t.user_id AS userId, SUM(t.amount) AS total FROM transactions t WHERE ${scope} AND t.type = ?4 GROUP BY t.user_id`)
       .bind(fid, start, end, type),
+    // 近 6 个月月度总额趋势（包含仅公开总额的成员）
     db
       .prepare(
         `SELECT substr(t.occurred_on, 1, 7) AS month, t.type, SUM(t.amount) AS total FROM transactions t
          WHERE ${scope} AND ${byUser} GROUP BY month, t.type ORDER BY month`,
       )
       .bind(fid, trendStart, end, userId),
+    // 当前筛选下是否存在“仅公开总额”的其他成员
+    db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM users
+         WHERE family_id = ?1 AND id != ?2 AND share_details = 0 AND (?3 = 0 OR id = ?3)`,
+      )
+      .bind(fid, uid, userId),
   ]);
 
   const sum = (t: string) => (totals.results as { type: string; total: number }[]).find((r) => r.type === t)?.total ?? 0;
+  const hiddenTotal = (hiddenTotalRes.results as { total: number }[])[0]?.total ?? 0;
+  const hasHiddenDetails = ((hiddenMemberCountRes.results as { n: number }[])[0]?.n ?? 0) > 0;
+  const categories = [...(byCategory.results as { id: number; name: string; icon: string; color: string; total: number; count: number; hidden?: boolean }[])];
+  if (hiddenTotal > 0) {
+    categories.push({ id: -1, name: '未公开明细', icon: '🔒', color: '#94a3b8', total: hiddenTotal, count: 0, hidden: true });
+    categories.sort((a, b) => b.total - a.total);
+  }
+
   return c.json({
     month,
     expense: sum('expense'),
     income: sum('income'),
-    byCategory: byCategory.results,
+    byCategory: categories,
     daily: daily.results,
     byMember: byMember.results,
     trend: trend.results,
+    hasHiddenDetails,
+    hiddenTotal,
   });
 });
 
@@ -541,9 +633,11 @@ app.get('/export', async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT t.occurred_on AS date, t.type, c.name AS category, t.amount, t.note, u.nickname
      FROM transactions t JOIN categories c ON c.id = t.category_id JOIN users u ON u.id = t.user_id
-     WHERE t.family_id = ? AND t.occurred_on >= ? AND t.occurred_on < ? ORDER BY t.occurred_on, t.id`,
+     WHERE t.family_id = ?1 AND t.occurred_on >= ?2 AND t.occurred_on < ?3
+       AND (t.user_id = ?4 OR u.share_details = 1)
+     ORDER BY t.occurred_on, t.id`,
   )
-    .bind(c.get('fid'), `${year}-01-01`, `${Number(year) + 1}-01-01`)
+    .bind(c.get('fid'), `${year}-01-01`, `${Number(year) + 1}-01-01`, c.get('uid'))
     .all<{ date: string; type: string; category: string; amount: number; note: string; nickname: string }>();
 
   const esc = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);

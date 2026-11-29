@@ -79,6 +79,8 @@ export default function Stats() {
   const total = data ? (isExp ? data.expense : data.income) : 0;
   const pie = data?.byCategory.map((c) => ({ name: c.name, value: c.total / 100, color: c.color })) ?? [];
   const memberTotal = data?.byMember.reduce((s, m) => s + m.total, 0) ?? 0;
+  const filteredMember = memberFilter > 0 ? memberById(memberFilter) : undefined;
+  const viewingPrivateMember = Boolean(filteredMember && filteredMember.id !== session.user.id && !filteredMember.shareDetails);
 
   return (
     <div className="space-y-4">
@@ -142,7 +144,7 @@ export default function Stats() {
                             <span className="font-medium">
                               {c.name}
                               <span className="ml-1.5 text-xs text-muted">
-                                {(pct * 100).toFixed(1)}% · {c.count}笔
+                                {(pct * 100).toFixed(1)}%{c.hidden ? ' · 仅公开总额' : ` · ${c.count}笔`}
                               </span>
                             </span>
                             <span className="num font-semibold">{money(c.total)}</span>
@@ -167,22 +169,33 @@ export default function Stats() {
 
           <motion.div {...fadeUp}>
             <Card>
-              <h2 className="mb-2 font-semibold">每日{label}</h2>
-              <div className="h-40">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={daily} margin={{ top: 6, right: 0, left: 0, bottom: 0 }}>
-                    <defs>
-                      <linearGradient id="barG" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor={isExp ? '#a78bfa' : '#34d399'} />
-                        <stop offset="100%" stopColor={isExp ? '#ec4899' : '#06b6d4'} stopOpacity={0.75} />
-                      </linearGradient>
-                    </defs>
-                    <XAxis dataKey="day" tickLine={false} axisLine={false} interval={4} tick={{ fill: axis, fontSize: 11 }} />
-                    <Tooltip content={<Tip unit="日" />} cursor={{ fill: 'rgba(139,92,246,0.08)', radius: 6 }} />
-                    <Bar dataKey={label} fill="url(#barG)" radius={[6, 6, 2, 2]} maxBarSize={14} />
-                  </BarChart>
-                </ResponsiveContainer>
+              <div className="mb-2 flex items-baseline justify-between gap-2">
+                <h2 className="font-semibold">每日{label}</h2>
+                {data.hasHiddenDetails && !viewingPrivateMember && (
+                  <span className="text-[11px] text-muted">仅含已公开明细的成员</span>
+                )}
               </div>
+              {viewingPrivateMember ? (
+                <div className="py-8 text-center text-xs text-muted">
+                  🔒 {filteredMember?.nickname} 已开启「仅公开总额」，每日明细已隐藏
+                </div>
+              ) : (
+                <div className="h-40">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={daily} margin={{ top: 6, right: 0, left: 0, bottom: 0 }}>
+                      <defs>
+                        <linearGradient id="barG" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor={isExp ? '#a78bfa' : '#34d399'} />
+                          <stop offset="100%" stopColor={isExp ? '#ec4899' : '#06b6d4'} stopOpacity={0.75} />
+                        </linearGradient>
+                      </defs>
+                      <XAxis dataKey="day" tickLine={false} axisLine={false} interval={4} tick={{ fill: axis, fontSize: 11 }} />
+                      <Tooltip content={<Tip unit="日" />} cursor={{ fill: 'rgba(139,92,246,0.08)', radius: 6 }} />
+                      <Bar dataKey={label} fill="url(#barG)" radius={[6, 6, 2, 2]} maxBarSize={14} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
             </Card>
           </motion.div>
 

@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { CloudOff, RefreshCw } from 'lucide-react';
+import { CloudOff, Lock, RefreshCw } from 'lucide-react';
 import { useStore } from '../store';
 import { api, ApiError } from '../api';
 import { cacheTransactions, readCachedTransactions, type PendingTx } from '../lib/offline';
 import { dayLabel, daysInMonth, money, thisMonth, today } from '../lib/format';
 import { AnimatedMoney, Avatar, Card, Empty, MemberChips, MonthSwitcher, Skeleton, fadeUp } from '../components/ui';
 import SwipeTxRow from '../components/SwipeTxRow';
-import type { Transaction } from '../types';
+import type { Transaction, TransactionsResponse } from '../types';
 
 type DisplayTx = (Transaction & { pending?: false }) | (PendingTx & { id: string; pending: true });
+
+const EMPTY_PAGE: TransactionsResponse = { items: [], totals: { expense: 0, income: 0 }, hiddenMembers: [] };
 
 function greeting() {
   const h = new Date().getHours();
@@ -37,29 +39,29 @@ export default function Home() {
     removePendingTx,
     syncPending,
   } = useStore();
-  const [txs, setTxs] = useState<Transaction[] | null>(() => readCachedTransactions(month, memberFilter));
+  const [txPage, setTxPage] = useState<TransactionsResponse | null>(() => readCachedTransactions(month, memberFilter));
   const [openSwipeId, setOpenSwipeId] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
     setOpenSwipeId(null);
     const cached = readCachedTransactions(month, memberFilter);
-    setTxs(cached);
+    setTxPage(cached);
 
     if (!online) {
-      if (!cached) setTxs([]);
+      if (!cached) setTxPage(EMPTY_PAGE);
       return;
     }
 
-    api<Transaction[]>(`/transactions?month=${month}&userId=${memberFilter}`)
+    api<TransactionsResponse>(`/transactions?month=${month}&userId=${memberFilter}`)
       .then((r) => {
         if (!alive) return;
-        setTxs(r);
+        setTxPage(r);
         cacheTransactions(month, memberFilter, r);
       })
       .catch((e) => {
         if (!alive) return;
-        setTxs(cached ?? []);
+        setTxPage(cached ?? EMPTY_PAGE);
         if (!(e instanceof ApiError && e.status === 0)) toast(e.message);
       });
     return () => {
@@ -83,16 +85,19 @@ export default function Home() {
   );
 
   const merged = useMemo<DisplayTx[]>(() => {
-    const synced: DisplayTx[] = (txs ?? []).map((t) => ({ ...t, pending: false as const }));
+    const synced: DisplayTx[] = (txPage?.items ?? []).map((t) => ({ ...t, pending: false as const }));
     return [...visiblePending, ...synced];
-  }, [visiblePending, txs]);
+  }, [visiblePending, txPage]);
 
   const { expense, income } = useMemo(() => {
-    let expense = 0;
-    let income = 0;
-    for (const t of merged) t.type === 'expense' ? (expense += t.amount) : (income += t.amount);
-    return { expense, income };
-  }, [merged]);
+    let pendingExp = 0;
+    let pendingInc = 0;
+    for (const p of visiblePending) p.type === 'expense' ? (pendingExp += p.amount) : (pendingInc += p.amount);
+    return {
+      expense: (txPage?.totals.expense ?? 0) + pendingExp,
+      income: (txPage?.totals.income ?? 0) + pendingInc,
+    };
+  }, [txPage, visiblePending]);
 
   const groups = useMemo(() => {
     const map = new Map<string, DisplayTx[]>();
@@ -108,6 +113,11 @@ export default function Home() {
   const pct = budget ? expense / budget : 0;
   const elapsedDays = month === thisMonth() ? Number(today().slice(8)) : daysInMonth(month);
   const dailyAvg = Math.round(expense / Math.max(elapsedDays, 1));
+
+  const filteredMember = memberFilter > 0 ? memberById(memberFilter) : undefined;
+  const viewingPrivateMember = Boolean(filteredMember && filteredMember.id !== user.id && !filteredMember.shareDetails);
+  const hiddenMembers = txPage?.hiddenMembers ?? [];
+  const hiddenWithActivity = hiddenMembers.filter((h) => h.expense > 0 || h.income > 0);
 
   return (
     <div className="space-y-3.5">
@@ -227,17 +237,56 @@ export default function Home() {
         </Card>
       </motion.div>
 
+      {/* 全家视图下，仅公开总额的成员月度汇总提示卡 */}
+      {memberFilter === 0 && hiddenWithActivity.length > 0 && (
+        <div className="glass space-y-2 rounded-[22px] px-3.5 py-3">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-muted">
+            <Lock size={12} className="text-accent" />
+            <span>以下成员仅公开月度总额（已计入上方全家汇总）</span>
+          </div>
+          <div className="space-y-1.5">
+            {hiddenWithActivity.map((h) => {
+              const m = memberById(h.userId);
+              if (!m) return null;
+              return (
+                <div key={h.userId} className="glass-tile flex items-center justify-between gap-2 rounded-2xl px-3 py-2 text-xs">
+                  <div className="flex items-center gap-2">
+                    <Avatar name={m.nickname} color={m.color} size={22} />
+                    <span className="font-medium">{m.nickname}</span>
+                  </div>
+                  <div className="num text-muted">
+                    {h.expense > 0 && <span className="text-fg font-semibold">支 ¥{money(h.expense)}</span>}
+                    {h.expense > 0 && h.income > 0 && ' · '}
+                    {h.income > 0 && <span className="font-semibold text-income">收 ¥{money(h.income)}</span>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* 按日分组账单列表 */}
-      {txs === null && visiblePending.length === 0 ? (
+      {txPage === null && visiblePending.length === 0 ? (
         <div className="space-y-3">
           <Skeleton className="h-20" />
           <Skeleton className="h-36" />
         </div>
+      ) : viewingPrivateMember ? (
+        <Card className="flex flex-col items-center gap-2 py-10 text-center">
+          <span className="grid size-12 place-items-center rounded-2xl bg-accent/12 text-accent">
+            <Lock size={22} />
+          </span>
+          <div className="text-sm font-semibold">{filteredMember?.nickname} 已开启「仅公开总额」</div>
+          <p className="max-w-[240px] text-xs text-muted">你可以查看上方月度收支总额，单笔分类与备注已设为私密</p>
+        </Card>
       ) : groups.length === 0 ? (
-        <Empty icon="✨" title="这个月还没有记账">
-          <button onClick={() => openEntry()} className="btn-primary mt-3 px-6 py-2.5 text-sm">
-            记下第一笔
-          </button>
+        <Empty icon="✨" title={hiddenWithActivity.length > 0 ? '暂无其他公开明细' : '这个月还没有记账'}>
+          {memberFilter === 0 || memberFilter === user.id ? (
+            <button onClick={() => openEntry()} className="btn-primary mt-3 px-6 py-2.5 text-sm">
+              记下第一笔
+            </button>
+          ) : null}
         </Empty>
       ) : (
         groups.map(([date, list]) => {
@@ -272,7 +321,18 @@ export default function Home() {
                     }
                     try {
                       await api(`/transactions/${t.id}`, 'DELETE');
-                      setTxs((prev) => (prev ? prev.filter((item) => item.id !== t.id) : prev));
+                      setTxPage((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              items: prev.items.filter((item) => item.id !== t.id),
+                              totals: {
+                                expense: prev.totals.expense - (t.type === 'expense' ? t.amount : 0),
+                                income: prev.totals.income - (t.type === 'income' ? t.amount : 0),
+                              },
+                            }
+                          : prev,
+                      );
                       toast('已删除');
                       bump();
                     } catch (e) {
