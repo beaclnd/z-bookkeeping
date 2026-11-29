@@ -91,10 +91,21 @@ pnpm deploy
 | Functions（Workers） | 10 万次请求/天 | 每天几百次 |
 | D1 | 5 GB 存储，读 500 万行/天、写 10 万行/天 | 十年也用不完 |
 
+## 安全加固配置（生产环境推荐）
+
+在 Cloudflare Pages 项目 → **Settings → Variables and Secrets** 中可配置以下变量：
+
+| 变量名 | 类型 | 作用 |
+|---|---|---|
+| `JWT_SECRET` | Secret（必填） | 256 位随机密钥，用于签发和校验登录 Cookie |
+| `CREATE_FAMILY_PASSCODE` | Secret（推荐） | 建家口令，配置后仅凭口令可创建新家庭（家人通过邀请码加入不受影响） |
+| `ALLOWED_HOST` | Plain text（推荐） | 允许访问 API 的域名白名单（如 `bookkeeping.beaclnd.tech`，多个用逗号分隔），防止绕过自定义域名直接访问 `*.pages.dev` |
+
+此外，后端已内置基于 D1 的全局接口限流（登录 10 次/5 分钟、注册 5 次/10 分钟、改密 5 次/10 分钟）和安全响应头。
+
 ## 后续可以扩展的方向
 
 - 离线记账队列（断网时先存在 IndexedDB，联网后自动同步）
 - 多账户（现金/微信/支付宝/信用卡）与转账
 - 周期账单（房租、订阅自动入账）
 - 小票拍照（Cloudflare R2，免费 10 GB）
-- 登录失败次数限制（Cloudflare Rate Limiting 规则或 KV 计数）

@@ -1,2 +1,6 @@
 # 复制为 .dev.vars 供本地开发使用（不要提交到 git）
 JWT_SECRET=change-me-to-a-long-random-string
+# 可选：限制仅允许指定域名访问 API（生产环境可设为 bookkeeping.beaclnd.tech，多个用逗号分隔）
+# ALLOWED_HOST=bookkeeping.beaclnd.tech
+# 可选：建家口令，配置后仅凭口令可创建新家庭（通过邀请码加入现有家庭不受影响）
+# CREATE_FAMILY_PASSCODE=your-secret-passcode

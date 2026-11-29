@@ -20,15 +20,20 @@ export async function hashPassword(password: string) {
   return `pbkdf2$${ITERATIONS}$${toHex(salt)}$${hash}`;
 }
 
+export function safeEqual(a: string, b: string) {
+  const ba = enc.encode(a);
+  const bb = enc.encode(b);
+  let diff = ba.length ^ bb.length;
+  const len = Math.max(ba.length, bb.length);
+  for (let i = 0; i < len; i++) diff |= (ba[i] ?? 0) ^ (bb[i] ?? 0);
+  return diff === 0;
+}
+
 export async function verifyPassword(password: string, stored: string) {
   const [scheme, iter, salt, hash] = stored.split('$');
   if (scheme !== 'pbkdf2' || !salt || !hash) return false;
   const actual = await derive(password, fromHex(salt), Number(iter));
-  // 常量时间比较
-  if (actual.length !== hash.length) return false;
-  let diff = 0;
-  for (let i = 0; i < actual.length; i++) diff |= actual.charCodeAt(i) ^ hash.charCodeAt(i);
-  return diff === 0;
+  return safeEqual(actual, hash);
 }
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

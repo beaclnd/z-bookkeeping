@@ -2,11 +2,16 @@ import { Hono, type Context } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { sign, verify } from 'hono/jwt';
 import { HTTPException } from 'hono/http-exception';
-import { hashPassword, verifyPassword, randomCode } from './crypto';
+import { hashPassword, verifyPassword, randomCode, safeEqual } from './crypto';
 import { DEFAULT_CATEGORIES, MEMBER_COLORS } from './defaults';
 
 type Env = {
-  Bindings: { DB: D1Database; JWT_SECRET: string };
+  Bindings: {
+    DB: D1Database;
+    JWT_SECRET: string;
+    ALLOWED_HOST?: string;
+    CREATE_FAMILY_PASSCODE?: string;
+  };
   Variables: { uid: number; fid: number };
 };
 type C = Context<Env>;
@@ -23,7 +28,7 @@ const app = new Hono<Env>().basePath('/api');
 
 /* ---------------- 工具函数 ---------------- */
 
-type ErrStatus = 400 | 401 | 403 | 404 | 409 | 500;
+type ErrStatus = 400 | 401 | 403 | 404 | 409 | 429 | 500;
 const fail = (message: string, status: ErrStatus = 400) => new HTTPException(status, { message });
 
 app.onError((err, c) => {
@@ -108,9 +113,65 @@ async function assertOwnTx(c: C, id: number) {
   if (row.user_id !== c.get('uid')) throw fail('只能修改自己记的账', 403);
 }
 
+/** 基于 D1 的全局限流（跨所有边缘节点生效） */
+async function rateLimit(c: C, bucket: string, limit: number, windowSec: number, subject?: string) {
+  const ip =
+    subject ??
+    c.req.header('cf-connecting-ip') ??
+    c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ??
+    'local';
+  const now = Math.floor(Date.now() / 1000);
+  const key = `${bucket}:${ip}`;
+  const row = await c.env.DB.prepare(
+    `INSERT INTO rate_limits (key, count, window_start) VALUES (?1, 1, ?2)
+     ON CONFLICT(key) DO UPDATE SET
+       count = CASE WHEN ?2 - window_start >= ?3 THEN 1 ELSE count + 1 END,
+       window_start = CASE WHEN ?2 - window_start >= ?3 THEN ?2 ELSE window_start END
+     RETURNING count, window_start`,
+  )
+    .bind(key, now, windowSec)
+    .first<{ count: number; window_start: number }>();
+
+  if (Math.random() < 0.05) {
+    try {
+      c.executionCtx.waitUntil(
+        c.env.DB.prepare('DELETE FROM rate_limits WHERE window_start < ?').bind(now - 3600).run().catch(() => {}),
+      );
+    } catch {
+      /* ignore when executionCtx unavailable */
+    }
+  }
+
+  if (row && row.count > limit) {
+    const retryAfter = Math.max(1, windowSec - (now - row.window_start));
+    c.header('Retry-After', String(retryAfter));
+    throw fail(`请求过于频繁，请 ${retryAfter} 秒后再试`, 429);
+  }
+}
+
+/* ---------------- 域名白名单 & 安全响应头 ---------------- */
+
+app.use('*', async (c, next) => {
+  const allowed = c.env.ALLOWED_HOST?.trim();
+  if (allowed) {
+    const hosts = allowed.split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
+    const reqHost = new URL(c.req.url).hostname.toLowerCase();
+    if (!hosts.includes(reqHost)) throw fail('请通过指定域名访问', 403);
+  }
+  await next();
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('X-Frame-Options', 'DENY');
+  c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+});
+
 /* ---------------- 认证 ---------------- */
 
+app.get('/auth/config', (c) => {
+  return c.json({ requireCreatePasscode: Boolean(c.env.CREATE_FAMILY_PASSCODE?.trim()) });
+});
+
 app.post('/auth/register', async (c) => {
+  await rateLimit(c, 'register', 5, 600);
   const b = await readJson(c);
   const db = c.env.DB;
   const username = str(b.username, '用户名', 3, 20);
@@ -133,6 +194,13 @@ app.post('/auth/register', async (c) => {
     if (!fam) throw fail('邀请码无效', 404);
     familyId = fam.id;
   } else {
+    const requiredPasscode = c.env.CREATE_FAMILY_PASSCODE?.trim();
+    if (requiredPasscode) {
+      const provided = typeof b.createPasscode === 'string' ? b.createPasscode.trim() : '';
+      if (!provided || !safeEqual(provided, requiredPasscode)) {
+        throw fail('建家口令错误，请联系管理员获取', 403);
+      }
+    }
     const familyName = str(b.familyName, '家庭名称', 1, 20);
     const fam = await db
       .prepare('INSERT INTO families (name, invite_code) VALUES (?, ?) RETURNING id')
@@ -159,6 +227,7 @@ app.post('/auth/register', async (c) => {
 });
 
 app.post('/auth/login', async (c) => {
+  await rateLimit(c, 'login', 10, 300);
   const b = await readJson(c);
   const username = typeof b.username === 'string' ? b.username.trim() : '';
   const password = typeof b.password === 'string' ? b.password : '';
@@ -221,6 +290,7 @@ app.put('/me', async (c) => {
 });
 
 app.put('/me/password', async (c) => {
+  await rateLimit(c, 'password', 5, 600, String(c.get('uid')));
   const b = await readJson(c);
   const oldPw = typeof b.oldPassword === 'string' ? b.oldPassword : '';
   const newPw = typeof b.newPassword === 'string' ? b.newPassword : '';

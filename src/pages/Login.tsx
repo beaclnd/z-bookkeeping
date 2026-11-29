@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { Wallet } from 'lucide-react';
@@ -13,8 +13,15 @@ export default function Login() {
   const navigate = useNavigate();
   const [mode, setMode] = useState<'login' | 'register'>(invite ? 'register' : 'login');
   const [familyMode, setFamilyMode] = useState<'create' | 'join'>(invite ? 'join' : 'create');
-  const [form, setForm] = useState({ username: '', password: '', nickname: '', familyName: '', inviteCode: invite });
+  const [requireCreatePasscode, setRequireCreatePasscode] = useState(false);
+  const [form, setForm] = useState({ username: '', password: '', nickname: '', familyName: '', createPasscode: '', inviteCode: invite });
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api<{ requireCreatePasscode: boolean }>('/auth/config')
+      .then((cfg) => setRequireCreatePasscode(Boolean(cfg.requireCreatePasscode)))
+      .catch(() => {});
+  }, []);
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
 
@@ -29,7 +36,9 @@ export default function Login() {
           username: form.username,
           password: form.password,
           nickname: form.nickname,
-          ...(familyMode === 'join' ? { inviteCode: form.inviteCode } : { familyName: form.familyName }),
+          ...(familyMode === 'join'
+            ? { inviteCode: form.inviteCode }
+            : { familyName: form.familyName, ...(requireCreatePasscode ? { createPasscode: form.createPasscode } : {}) }),
         });
       }
       await refreshSession();
@@ -97,7 +106,19 @@ export default function Login() {
                 ]}
               />
               {familyMode === 'create' ? (
-                <input className="glass-input" placeholder="家庭名称，如：温馨小家" value={form.familyName} onChange={set('familyName')} required maxLength={20} />
+                <>
+                  <input className="glass-input" placeholder="家庭名称，如：温馨小家" value={form.familyName} onChange={set('familyName')} required maxLength={20} />
+                  {requireCreatePasscode && (
+                    <input
+                      className="glass-input"
+                      type="password"
+                      placeholder="建家口令（防止陌生人创建家庭）"
+                      value={form.createPasscode}
+                      onChange={set('createPasscode')}
+                      required
+                    />
+                  )}
+                </>
               ) : (
                 <input
                   className="glass-input uppercase tracking-[0.3em]"
