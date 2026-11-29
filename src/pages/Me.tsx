@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ChevronRight, Download, Eye, EyeOff, KeyRound, LogOut, Moon, Pencil, Plus, Shield, Sparkles, Sun, Tags, X } from 'lucide-react';
 import { useStore } from '../store';
@@ -167,11 +167,11 @@ function CategoryManager() {
 }
 
 export default function Me() {
-  const { session, refreshSession, logout, theme, toggleTheme, toast, bump } = useStore();
+  const { session, refreshSession, patchUser, logout, theme, toggleTheme, toast, bump } = useStore();
   const [open, setOpen] = useState<'' | 'profile' | 'privacy' | 'cats' | 'export' | 'password'>('');
-  const [savingPrivacy, setSavingPrivacy] = useState(false);
   const [profile, setProfile] = useState({ nickname: session?.user.nickname ?? '', color: session?.user.color ?? PALETTE[0] });
   const [pw, setPw] = useState({ oldPassword: '', newPassword: '' });
+  const privacyReqId = useRef(0);
   const thisYear = new Date().getFullYear();
   const [year, setYear] = useState(thisYear);
 
@@ -181,17 +181,21 @@ export default function Me() {
   const toggle = (k: typeof open) => setOpen(open === k ? '' : k);
 
   async function setVisibility(next: Visibility) {
-    if (savingPrivacy || next === vis) return;
-    setSavingPrivacy(true);
+    if (next === vis) return;
+    const prev = vis;
+    const reqId = ++privacyReqId.current;
+    navigator.vibrate?.(5);
+    // 0ms 乐观更新 UI，后台静默同步服务端（仅 1 次 PUT，不再串联 3 次请求）
+    patchUser({ visibility: next });
+    toast(VISIBILITY_META[next].toast);
     try {
       await api('/me', 'PUT', { visibility: next });
-      await refreshSession();
-      bump();
-      toast(VISIBILITY_META[next].toast);
+      if (privacyReqId.current === reqId) bump();
     } catch (err) {
-      toast((err as Error).message);
-    } finally {
-      setSavingPrivacy(false);
+      if (privacyReqId.current === reqId) {
+        patchUser({ visibility: prev });
+        toast((err as Error).message);
+      }
     }
   }
 
@@ -276,18 +280,26 @@ export default function Me() {
               }
             />
             <Collapse open={open === 'privacy'}>
-              <div className={`space-y-2 ${savingPrivacy ? 'pointer-events-none opacity-60' : ''}`}>
-                <Segmented
-                  layoutId="privacy-level"
-                  surface="tile"
-                  value={vis}
-                  onChange={setVisibility}
-                  options={[
-                    { value: 'details', label: '公开明细' },
-                    { value: 'total', label: '仅公开总额' },
-                    { value: 'private', label: '完全私密' },
-                  ]}
-                />
+              <div className="space-y-2">
+                <div className="glass-tile grid grid-cols-3 gap-1 rounded-full p-1">
+                  {(['details', 'total', 'private'] as Visibility[]).map((v) => {
+                    const active = vis === v;
+                    return (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => setVisibility(v)}
+                        className={`rounded-full py-1.5 text-xs font-medium transition-colors duration-150 active:scale-95 ${
+                          active
+                            ? 'bg-white/95 font-semibold text-accent shadow-sm dark:bg-white/18 dark:text-fg'
+                            : 'text-muted'
+                        }`}
+                      >
+                        {VISIBILITY_META[v].label}
+                      </button>
+                    );
+                  })}
+                </div>
                 <p className="px-1 text-xs leading-relaxed text-muted">{VISIBILITY_META[vis].desc}</p>
               </div>
             </Collapse>

@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ChartPie, Plus, ReceiptText, UserRound, Users, type LucideIcon } from 'lucide-react';
 import { useStore } from '../store';
@@ -6,19 +7,47 @@ function Tab({ to, label, Icon }: { to: string; label: string; Icon: LucideIcon 
   const location = useLocation();
   const navigate = useNavigate();
   const isActive = to === '/' ? location.pathname === '/' : location.pathname.startsWith(to);
+  const startPos = useRef<{ x: number; y: number } | null>(null);
+  const handledPointer = useRef(false);
+
+  const go = () => {
+    if (!isActive) navigate(to);
+  };
 
   return (
     <button
       type="button"
+      onPointerDown={(e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        startPos.current = { x: e.clientX, y: e.clientY };
+        handledPointer.current = false;
+      }}
+      onPointerUp={(e) => {
+        const s = startPos.current;
+        startPos.current = null;
+        if (!s) return;
+        // 移动端在惯性滚动或轻微手指抖动时，click 容易被系统吞掉；在 pointerup 直接触发切换
+        if (Math.hypot(e.clientX - s.x, e.clientY - s.y) < 18) {
+          handledPointer.current = true;
+          go();
+        }
+      }}
+      onPointerCancel={() => {
+        startPos.current = null;
+      }}
       onClick={() => {
-        if (!isActive) navigate(to);
+        if (handledPointer.current) {
+          handledPointer.current = false;
+          return;
+        }
+        go();
       }}
       className="relative flex h-12 flex-col items-center justify-center gap-0.5 rounded-2xl select-none"
     >
       <span
         aria-hidden
-        className={`pointer-events-none absolute inset-x-1.5 inset-y-0.5 rounded-2xl transition-all duration-150 ${
-          isActive ? 'scale-100 bg-accent/14 opacity-100 dark:bg-white/14' : 'scale-90 opacity-0'
+        className={`pointer-events-none absolute inset-x-1.5 inset-y-0.5 rounded-2xl transition-colors duration-150 ${
+          isActive ? 'bg-accent/14 dark:bg-white/14' : 'bg-transparent'
         }`}
       />
       <Icon
@@ -40,7 +69,10 @@ function Tab({ to, label, Icon }: { to: string; label: string; Icon: LucideIcon 
 export default function BottomNav() {
   const { openEntry, entry } = useStore();
   return (
-    <nav className="pointer-events-none fixed inset-x-0 bottom-0 z-40 translate-z-0 px-4 pb-safe">
+    <nav
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-4 pb-safe"
+      style={{ transform: 'translate3d(0, 0, 0)', WebkitTransform: 'translate3d(0, 0, 0)', isolation: 'isolate' }}
+    >
       <div className="glass-strong pointer-events-auto mx-auto grid h-[62px] max-w-md grid-cols-5 items-center rounded-[28px] px-1.5 shadow-[0_12px_36px_-10px_rgba(88,70,180,0.28)]">
         <Tab to="/" label="明细" Icon={ReceiptText} />
         <Tab to="/stats" label="统计" Icon={ChartPie} />

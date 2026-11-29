@@ -123,7 +123,17 @@ export default function Stats() {
                 {pie.length ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
-                      <Pie data={pie} dataKey="value" nameKey="name" innerRadius="68%" outerRadius="92%" paddingAngle={2} cornerRadius={6} stroke="none">
+                      <Pie
+                        data={pie}
+                        dataKey="value"
+                        nameKey="name"
+                        innerRadius="68%"
+                        outerRadius="92%"
+                        paddingAngle={2}
+                        cornerRadius={6}
+                        stroke="none"
+                        animationDuration={280}
+                      >
                         {pie.map((p) => (
                           <Cell key={p.name} fill={p.color} />
                         ))}
@@ -205,7 +215,7 @@ export default function Stats() {
                       </defs>
                       <XAxis dataKey="day" tickLine={false} axisLine={false} interval={4} tick={{ fill: axis, fontSize: 11 }} />
                       <Tooltip content={<Tip unit="日" />} cursor={{ fill: 'rgba(139,92,246,0.08)', radius: 6 }} />
-                      <Bar dataKey={label} fill="url(#barG)" radius={[6, 6, 2, 2]} maxBarSize={14} />
+                      <Bar dataKey={label} fill="url(#barG)" radius={[6, 6, 2, 2]} maxBarSize={14} isAnimationActive={false} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -270,8 +280,8 @@ export default function Stats() {
                     </defs>
                     <XAxis dataKey="m" tickLine={false} axisLine={false} tick={{ fill: axis, fontSize: 11 }} />
                     <Tooltip content={<Tip />} />
-                    <Area type="monotone" dataKey="支出" stroke="#ec4899" strokeWidth={2.5} fill="url(#expG)" />
-                    <Area type="monotone" dataKey="收入" stroke="#10b981" strokeWidth={2.5} fill="url(#incG)" />
+                    <Area type="monotone" dataKey="支出" stroke="#ec4899" strokeWidth={2.5} fill="url(#expG)" isAnimationActive={false} />
+                    <Area type="monotone" dataKey="收入" stroke="#10b981" strokeWidth={2.5} fill="url(#incG)" isAnimationActive={false} />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>

@@ -46,11 +46,11 @@ function Protected() {
   return (
     <>
       <main className="mx-auto min-h-lvh max-w-md px-4 pt-safe pb-nav-safe">
-        <div key={location.pathname} className="animate-page-in">
-          <Suspense fallback={<TabFallback />}>
+        <Suspense fallback={<TabFallback />}>
+          <div key={location.pathname} className="animate-page-in">
             <Outlet />
-          </Suspense>
-        </div>
+          </div>
+        </Suspense>
       </main>
       <BottomNav />
       <EntrySheet />

@@ -16,7 +16,7 @@ import {
   type NoteHistoryMap,
   type PendingTx,
 } from './lib/offline';
-import type { Category, Member, Session, Transaction } from './types';
+import type { Category, Member, Session, Transaction, User } from './types';
 
 type Theme = 'light' | 'dark';
 
@@ -24,6 +24,7 @@ interface Store {
   session: Session | null;
   loading: boolean;
   refreshSession: () => Promise<void>;
+  patchUser: (patch: Partial<User>) => void;
   logout: () => Promise<void>;
   categories: Category[];
   reloadCategories: () => Promise<void>;
@@ -96,6 +97,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const bump = useCallback(() => setVersion((v) => v + 1), []);
+
+  const patchUser = useCallback((patch: Partial<User>) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const nextUser: User = { ...prev.user, ...patch };
+      const next: Session = {
+        ...prev,
+        user: nextUser,
+        members: prev.members.map((m) =>
+          m.id === nextUser.id
+            ? {
+                ...m,
+                nickname: nextUser.nickname,
+                color: nextUser.color,
+                visibility: nextUser.visibility,
+              }
+            : m,
+        ),
+      };
+      sessionRef.current = next;
+      cacheSession(next);
+      return next;
+    });
+  }, []);
 
   const reloadNoteHistory = useCallback(async () => {
     try {
@@ -293,6 +318,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     session,
     loading,
     refreshSession,
+    patchUser,
     logout: async () => {
       await api('/auth/logout', 'POST').catch(() => {});
       clearUserCaches();
