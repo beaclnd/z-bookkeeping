@@ -5,7 +5,7 @@ import { useStore } from '../store';
 import { api } from '../api';
 import { decodeCsvFile, parseCsvText, type CsvParseResult } from '../lib/csvImport';
 import { money } from '../lib/format';
-import { Avatar, Card, PageTitle, Segmented } from '../components/ui';
+import { Avatar, Card, LightArcWatermark, PageTitle, Segmented } from '../components/ui';
 import type { TxType, Visibility } from '../types';
 
 const PALETTE = ['#8b5cf6', '#ec4899', '#06b6d4', '#f59e0b', '#10b981', '#6366f1', '#ef4444', '#14b8a6', '#f97316', '#64748b'];
@@ -447,14 +447,15 @@ export default function Me() {
 
   return (
     <div className="space-y-4">
-      <PageTitle title="我的" />
+      <PageTitle title="我的" subtitle="偏好与隐私" />
 
       <div className="animate-fade-up">
-        <Card className="flex items-center gap-4 !p-5">
+        <Card variant="hero" className="flex items-center gap-4 !p-5">
+          <LightArcWatermark />
           <Avatar name={user.nickname} color={user.color} size={60} />
-          <div className="min-w-0 flex-1">
-            <div className="text-xl font-bold">{user.nickname}</div>
-            <div className="text-sm text-muted">@{user.username}</div>
+          <div className="relative min-w-0 flex-1">
+            <div className="font-editorial text-[22px] leading-tight font-bold">{user.nickname}</div>
+            <div className="mt-0.5 text-sm text-muted">@{user.username}</div>
           </div>
           <button
             type="button"
@@ -463,7 +464,7 @@ export default function Me() {
               toggle('profile');
             }}
             aria-expanded={open === 'profile'}
-            className="glass-tile grid size-11 place-items-center rounded-full transition-transform active:scale-90"
+            className="glass-tile relative grid size-11 place-items-center rounded-full transition-transform active:scale-90"
             aria-label="编辑资料"
           >
             <Pencil size={16} aria-hidden="true" />

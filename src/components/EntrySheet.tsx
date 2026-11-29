@@ -441,7 +441,7 @@ export default function EntrySheet() {
               if (info.offset.y > 110 || info.velocity.y > 550) closeEntry();
             }}
           >
-            <div className="glass-strong rounded-t-[30px] px-4 pt-1 pb-safe shadow-[0_-12px_40px_-10px_rgba(0,0,0,0.22)]">
+            <div className="glass-strong rounded-t-[32px] border-t border-white/85 px-4 pt-1 pb-safe shadow-[0_-16px_46px_-12px_rgba(32,24,78,0.28)] dark:border-white/16 dark:shadow-[0_-18px_50px_-10px_rgba(0,0,0,0.72)]">
               {/* 顶部拖拽指示条 */}
               <div aria-hidden="true" className="flex cursor-grab touch-none justify-center py-2" onPointerDown={(e) => drag.start(e)}>
                 <div className="h-1 w-9 rounded-full bg-current opacity-20" />
@@ -678,8 +678,10 @@ export default function EntrySheet() {
                           type="button"
                           aria-label={keyLabel}
                           onClick={() => press(k)}
-                          className={`glass-tile num grid h-[46px] place-items-center rounded-[15px] text-lg font-semibold transition-transform duration-100 active:scale-92 ${
-                            isOp ? 'text-accent' : ''
+                          className={`num grid h-[48px] place-items-center rounded-[16px] text-lg font-semibold transition-all duration-100 active:scale-93 ${
+                            isOp
+                              ? 'border border-accent/15 bg-accent/10 text-accent shadow-[inset_0_1px_0_rgba(255,255,255,0.45)] dark:border-accent/20 dark:bg-accent/16 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]'
+                              : 'glass-tile text-fg'
                           }`}
                         >
                           {k === 'del' ? <Delete size={19} aria-hidden="true" /> : k === '-' ? '−' : k}
@@ -690,7 +692,7 @@ export default function EntrySheet() {
                       type="button"
                       onClick={submit}
                       disabled={busy}
-                      className="btn-primary col-span-2 h-[46px] rounded-[15px] text-base"
+                      className="btn-primary col-span-2 h-[48px] rounded-[16px] text-base"
                     >
                       {hasOp ? '=' : busy ? '保存中…' : editing ? '保存修改' : '完成'}
                     </button>

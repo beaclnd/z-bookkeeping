@@ -6,7 +6,7 @@ import { useStore } from '../store';
 import { api, ApiError } from '../api';
 import { cacheTransactions, readCachedTransactions, type PendingTx } from '../lib/offline';
 import { dayLabel, daysInMonth, money, thisMonth, today } from '../lib/format';
-import { AnimatedMoney, Avatar, Card, Empty, MemberChips, MonthSwitcher, Skeleton } from '../components/ui';
+import { AnimatedMoney, Avatar, Card, Empty, LightArcWatermark, MemberChips, MonthSwitcher, Skeleton } from '../components/ui';
 import SwipeTxRow from '../components/SwipeTxRow';
 import type { Transaction, TransactionsResponse } from '../types';
 
@@ -123,18 +123,25 @@ export default function Home() {
 
   return (
     <div className="space-y-3.5">
-      {/* 精简顶栏：家庭标识 + 问候 + 个人头像 */}
+      {/* 杂志级精简顶栏：家庭标识 + 编辑衬线问候 + 光环头像 */}
       <header className="flex items-center justify-between pt-1">
         <div>
-          <div className="flex items-center gap-1.5 text-xs text-muted">
-            <span className="inline-block size-1.5 rounded-full bg-gradient-to-r from-violet-500 to-pink-500" />
+          <div className="eyebrow flex items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className="inline-block size-1.5 rounded-full bg-gradient-to-r from-[#5639cf] via-[#b821c9] to-[#e87954]"
+            />
             <span>{family.name}</span>
           </div>
-          <h1 className="mt-0.5 text-xl font-bold tracking-tight">
+          <h1 className="font-editorial mt-0.5 text-[24px] leading-tight font-bold tracking-tight">
             {greeting()}，{user.nickname}
           </h1>
         </div>
-        <Link to="/me" aria-label="个人中心" className="grid size-11 place-items-center rounded-full transition-transform active:scale-92">
+        <Link
+          to="/me"
+          aria-label="个人中心"
+          className="grid size-11 place-items-center rounded-full transition-transform active:scale-92"
+        >
           <Avatar name={user.nickname} color={user.color} size={40} />
         </Link>
       </header>
@@ -187,34 +194,35 @@ export default function Home() {
         </div>
       ) : (
         <div className="animate-fade-up">
-          <Card className="relative overflow-hidden !p-4">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-muted">本月支出</span>
+          <Card variant="hero" className="!p-5">
+            <LightArcWatermark />
+            <div className="relative flex items-center justify-between gap-2">
+              <span className="eyebrow">本月支出</span>
               <MonthSwitcher compact />
             </div>
 
-            <div className="num mt-2 text-[36px] font-extrabold leading-none tracking-tight">
-              <span className="mr-1 text-lg font-semibold opacity-75">¥</span>
-              <AnimatedMoney value={expense} />
+            <div className="num relative mt-2.5 text-[42px] leading-none font-extrabold tracking-tight">
+              <span className="mr-1.5 align-top text-lg font-semibold opacity-60">¥</span>
+              <AnimatedMoney value={expense} splitDecimals />
             </div>
 
-            {/* 三项核心指标卡 */}
-            <div className="mt-4 grid grid-cols-3 gap-2">
-              <div className="glass-tile rounded-2xl px-2.5 py-2">
+            {/* 三项核心指标：极简发丝竖线分隔，通透克制 */}
+            <div className="hairline-divider relative mt-5 grid grid-cols-3 divide-x divide-black/[0.07] border-t pt-3.5 dark:divide-white/[0.09]">
+              <div className="pr-2.5">
                 <div className="text-[11px] text-muted">本月收入</div>
-                <div className="num mt-0.5 truncate text-sm font-bold text-income">
+                <div className="num mt-1 truncate text-[15px] font-bold text-income">
                   <AnimatedMoney value={income} />
                 </div>
               </div>
-              <div className="glass-tile rounded-2xl px-2.5 py-2">
+              <div className="px-2.5">
                 <div className="text-[11px] text-muted">本月结余</div>
-                <div className="num mt-0.5 truncate text-sm font-bold">
+                <div className="num mt-1 truncate text-[15px] font-bold">
                   <AnimatedMoney value={income - expense} />
                 </div>
               </div>
-              <div className="glass-tile rounded-2xl px-2.5 py-2">
+              <div className="pl-2.5">
                 <div className="text-[11px] text-muted">日均支出</div>
-                <div className="num mt-0.5 truncate text-sm font-bold">
+                <div className="num mt-1 truncate text-[15px] font-bold">
                   <AnimatedMoney value={dailyAvg} />
                 </div>
               </div>
@@ -222,8 +230,8 @@ export default function Home() {
 
             {/* 预算进度条 */}
             {showBudget && (
-              <div className="mt-3.5">
-                <div className="mb-1.5 flex items-center justify-between text-xs">
+              <div className="hairline-divider relative mt-4 border-t pt-3.5">
+                <div className="mb-2 flex items-center justify-between text-xs">
                   <span className="text-muted">
                     预算 ¥{money(budget, { decimals: false })} ·{' '}
                     <strong className={pct > 1 ? 'text-expense' : 'text-fg'}>{Math.round(pct * 100)}%</strong>
@@ -232,7 +240,7 @@ export default function Home() {
                     {pct > 1 ? `超支 ¥${money(expense - budget)}` : `剩余 ¥${money(budget - expense)}`}
                   </span>
                 </div>
-                <div className="h-2 overflow-hidden rounded-full bg-black/6 dark:bg-white/10">
+                <div className="h-2 overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/[0.09]">
                   <motion.div
                     initial={{ scaleX: 0 }}
                     animate={{ scaleX: Math.min(pct, 1) }}
@@ -242,8 +250,8 @@ export default function Home() {
                       pct > 1
                         ? 'bg-expense'
                         : pct > 0.8
-                          ? 'bg-gradient-to-r from-amber-400 to-orange-500'
-                          : 'bg-gradient-to-r from-violet-500 to-pink-500'
+                          ? 'bg-gradient-to-r from-amber-500 to-orange-500'
+                          : 'bg-gradient-to-r from-[#5639cf] via-[#a62dc4] to-[#e0527d]'
                     }`}
                   />
                 </div>
@@ -297,9 +305,12 @@ export default function Home() {
           <p className="max-w-[240px] text-xs text-muted">你可以查看上方月度收支总额，单笔分类与备注已设为私密</p>
         </Card>
       ) : groups.length === 0 ? (
-        <Empty icon="✨" title={hiddenWithActivity.length > 0 ? '暂无其他公开明细' : '这个月还没有记账'}>
+        <Empty
+          title={hiddenWithActivity.length > 0 ? '暂无其他公开明细' : '这个月还没有记账'}
+          subtitle={hiddenWithActivity.length > 0 ? undefined : '拾起日常点滴微光，从记录第一笔收支开始'}
+        >
           {memberFilter === 0 || memberFilter === user.id ? (
-            <button type="button" onClick={() => openEntry()} className="btn-primary mt-3 min-h-11 px-6 py-2.5 text-sm">
+            <button type="button" onClick={() => openEntry()} className="btn-primary mt-2.5 min-h-11 px-7 py-2.5 text-sm">
               记下第一笔
             </button>
           ) : null}
@@ -408,8 +419,8 @@ export default function Home() {
                             onDelete={handleDelete}
                           >
                             <span
-                              className="grid size-10 shrink-0 place-items-center rounded-[15px] text-lg"
-                              style={{ background: t.categoryColor + '26' }}
+                              className="grid size-10 shrink-0 place-items-center rounded-[15px] text-lg ring-1 ring-inset ring-white/55 dark:ring-white/10"
+                              style={{ background: t.categoryColor + '22' }}
                             >
                               {t.categoryIcon}
                             </span>

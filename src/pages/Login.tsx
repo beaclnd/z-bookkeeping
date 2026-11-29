@@ -56,36 +56,45 @@ export default function Login() {
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-5 py-10">
-      <div className="mb-7 text-center">
-        <div
-          className="relative mx-auto mb-4 grid size-18 place-items-center overflow-hidden rounded-[22px] shadow-[0_14px_34px_-8px_rgba(139,92,246,0.55)]"
-          style={{
-            background: 'linear-gradient(135deg, #6d28d9 0%, #b821c9 55%, #d61f5c 100%)',
-            border: '1px solid rgba(255,255,255,0.42)',
-          }}
-        >
-          <div
+      <div className="mb-8 text-center">
+        <div className="relative mx-auto mb-5 grid size-22 place-items-center">
+          <span
             aria-hidden="true"
-            className="animate-shimmer pointer-events-none absolute inset-y-0 w-8"
-            style={{ background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.38), transparent)' }}
+            className="pointer-events-none absolute inset-0 rounded-[28px] opacity-80"
+            style={{
+              background: 'radial-gradient(circle, rgba(124,92,255,0.32) 0%, rgba(232,121,84,0.14) 55%, transparent 74%)',
+            }}
           />
-          <svg viewBox="0 0 64 64" className="relative size-11" aria-hidden="true">
-            <circle cx="32" cy="32" r="22" fill="rgba(255,255,255,0.16)" stroke="rgba(255,255,255,0.78)" strokeWidth="2.4" />
-            <path
-              d="M23 20 L32 32 L41 20 M32 32 L32 45 M24 35 L40 35 M24 41 L40 41"
-              fill="none"
-              stroke="#ffffff"
-              strokeWidth="3.4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+          <div
+            className="relative grid size-18 place-items-center overflow-hidden rounded-[24px] shadow-[0_18px_38px_-10px_rgba(98,54,196,0.58)]"
+            style={{
+              background: 'linear-gradient(135deg, #4f35c8 0%, #862ac6 54%, #c42364 100%)',
+              border: '1px solid rgba(255,255,255,0.45)',
+            }}
+          >
+            <div
+              aria-hidden="true"
+              className="animate-shimmer pointer-events-none absolute inset-y-0 w-8"
+              style={{ background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.42), transparent)' }}
             />
-          </svg>
+            <svg viewBox="0 0 64 64" className="relative size-11" aria-hidden="true">
+              <circle cx="32" cy="32" r="22" fill="rgba(255,255,255,0.15)" stroke="rgba(255,255,255,0.82)" strokeWidth="2.2" />
+              <path
+                d="M23 20 L32 32 L41 20 M32 32 L32 45 M24 35 L40 35 M24 41 L40 41"
+                fill="none"
+                stroke="#ffffff"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </div>
         </div>
-        <h1 className="text-gradient text-3xl font-extrabold tracking-tight">拾光记账</h1>
-        <p className="mt-2 text-sm text-muted">拾起生活每一束光 · 从容记录每一笔收支</p>
+        <h1 className="font-editorial text-gradient text-[34px] leading-tight font-bold tracking-tight">拾光记账</h1>
+        <p className="font-editorial mt-2 text-sm text-muted">拾起生活每一束光 · 从容记录每一笔收支</p>
       </div>
 
-      <form onSubmit={submit} className="glass space-y-3 rounded-[28px] p-5">
+      <form onSubmit={submit} className="hero-ledger space-y-3 rounded-[30px] p-5">
         <Segmented
           layoutId="auth-mode"
           surface="tile"

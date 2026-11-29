@@ -4,7 +4,7 @@ import { Check, Copy, Link2, Pencil, RefreshCw } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
 import { money, thisMonth } from '../lib/format';
-import { Avatar, Card, PageTitle } from '../components/ui';
+import { Avatar, Card, LightArcWatermark, PageTitle } from '../components/ui';
 import type { Stats } from '../types';
 
 function Ring({ pct, size = 148, stroke = 14 }: { pct: number; size?: number; stroke?: number }) {
@@ -15,8 +15,9 @@ function Ring({ pct, size = 148, stroke = 14 }: { pct: number; size?: number; st
     <svg width={size} height={size} className="-rotate-90" aria-hidden="true">
       <defs>
         <linearGradient id="ringG" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor={over ? '#f43f5e' : '#8b5cf6'} />
-          <stop offset="100%" stopColor={over ? '#fb923c' : '#ec4899'} />
+          <stop offset="0%" stopColor={over ? '#e11d48' : '#5639cf'} />
+          <stop offset="55%" stopColor={over ? '#f43f5e' : '#a82cc4'} />
+          <stop offset="100%" stopColor={over ? '#fb923c' : '#e87954'} />
         </linearGradient>
       </defs>
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="currentColor" strokeOpacity={0.1} strokeWidth={stroke} />
@@ -90,11 +91,12 @@ export default function Family() {
 
   return (
     <div className="space-y-4">
-      <PageTitle title="家庭" />
+      <PageTitle title="家庭" subtitle="共享账本" />
 
       <div className="animate-fade-up">
-        <Card className="!p-5">
-          <div className="flex items-center justify-between">
+        <Card variant="hero" className="!p-5">
+          <LightArcWatermark />
+          <div className="relative flex items-center justify-between">
             {editingName ? (
               <form
                 className="flex flex-1 gap-2"
@@ -118,8 +120,8 @@ export default function Family() {
             ) : (
               <>
                 <div>
-                  <div className="text-xs text-muted">我的家庭 · {members.length} 位成员</div>
-                  <div className="text-gradient text-2xl font-bold">{family.name}</div>
+                  <div className="eyebrow">我的家庭 · {members.length} 位成员</div>
+                  <div className="font-editorial text-gradient mt-0.5 text-2xl font-bold">{family.name}</div>
                 </div>
                 <button
                   type="button"
@@ -227,10 +229,14 @@ export default function Family() {
       </div>
 
       <div className="animate-fade-up">
-        <Card>
-          <h2 className="font-semibold">邀请家人</h2>
-          <p className="mt-1 text-xs text-muted">家人注册时选择「加入家庭」并填写邀请码，或直接打开邀请链接</p>
-          <div className="num my-4 text-center text-4xl font-bold tracking-[0.35em] text-gradient">{family.inviteCode}</div>
+        <Card className="!p-5">
+          <div className="eyebrow">家庭邀请凭证</div>
+          <h2 className="font-editorial mt-0.5 text-lg font-bold">邀请家人</h2>
+          <p className="mt-1 text-xs leading-relaxed text-muted">家人注册时选择「加入家庭」并填写邀请码，或直接打开邀请链接</p>
+          <div className="glass-tile my-4 rounded-2xl border border-dashed border-accent/25 px-4 py-4 text-center">
+            <div className="eyebrow mb-1">专属邀请码</div>
+            <div className="num text-gradient text-[34px] leading-none font-bold tracking-[0.34em] pl-[0.34em]">{family.inviteCode}</div>
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"

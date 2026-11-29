@@ -47,14 +47,16 @@ function Tab({ to, label, Icon }: { to: string; label: string; Icon: LucideIcon 
     >
       <span
         aria-hidden="true"
-        className={`pointer-events-none absolute inset-x-1.5 inset-y-0.5 rounded-2xl transition-colors duration-150 ${
-          isActive ? 'bg-accent/14 dark:bg-white/14' : 'bg-transparent'
+        className={`pointer-events-none absolute inset-x-1.5 inset-y-0.5 rounded-[18px] transition-all duration-200 ${
+          isActive
+            ? 'bg-accent/12 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] dark:bg-white/12 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+            : 'bg-transparent'
         }`}
       />
       <Icon
-        size={20}
+        size={19}
         aria-hidden="true"
-        strokeWidth={isActive ? 2.35 : 1.75}
+        strokeWidth={isActive ? 2.3 : 1.7}
         className={`pointer-events-none relative transition-colors duration-150 ${isActive ? 'text-accent' : 'text-muted'}`}
       />
       <span
@@ -76,7 +78,7 @@ export default function BottomNav() {
       className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-4 pb-safe"
       style={{ transform: 'translate3d(0, 0, 0)', WebkitTransform: 'translate3d(0, 0, 0)', isolation: 'isolate' }}
     >
-      <div className="glass-strong pointer-events-auto mx-auto grid h-[62px] max-w-md grid-cols-5 items-center rounded-[28px] px-1.5 shadow-[0_12px_36px_-10px_rgba(88,70,180,0.28)]">
+      <div className="glass-strong pointer-events-auto mx-auto grid h-[64px] max-w-md grid-cols-5 items-center rounded-[30px] px-1.5 shadow-[0_14px_38px_-10px_rgba(45,32,110,0.26)] dark:shadow-[0_16px_42px_-10px_rgba(0,0,0,0.68)]">
         <Tab to="/" label="明细" Icon={ReceiptText} />
         <Tab to="/stats" label="统计" Icon={ChartPie} />
         <div className="flex justify-center">
@@ -84,12 +86,12 @@ export default function BottomNav() {
             type="button"
             onClick={() => openEntry()}
             aria-label="记一笔"
-            className="btn-primary -mt-7 grid size-14 place-items-center rounded-full shadow-[0_12px_28px_-6px_rgba(168,85,247,0.6)] ring-4 ring-white/75 transition-transform duration-200 active:scale-90 dark:ring-[#15132b]/85"
+            className="btn-primary -mt-7 grid size-14 place-items-center rounded-full shadow-[0_14px_30px_-6px_rgba(122,48,198,0.62)] ring-[4.5px] ring-[#f5f3ee]/85 transition-transform duration-200 active:scale-90 dark:ring-[#121024]/90"
           >
             <Plus
-              size={26}
+              size={25}
               aria-hidden="true"
-              strokeWidth={2.6}
+              strokeWidth={2.5}
               className={`pointer-events-none transition-transform duration-300 ${entry.open ? 'rotate-45' : 'rotate-0'}`}
             />
           </button>

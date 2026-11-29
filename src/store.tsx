@@ -328,7 +328,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('zb-theme', theme);
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0b0a1c' : '#eef0fb');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#090913' : '#f5f3ee');
   }, [theme]);
 
   const memberMap = useMemo(() => new Map(session?.members.map((m) => [m.id, m]) ?? []), [session]);

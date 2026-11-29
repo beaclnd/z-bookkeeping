@@ -6,7 +6,7 @@ import { useStore } from '../store';
 import { api, ApiError } from '../api';
 import { cacheStats, readCachedStats } from '../lib/offline';
 import { compactMoney, daysInMonth, money, shiftMonth } from '../lib/format';
-import { Avatar, Card, Empty, MemberChips, MonthSwitcher, PageTitle, Segmented, Skeleton } from '../components/ui';
+import { AnimatedMoney, Avatar, Card, LightArcWatermark, MemberChips, MonthSwitcher, PageTitle, Segmented, Skeleton } from '../components/ui';
 import type { Stats as StatsData, TxType } from '../types';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -86,7 +86,7 @@ export default function Stats() {
 
   return (
     <div className="space-y-4">
-      <PageTitle title="统计" right={<MonthSwitcher />} />
+      <PageTitle title="统计" subtitle="收支洞察" right={<MonthSwitcher />} />
       <Segmented
         layoutId="stats-type"
         ariaLabel="收支类型"
@@ -119,7 +119,8 @@ export default function Stats() {
       ) : (
         <>
           <div className="animate-fade-up">
-            <Card>
+            <Card variant="hero" className="!p-5">
+              <LightArcWatermark />
               <div className="relative h-56">
                 {pie.length ? (
                   <ResponsiveContainer width="100%" height="100%">
@@ -130,8 +131,8 @@ export default function Stats() {
                         nameKey="name"
                         innerRadius="68%"
                         outerRadius="92%"
-                        paddingAngle={2}
-                        cornerRadius={6}
+                        paddingAngle={2.5}
+                        cornerRadius={7}
                         stroke="none"
                         animationDuration={850}
                         animationEasing="ease-out"
@@ -144,18 +145,21 @@ export default function Stats() {
                     </PieChart>
                   </ResponsiveContainer>
                 ) : (
-                  <div className="absolute inset-0 m-auto size-48 rounded-full border-[18px] border-black/5 dark:border-white/10" />
+                  <div className="absolute inset-0 m-auto size-46 rounded-full border-[16px] border-black/[0.045] dark:border-white/[0.08]" />
                 )}
                 <div className="pointer-events-none absolute inset-0 grid place-items-center text-center">
                   <div>
-                    <div className="text-xs text-muted">总{label}</div>
-                    <div className="num text-2xl font-bold">¥{money(total)}</div>
+                    <div className="eyebrow">总{label}</div>
+                    <div className="num mt-0.5 text-[26px] leading-none font-bold">
+                      <span className="mr-0.5 text-sm font-semibold opacity-65">¥</span>
+                      <AnimatedMoney value={total} splitDecimals />
+                    </div>
                   </div>
                 </div>
               </div>
 
               {data.byCategory.length === 0 ? (
-                <Empty icon="📊" title={`本月暂无${label}`} />
+                <div className="pt-2 text-center text-xs text-muted">本月暂无{label}记录</div>
               ) : (
                 <ul role="list" className="mt-2 space-y-3">
                   {data.byCategory.map((c, i) => {
