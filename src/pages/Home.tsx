@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { CloudOff, Lock, RefreshCw, Shield } from 'lucide-react';
 import { useStore } from '../store';
 import { api, ApiError } from '../api';
@@ -41,6 +41,7 @@ export default function Home() {
   } = useStore();
   const [txPage, setTxPage] = useState<TransactionsResponse | null>(() => readCachedTransactions(month, memberFilter));
   const [openSwipeId, setOpenSwipeId] = useState<string | null>(null);
+  const inFlightDeletes = useRef(0);
 
   useEffect(() => {
     let alive = true;
@@ -304,102 +305,140 @@ export default function Home() {
           ) : null}
         </Empty>
       ) : (
-        groups.map(([date, list]) => {
-          const dayOut = list.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
-          const dayIn = list.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-          return (
-            <section key={date} className="space-y-1.5">
-              <div className="flex items-baseline justify-between px-1.5 text-xs text-muted">
-                <span className="font-medium">{dayLabel(date)}</span>
-                <span className="num">
-                  {dayOut > 0 && `支 ${money(dayOut)}`}
-                  {dayOut > 0 && dayIn > 0 && ' · '}
-                  {dayIn > 0 && `收 ${money(dayIn)}`}
-                </span>
-              </div>
-              <div className="glass divide-y divide-black/5 overflow-hidden rounded-[24px] dark:divide-white/6">
-                {list.map((t) => {
-                  const m = memberById(t.userId);
-                  const mine = t.userId === user.id;
-                  const rowKey = String(t.id);
-                  const canDelete = Boolean(t.pending || mine);
+        <AnimatePresence initial={false}>
+          {groups.map(([date, list]) => {
+            const dayOut = list.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+            const dayIn = list.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+            return (
+              <motion.section
+                key={date}
+                layout="position"
+                initial={false}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0, marginTop: 0, marginBottom: 0 }}
+                transition={{
+                  opacity: { duration: 0.18, ease: 'easeOut' },
+                  height: { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
+                  layout: { duration: 0.26, ease: [0.22, 1, 0.36, 1] },
+                }}
+                className="space-y-1.5 overflow-hidden"
+              >
+                <div className="flex items-baseline justify-between px-1.5 text-xs text-muted">
+                  <span className="font-medium">{dayLabel(date)}</span>
+                  <span className="num">
+                    {dayOut > 0 && `支 ${money(dayOut)}`}
+                    {dayOut > 0 && dayIn > 0 && ' · '}
+                    {dayIn > 0 && `收 ${money(dayIn)}`}
+                  </span>
+                </div>
+                <div className="glass overflow-hidden rounded-[24px]">
+                  <AnimatePresence initial={false}>
+                    {list.map((t) => {
+                      const m = memberById(t.userId);
+                      const mine = t.userId === user.id;
+                      const rowKey = String(t.id);
+                      const canDelete = Boolean(t.pending || mine);
 
-                  const handleDelete = async () => {
-                    if (t.pending) {
-                      removePendingTx(t.clientId);
-                      toast('已移除待同步账目');
-                      return;
-                    }
-                    if (!online) {
-                      toast('离线暂不支持删除已同步账目，联网后再试');
-                      return;
-                    }
-                    try {
-                      await api(`/transactions/${t.id}`, 'DELETE');
-                      setTxPage((prev) =>
-                        prev
-                          ? {
-                              ...prev,
-                              items: prev.items.filter((item) => item.id !== t.id),
-                              totals: {
-                                expense: prev.totals.expense - (t.type === 'expense' ? t.amount : 0),
-                                income: prev.totals.income - (t.type === 'income' ? t.amount : 0),
-                              },
-                            }
-                          : prev,
-                      );
-                      toast('已删除');
-                      bump();
-                    } catch (e) {
-                      toast((e as Error).message);
-                    }
-                  };
-
-                  return (
-                    <SwipeTxRow
-                      key={rowKey}
-                      canDelete={canDelete}
-                      isOpen={openSwipeId === rowKey}
-                      onOpenChange={(open) => setOpenSwipeId(open ? rowKey : openSwipeId === rowKey ? null : openSwipeId)}
-                      onTap={() => {
+                      const handleDelete = () => {
                         if (t.pending) {
-                          toast('左滑可删除这笔待同步账目');
+                          removePendingTx(t.clientId);
+                          toast('已移除待同步账目');
                           return;
                         }
-                        if (mine) openEntry(t);
-                        else toast(`这是 ${m?.nickname ?? '家人'} 记的账，只能查看哦`);
-                      }}
-                      onDelete={handleDelete}
-                    >
-                      <span
-                        className="grid size-10 shrink-0 place-items-center rounded-[15px] text-lg"
-                        style={{ background: t.categoryColor + '26' }}
-                      >
-                        {t.categoryIcon}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 text-[15px] font-medium">
-                          <span className="truncate">{t.categoryName}</span>
-                          {t.pending && (
-                            <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
-                              待同步
+                        if (!online) {
+                          toast('离线暂不支持删除已同步账目，联网后再试');
+                          return;
+                        }
+                        // 乐观删除：0ms 触发丝滑收拢动效，后台静默同步，失败自动回滚
+                        const snapshot = txPage;
+                        setTxPage((prev) => {
+                          if (!prev) return prev;
+                          const next: TransactionsResponse = {
+                            ...prev,
+                            items: prev.items.filter((item) => item.id !== t.id),
+                            totals: {
+                              expense: prev.totals.expense - (t.type === 'expense' ? t.amount : 0),
+                              income: prev.totals.income - (t.type === 'income' ? t.amount : 0),
+                            },
+                          };
+                          cacheTransactions(month, memberFilter, next);
+                          return next;
+                        });
+                        toast('已删除');
+
+                        inFlightDeletes.current++;
+                        api(`/transactions/${t.id}`, 'DELETE')
+                          .then(() => {
+                            if (--inFlightDeletes.current === 0) bump();
+                          })
+                          .catch((e) => {
+                            inFlightDeletes.current = Math.max(0, inFlightDeletes.current - 1);
+                            if (snapshot) {
+                              setTxPage(snapshot);
+                              cacheTransactions(month, memberFilter, snapshot);
+                            }
+                            toast((e as Error).message || '删除失败，已恢复');
+                          });
+                      };
+
+                      return (
+                        <motion.div
+                          key={rowKey}
+                          initial={false}
+                          animate={{ opacity: 1, height: 'auto' }}
+                          exit={{ opacity: 0, height: 0 }}
+                          transition={{
+                            opacity: { duration: 0.16, ease: 'easeOut' },
+                            height: { duration: 0.26, ease: [0.22, 1, 0.36, 1] },
+                          }}
+                          className="overflow-hidden border-t border-black/5 first:border-t-0 dark:border-white/6"
+                        >
+                          <SwipeTxRow
+                            canDelete={canDelete}
+                            isOpen={openSwipeId === rowKey}
+                            onOpenChange={(open) => setOpenSwipeId(open ? rowKey : openSwipeId === rowKey ? null : openSwipeId)}
+                            onTap={() => {
+                              if (t.pending) {
+                                toast('左滑可删除这笔待同步账目');
+                                return;
+                              }
+                              if (mine) openEntry(t);
+                              else toast(`这是 ${m?.nickname ?? '家人'} 记的账，只能查看哦`);
+                            }}
+                            onDelete={handleDelete}
+                          >
+                            <span
+                              className="grid size-10 shrink-0 place-items-center rounded-[15px] text-lg"
+                              style={{ background: t.categoryColor + '26' }}
+                            >
+                              {t.categoryIcon}
                             </span>
-                          )}
-                        </div>
-                        {t.note && <div className="mt-0.5 truncate text-xs text-muted">{t.note}</div>}
-                      </div>
-                      {memberFilter === 0 && m && session.members.length > 1 && <Avatar name={m.nickname} color={m.color} size={22} />}
-                      <div className={`num shrink-0 text-[15px] font-semibold ${t.type === 'income' ? 'text-income' : ''}`}>
-                        {t.type === 'income' ? '+' : '-'}
-                        {money(t.amount)}
-                      </div>
-                    </SwipeTxRow>
-                  );
-                })}
-              </div>
-            </section>
-          );
-        })
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 text-[15px] font-medium">
+                                <span className="truncate">{t.categoryName}</span>
+                                {t.pending && (
+                                  <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                                    待同步
+                                  </span>
+                                )}
+                              </div>
+                              {t.note && <div className="mt-0.5 truncate text-xs text-muted">{t.note}</div>}
+                            </div>
+                            {memberFilter === 0 && m && session.members.length > 1 && <Avatar name={m.nickname} color={m.color} size={22} />}
+                            <div className={`num shrink-0 text-[15px] font-semibold ${t.type === 'income' ? 'text-income' : ''}`}>
+                              {t.type === 'income' ? '+' : '-'}
+                              {money(t.amount)}
+                            </div>
+                          </SwipeTxRow>
+                        </motion.div>
+                      );
+                    })}
+                  </AnimatePresence>
+                </div>
+              </motion.section>
+            );
+          })}
+        </AnimatePresence>
       )}
     </div>
   );
