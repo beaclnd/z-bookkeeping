@@ -89,6 +89,7 @@ export default function Stats() {
       <PageTitle title="统计" right={<MonthSwitcher />} />
       <Segmented
         layoutId="stats-type"
+        ariaLabel="收支类型"
         value={type}
         onChange={setType}
         options={[
@@ -156,7 +157,7 @@ export default function Stats() {
               {data.byCategory.length === 0 ? (
                 <Empty icon="📊" title={`本月暂无${label}`} />
               ) : (
-                <ul className="mt-2 space-y-3">
+                <ul role="list" className="mt-2 space-y-3">
                   {data.byCategory.map((c, i) => {
                     const pct = total ? c.total / total : 0;
                     return (
@@ -228,7 +229,7 @@ export default function Stats() {
             <motion.div {...fadeUp}>
               <Card>
                 <h2 className="mb-3 font-semibold">成员{label}</h2>
-                <ul className="space-y-3">
+                <ul role="list" className="space-y-3">
                   {session.members.map((m) => {
                     const isOtherPrivate = m.id !== session.user.id && m.visibility === 'private';
                     const t = data.byMember.find((b) => b.userId === m.id)?.total ?? 0;

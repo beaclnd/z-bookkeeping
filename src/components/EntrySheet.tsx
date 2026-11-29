@@ -99,8 +99,9 @@ function DatePickerPanel({
               <button
                 key={q.label}
                 type="button"
+                aria-pressed={active}
                 onClick={() => pick(q.date)}
-                className={`rounded-full px-3 py-1 text-xs font-medium transition-all active:scale-95 ${
+                className={`min-h-11 rounded-full px-3.5 py-2 text-xs font-medium transition-all active:scale-95 ${
                   active ? 'btn-primary !rounded-full !shadow-none' : 'bg-black/5 text-muted dark:bg-white/10'
                 }`}
               >
@@ -112,7 +113,7 @@ function DatePickerPanel({
         <button
           type="button"
           onClick={onClose}
-          className="rounded-full bg-black/5 px-2.5 py-1 text-xs font-medium text-muted active:scale-95 dark:bg-white/10"
+          className="min-h-11 rounded-full bg-black/5 px-3 py-2 text-xs font-medium text-muted active:scale-95 dark:bg-white/10"
         >
           返回键盘
         </button>

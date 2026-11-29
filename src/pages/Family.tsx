@@ -12,7 +12,7 @@ function Ring({ pct, size = 148, stroke = 14 }: { pct: number; size?: number; st
   const c = 2 * Math.PI * r;
   const over = pct > 1;
   return (
-    <svg width={size} height={size} className="-rotate-90">
+    <svg width={size} height={size} className="-rotate-90" aria-hidden="true">
       <defs>
         <linearGradient id="ringG" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0%" stopColor={over ? '#f43f5e' : '#8b5cf6'} />
@@ -103,9 +103,16 @@ export default function Family() {
                   saveFamily({ name: nameInput }, () => setEditingName(false));
                 }}
               >
-                <input className="glass-input !py-2" value={nameInput} onChange={(e) => setNameInput(e.target.value)} maxLength={20} autoFocus />
-                <button className="btn-primary grid size-10 shrink-0 place-items-center">
-                  <Check size={18} />
+                <input
+                  aria-label="家庭名称"
+                  className="glass-input !py-2"
+                  value={nameInput}
+                  onChange={(e) => setNameInput(e.target.value)}
+                  maxLength={20}
+                  autoFocus
+                />
+                <button type="submit" aria-label="保存家庭名称" className="btn-primary grid size-11 shrink-0 place-items-center">
+                  <Check size={18} aria-hidden="true" />
                 </button>
               </form>
             ) : (
@@ -115,14 +122,15 @@ export default function Family() {
                   <div className="text-gradient text-2xl font-bold">{family.name}</div>
                 </div>
                 <button
+                  type="button"
                   onClick={() => {
                     setNameInput(family.name);
                     setEditingName(true);
                   }}
-                  className="glass-tile grid size-9 place-items-center rounded-full transition-transform active:scale-90"
+                  className="glass-tile grid size-11 place-items-center rounded-full transition-transform active:scale-90"
                   aria-label="修改家庭名称"
                 >
-                  <Pencil size={15} />
+                  <Pencil size={16} aria-hidden="true" />
                 </button>
               </>
             )}
@@ -153,18 +161,27 @@ export default function Family() {
                     saveFamily({ monthlyBudget: Math.round(yuan * 100) }, () => setEditingBudget(false));
                   }}
                 >
-                  <input className="glass-input !px-3 !py-1.5" inputMode="decimal" value={budgetInput} onChange={(e) => setBudgetInput(e.target.value)} placeholder="元" autoFocus />
-                  <button className="btn-primary grid size-9 shrink-0 place-items-center">
-                    <Check size={16} />
+                  <input
+                    aria-label="月度预算金额"
+                    className="glass-input !px-3 !py-1.5"
+                    inputMode="decimal"
+                    value={budgetInput}
+                    onChange={(e) => setBudgetInput(e.target.value)}
+                    placeholder="元"
+                    autoFocus
+                  />
+                  <button type="submit" aria-label="保存月度预算" className="btn-primary grid size-11 shrink-0 place-items-center">
+                    <Check size={16} aria-hidden="true" />
                   </button>
                 </form>
               ) : (
                 <button
+                  type="button"
                   onClick={() => {
                     setBudgetInput(budget ? String(budget / 100) : '');
                     setEditingBudget(true);
                   }}
-                  className="text-left"
+                  className="min-h-11 text-left"
                 >
                   <div className="text-xs text-muted">月度预算（点击修改）</div>
                   <div className="num text-lg font-semibold">{budget ? `¥${money(budget)}` : '未设置'}</div>
@@ -178,7 +195,7 @@ export default function Family() {
       <motion.div {...fadeUp}>
         <Card>
           <h2 className="mb-3 font-semibold">家庭成员</h2>
-          <ul className="space-y-3">
+          <ul role="list" className="space-y-3">
             {members.map((m) => {
               const isOtherPrivate = m.id !== user.id && m.visibility === 'private';
               const t = stats?.byMember.find((b) => b.userId === m.id)?.total ?? 0;
@@ -215,19 +232,28 @@ export default function Family() {
           <p className="mt-1 text-xs text-muted">家人注册时选择「加入家庭」并填写邀请码，或直接打开邀请链接</p>
           <div className="num my-4 text-center text-4xl font-bold tracking-[0.35em] text-gradient">{family.inviteCode}</div>
           <div className="grid grid-cols-2 gap-2">
-            <button onClick={() => copy(family.inviteCode, '邀请码已复制')} className="glass-tile flex items-center justify-center gap-1.5 rounded-2xl py-2.5 text-sm font-medium transition-transform active:scale-95">
-              <Copy size={15} /> 复制邀请码
+            <button
+              type="button"
+              onClick={() => copy(family.inviteCode, '邀请码已复制')}
+              className="glass-tile flex min-h-11 items-center justify-center gap-1.5 rounded-2xl py-2.5 text-sm font-medium transition-transform active:scale-95"
+            >
+              <Copy size={15} aria-hidden="true" /> 复制邀请码
             </button>
             <button
+              type="button"
               onClick={() => copy(`${location.origin}/login?invite=${family.inviteCode}`, '邀请链接已复制')}
-              className="glass-tile flex items-center justify-center gap-1.5 rounded-2xl py-2.5 text-sm font-medium transition-transform active:scale-95"
+              className="glass-tile flex min-h-11 items-center justify-center gap-1.5 rounded-2xl py-2.5 text-sm font-medium transition-transform active:scale-95"
             >
-              <Link2 size={15} /> 复制链接
+              <Link2 size={15} aria-hidden="true" /> 复制链接
             </button>
           </div>
           {user.role === 'owner' && (
-            <button onClick={resetCode} className="mx-auto mt-3 flex items-center gap-1 text-xs text-muted">
-              <RefreshCw size={12} /> 重置邀请码
+            <button
+              type="button"
+              onClick={resetCode}
+              className="mx-auto mt-2 flex min-h-11 items-center gap-1.5 rounded-full px-3 text-xs text-muted transition-colors hover:text-fg"
+            >
+              <RefreshCw size={12} aria-hidden="true" /> 重置邀请码
             </button>
           )}
         </Card>

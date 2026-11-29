@@ -134,7 +134,7 @@ export default function Home() {
             {greeting()}，{user.nickname}
           </h1>
         </div>
-        <Link to="/me" aria-label="个人中心" className="rounded-full transition-transform active:scale-92">
+        <Link to="/me" aria-label="个人中心" className="grid size-11 place-items-center rounded-full transition-transform active:scale-92">
           <Avatar name={user.nickname} color={user.color} size={40} />
         </Link>
       </header>
@@ -299,7 +299,7 @@ export default function Home() {
       ) : groups.length === 0 ? (
         <Empty icon="✨" title={hiddenWithActivity.length > 0 ? '暂无其他公开明细' : '这个月还没有记账'}>
           {memberFilter === 0 || memberFilter === user.id ? (
-            <button onClick={() => openEntry()} className="btn-primary mt-3 px-6 py-2.5 text-sm">
+            <button type="button" onClick={() => openEntry()} className="btn-primary mt-3 min-h-11 px-6 py-2.5 text-sm">
               记下第一笔
             </button>
           ) : null}

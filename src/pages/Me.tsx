@@ -34,21 +34,36 @@ function Row({
   desc,
   right,
   onClick,
+  role,
+  ariaChecked,
+  ariaExpanded,
 }: {
   icon: ReactNode;
   label: string;
   desc?: string;
   right?: ReactNode;
   onClick?: () => void;
+  role?: string;
+  ariaChecked?: boolean;
+  ariaExpanded?: boolean;
 }) {
   return (
-    <button onClick={onClick} className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-white/20">
-      <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-accent/15 text-accent">{icon}</span>
+    <button
+      type="button"
+      role={role}
+      aria-checked={ariaChecked}
+      aria-expanded={ariaExpanded}
+      onClick={onClick}
+      className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-white/20"
+    >
+      <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-xl bg-accent/15 text-accent">
+        {icon}
+      </span>
       <span className="min-w-0 flex-1">
         <span className="block font-medium">{label}</span>
         {desc && <span className="mt-0.5 block text-xs text-muted">{desc}</span>}
       </span>
-      {right ?? <ChevronRight size={16} className="text-muted" />}
+      {right ?? <ChevronRight size={16} aria-hidden="true" className="text-muted" />}
     </button>
   );
 }
@@ -72,10 +87,11 @@ function ColorPicker({ value, onChange }: { value: string; onChange: (c: string)
         <button
           key={c}
           type="button"
+          aria-pressed={value === c}
           onClick={() => onChange(c)}
-          className={`size-7 rounded-full transition ${value === c ? 'scale-110 ring-2 ring-white ring-offset-2 ring-offset-transparent' : ''}`}
+          className={`size-9 rounded-full transition ${value === c ? 'scale-110 ring-2 ring-white ring-offset-2 ring-offset-transparent' : ''}`}
           style={{ background: c }}
-          aria-label={c}
+          aria-label={`颜色 ${c}`}
         />
       ))}
     </div>
@@ -126,6 +142,7 @@ function CategoryManager() {
           <Segmented
             layoutId="cat-type"
             surface="tile"
+            ariaLabel="分类类型"
             value={type}
             onChange={setType}
             options={[
@@ -137,9 +154,9 @@ function CategoryManager() {
         <button
           type="button"
           onClick={syncDefaults}
-          className="glass-tile flex shrink-0 items-center gap-1 rounded-full px-3 py-2 text-xs font-medium text-accent transition-transform active:scale-95"
+          className="glass-tile flex min-h-11 shrink-0 items-center gap-1 rounded-full px-3 py-2 text-xs font-medium text-accent transition-transform active:scale-95"
         >
-          <Sparkles size={13} /> 补全预设
+          <Sparkles size={13} aria-hidden="true" /> 补全预设
         </button>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -148,8 +165,13 @@ function CategoryManager() {
           .map((c) => (
             <span key={c.id} className="flex items-center gap-1 rounded-full py-1 pr-1.5 pl-2.5 text-sm" style={{ background: c.color + '26' }}>
               {c.icon} {c.name}
-              <button onClick={() => remove(c.id, c.name)} className="grid size-5 place-items-center rounded-full opacity-50 hover:bg-black/10 hover:opacity-100" aria-label="删除">
-                <X size={12} />
+              <button
+                type="button"
+                onClick={() => remove(c.id, c.name)}
+                className="grid size-6 place-items-center rounded-full opacity-60 hover:bg-black/10 hover:opacity-100"
+                aria-label={`删除分类 ${c.name}`}
+              >
+                <X size={12} aria-hidden="true" />
               </button>
             </span>
           ))}
@@ -266,7 +288,8 @@ function CsvImporter({ onDone }: { onDone: () => void }) {
         <button
           type="button"
           onClick={() => setPasteMode((v) => !v)}
-          className={`glass-tile shrink-0 rounded-2xl px-3 text-xs font-medium transition-colors active:scale-95 ${
+          aria-pressed={pasteMode}
+          className={`glass-tile min-h-11 shrink-0 rounded-2xl px-3 text-xs font-medium transition-colors active:scale-95 ${
             pasteMode ? 'text-accent ring-1 ring-accent/40' : 'text-muted'
           }`}
         >
@@ -277,6 +300,7 @@ function CsvImporter({ onDone }: { onDone: () => void }) {
       {pasteMode && (
         <textarea
           rows={4}
+          aria-label="粘贴账单文本"
           value={pasteText}
           onChange={(e) => {
             const v = e.target.value;
@@ -433,14 +457,16 @@ export default function Me() {
             <div className="text-sm text-muted">@{user.username}</div>
           </div>
           <button
+            type="button"
             onClick={() => {
               setProfile({ nickname: user.nickname, color: user.color });
               toggle('profile');
             }}
-            className="glass-tile grid size-9 place-items-center rounded-full transition-transform active:scale-90"
+            aria-expanded={open === 'profile'}
+            className="glass-tile grid size-11 place-items-center rounded-full transition-transform active:scale-90"
             aria-label="编辑资料"
           >
-            <Pencil size={15} />
+            <Pencil size={16} aria-hidden="true" />
           </button>
         </Card>
       </motion.div>
@@ -469,25 +495,28 @@ export default function Me() {
               icon={vis === 'private' ? <Shield size={16} /> : vis === 'total' ? <EyeOff size={16} /> : <Eye size={16} />}
               label="账本隐私设置"
               desc={VISIBILITY_META[vis].desc}
+              ariaExpanded={open === 'privacy'}
               onClick={() => toggle('privacy')}
               right={
                 <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-accent">
                   {VISIBILITY_META[vis].label}
-                  <ChevronRight size={15} className={`transition-transform ${open === 'privacy' ? 'rotate-90' : ''}`} />
+                  <ChevronRight size={15} aria-hidden="true" className={`transition-transform ${open === 'privacy' ? 'rotate-90' : ''}`} />
                 </span>
               }
             />
             <Collapse open={open === 'privacy'}>
               <div className="space-y-2">
-                <div className="glass-tile grid grid-cols-3 gap-1 rounded-full p-1">
+                <div role="tablist" aria-label="账本隐私模式" className="glass-tile grid grid-cols-3 gap-1 rounded-full p-1">
                   {(['details', 'total', 'private'] as Visibility[]).map((v) => {
                     const active = vis === v;
                     return (
                       <button
                         key={v}
                         type="button"
+                        role="tab"
+                        aria-selected={active}
                         onClick={() => setVisibility(v)}
-                        className={`rounded-full py-1.5 text-xs font-medium transition-colors duration-150 active:scale-95 ${
+                        className={`min-h-11 rounded-full py-2 text-xs font-medium transition-colors duration-150 active:scale-95 ${
                           active
                             ? 'bg-white/95 font-semibold text-accent shadow-sm dark:bg-white/18 dark:text-fg'
                             : 'text-muted'
@@ -505,27 +534,29 @@ export default function Me() {
           <Row
             icon={theme === 'dark' ? <Moon size={16} /> : <Sun size={16} />}
             label="深色模式"
+            role="switch"
+            ariaChecked={theme === 'dark'}
             onClick={toggleTheme}
             right={
-              <span className={`flex h-6 w-11 items-center rounded-full p-0.5 transition ${theme === 'dark' ? 'bg-accent' : 'bg-black/15'}`}>
+              <span aria-hidden="true" className={`flex h-6 w-11 items-center rounded-full p-0.5 transition ${theme === 'dark' ? 'bg-accent' : 'bg-black/15'}`}>
                 <motion.span layout className={`size-5 rounded-full bg-white shadow ${theme === 'dark' ? 'ml-auto' : ''}`} />
               </span>
             }
           />
           <div>
-            <Row icon={<Tags size={16} />} label="分类管理" onClick={() => toggle('cats')} />
+            <Row icon={<Tags size={16} />} label="分类管理" ariaExpanded={open === 'cats'} onClick={() => toggle('cats')} />
             <Collapse open={open === 'cats'}>
               <CategoryManager />
             </Collapse>
           </div>
           <div>
-            <Row icon={<Upload size={16} />} label="导入账单 (CSV)" onClick={() => toggle('import')} />
+            <Row icon={<Upload size={16} />} label="导入账单 (CSV)" ariaExpanded={open === 'import'} onClick={() => toggle('import')} />
             <Collapse open={open === 'import'}>
               <CsvImporter onDone={() => setOpen('')} />
             </Collapse>
           </div>
           <div>
-            <Row icon={<Download size={16} />} label="导出账单 (CSV)" onClick={() => toggle('export')} />
+            <Row icon={<Download size={16} />} label="导出账单 (CSV)" ariaExpanded={open === 'export'} onClick={() => toggle('export')} />
             <Collapse open={open === 'export'}>
               <div className="flex gap-2">
                 <select className="glass-input" aria-label="导出年份" value={year} onChange={(e) => setYear(Number(e.target.value))}>
@@ -535,14 +566,14 @@ export default function Me() {
                     </option>
                   ))}
                 </select>
-                <a href={`/api/export?year=${year}`} className="btn-primary flex shrink-0 items-center px-5 text-sm">
+                <a href={`/api/export?year=${year}`} className="btn-primary flex min-h-11 shrink-0 items-center px-5 text-sm">
                   下载
                 </a>
               </div>
             </Collapse>
           </div>
           <div>
-            <Row icon={<KeyRound size={16} />} label="修改密码" onClick={() => toggle('password')} />
+            <Row icon={<KeyRound size={16} />} label="修改密码" ariaExpanded={open === 'password'} onClick={() => toggle('password')} />
             <Collapse open={open === 'password'}>
               <form onSubmit={changePassword} className="space-y-2">
                 <input
