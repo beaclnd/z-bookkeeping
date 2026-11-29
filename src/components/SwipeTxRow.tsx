@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Trash2 } from 'lucide-react';
 
-const ACTION_WIDTH = 78;
-const OPEN_THRESHOLD = 34;
-const FULL_SWIPE_THRESHOLD = 156;
+const ACTION_WIDTH = 82;
+const OPEN_THRESHOLD = 48;
+const MAX_OVERPULL = 36;
 
 interface Props {
   canDelete: boolean;
@@ -15,10 +15,10 @@ interface Props {
 }
 
 /**
- * 丝滑左滑删除列表项：
- * - 轻滑（>34px）停靠露出玫红删除按钮
- * - 深滑（>156px）进入「松手删除」弹性态，松手直接平滑飞出删除
- * - 与纵向列表滚动完全隔离，闭合态零透红
+ * 稳健防误触的左滑删除列表项：
+ * - 明确横向左滑（>48px）停靠露出「删除」按钮，超拉仅柔和阻尼回弹，松手绝不自动删除
+ * - 需手动点击「删除」按钮才执行平滑飞出删除，彻底避免误触误删
+ * - 更严格的横向手势锁定，与纵向列表滚动隔离，闭合态零透红
  */
 export default function SwipeTxRow({ canDelete, isOpen, onOpenChange, onTap, onDelete, children }: Props) {
   const [offset, setOffset] = useState(isOpen ? -ACTION_WIDTH : 0);
@@ -31,7 +31,6 @@ export default function SwipeTxRow({ canDelete, isOpen, onOpenChange, onTap, onD
     base: number;
     lock: 'none' | 'h' | 'v';
     t: number;
-    armedHaptic: boolean;
   } | null>(null);
   const suppressClickRef = useRef(false);
 
@@ -59,7 +58,6 @@ export default function SwipeTxRow({ canDelete, isOpen, onOpenChange, onTap, onD
       base: isOpen ? -ACTION_WIDTH : 0,
       lock: 'none',
       t: performance.now(),
-      armedHaptic: false,
     };
   };
 
@@ -70,8 +68,9 @@ export default function SwipeTxRow({ canDelete, isOpen, onOpenChange, onTap, onD
     const dy = e.clientY - s.y;
 
     if (s.lock === 'none') {
-      if (Math.hypot(dx, dy) < 7) return;
-      if (Math.abs(dy) > Math.abs(dx)) {
+      if (Math.hypot(dx, dy) < 12) return;
+      // 要求明显偏向水平才锁定横向滑动，避免斜向滚动列表时误拉出删除栏
+      if (Math.abs(dx) < Math.abs(dy) * 1.35) {
         s.lock = 'v';
         return;
       }
@@ -88,14 +87,9 @@ export default function SwipeTxRow({ canDelete, isOpen, onOpenChange, onTap, onD
     let next = s.base + dx;
     if (next > 0) {
       next = next * 0.14;
-    } else if (next < -FULL_SWIPE_THRESHOLD) {
-      next = -FULL_SWIPE_THRESHOLD + (next + FULL_SWIPE_THRESHOLD) * 0.35;
-      if (!s.armedHaptic) {
-        s.armedHaptic = true;
-        navigator.vibrate?.(12);
-      }
-    } else {
-      s.armedHaptic = false;
+    } else if (next < -ACTION_WIDTH) {
+      const extra = -(next + ACTION_WIDTH);
+      next = -ACTION_WIDTH - Math.min(MAX_OVERPULL, extra * 0.22);
     }
     setOffset(next);
   };
@@ -116,14 +110,18 @@ export default function SwipeTxRow({ canDelete, isOpen, onOpenChange, onTap, onD
     const velocity = dx / dt;
     const rawNext = s.base + dx;
 
-    if (rawNext < -FULL_SWIPE_THRESHOLD) {
-      triggerDelete();
-      return;
-    }
-
-    const shouldOpen = velocity < -0.35 || rawNext < -OPEN_THRESHOLD;
+    // 仅控制展开或收起删除按钮，绝不在松手时直接删除
+    const shouldOpen = rawNext < -OPEN_THRESHOLD || (velocity < -0.55 && dx < -24);
     setOffset(shouldOpen ? -ACTION_WIDTH : 0);
     onOpenChange(shouldOpen);
+  };
+
+  const cancelDrag = () => {
+    const s = startRef.current;
+    startRef.current = null;
+    if (!s || exiting) return;
+    setDragging(false);
+    setOffset(isOpen ? -ACTION_WIDTH : 0);
   };
 
   const handleClick = () => {
@@ -136,14 +134,13 @@ export default function SwipeTxRow({ canDelete, isOpen, onOpenChange, onTap, onD
   };
 
   const pull = Math.max(0, -offset);
-  const reveal = Math.min(1, pull / 30);
-  const fullArmed = pull >= FULL_SWIPE_THRESHOLD;
+  const reveal = Math.min(1, pull / 36);
   const actionWidth = Math.max(ACTION_WIDTH, pull);
-  const iconScale = 0.72 + Math.min(1, pull / ACTION_WIDTH) * 0.28;
+  const iconScale = 0.78 + Math.min(1, pull / ACTION_WIDTH) * 0.22;
 
   return (
     <div className="relative overflow-hidden">
-      {/* 右侧删除动作区：随左滑距离弹性展开，闭合态完全隐藏零透红 */}
+      {/* 右侧删除动作区：闭合态完全隐藏零透红，需点击确认删除 */}
       {canDelete && (
         <div
           className="absolute inset-y-0 right-0 flex items-stretch"
@@ -164,21 +161,17 @@ export default function SwipeTxRow({ canDelete, isOpen, onOpenChange, onTap, onD
               triggerDelete();
             }}
             aria-label="删除这笔账"
-            className={`flex w-full items-center justify-center gap-1 text-xs font-semibold text-white transition-colors duration-150 ${
-              fullArmed
-                ? 'bg-gradient-to-l from-red-600 via-rose-500 to-pink-500'
-                : 'bg-gradient-to-br from-rose-500 to-red-600'
-            }`}
+            className="flex w-full items-center justify-center gap-1 bg-gradient-to-br from-[#d62452] to-[#b5183f] text-xs font-semibold text-white transition-colors duration-150 active:brightness-95"
           >
             <span
               className="flex flex-col items-center gap-0.5"
               style={{
-                transform: `scale(${fullArmed ? 1.08 : iconScale})`,
+                transform: `scale(${iconScale})`,
                 transition: dragging ? 'transform 0.12s ease-out' : 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)',
               }}
             >
-              <Trash2 size={16} />
-              <span>{fullArmed ? '松手删除' : '删除'}</span>
+              <Trash2 size={16} aria-hidden="true" />
+              <span>删除</span>
             </span>
           </button>
         </div>
@@ -189,7 +182,7 @@ export default function SwipeTxRow({ canDelete, isOpen, onOpenChange, onTap, onD
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={finishDrag}
-        onPointerCancel={finishDrag}
+        onPointerCancel={cancelDrag}
         onClick={handleClick}
         style={{
           touchAction: canDelete ? 'pan-y' : 'auto',
