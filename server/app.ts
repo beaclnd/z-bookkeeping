@@ -1,0 +1,454 @@
+import { Hono, type Context } from 'hono';
+import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
+import { sign, verify } from 'hono/jwt';
+import { HTTPException } from 'hono/http-exception';
+import { hashPassword, verifyPassword, randomCode } from './crypto';
+import { DEFAULT_CATEGORIES, MEMBER_COLORS } from './defaults';
+
+type Env = {
+  Bindings: { DB: D1Database; JWT_SECRET: string };
+  Variables: { uid: number; fid: number };
+};
+type C = Context<Env>;
+
+const COOKIE = 'zb_token';
+const MAX_AGE = 60 * 60 * 24 * 30; // 30 天
+const MAX_MEMBERS = 20;
+const USERNAME_RE = /^[a-zA-Z0-9_]{3,20}$/;
+const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MONTH_RE = /^\d{4}-\d{2}$/;
+
+const app = new Hono<Env>().basePath('/api');
+
+/* ---------------- 工具函数 ---------------- */
+
+type ErrStatus = 400 | 401 | 403 | 404 | 409 | 500;
+const fail = (message: string, status: ErrStatus = 400) => new HTTPException(status, { message });
+
+app.onError((err, c) => {
+  if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
+  if (String(err).includes('UNIQUE constraint failed')) return c.json({ error: '数据已存在' }, 409);
+  console.error(err);
+  return c.json({ error: '服务器开小差了，请稍后再试' }, 500);
+});
+
+async function readJson(c: C): Promise<Record<string, unknown>> {
+  try {
+    const b = await c.req.json();
+    if (b && typeof b === 'object') return b as Record<string, unknown>;
+  } catch {
+    /* ignore */
+  }
+  throw fail('请求格式错误');
+}
+
+function str(v: unknown, label: string, min: number, max: number): string {
+  if (typeof v !== 'string') throw fail(`请填写${label}`);
+  const s = v.trim();
+  const len = [...s].length;
+  if (len < min || len > max) throw fail(`${label}长度需在 ${min}-${max} 个字符之间`);
+  return s;
+}
+
+function secret(c: C) {
+  if (!c.env.JWT_SECRET) throw fail('服务端未配置 JWT_SECRET', 500);
+  return c.env.JWT_SECRET;
+}
+
+function monthRange(m: string | undefined) {
+  const now = new Date();
+  const month = m && MONTH_RE.test(m) ? m : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  return { start: `${month}-01`, end: shiftMonth(month, 1) + '-01', month };
+}
+
+function shiftMonth(month: string, delta: number) {
+  const [y, m] = month.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+async function issueToken(c: C, uid: number, fid: number) {
+  const token = await sign({ uid, fid, exp: Math.floor(Date.now() / 1000) + MAX_AGE }, secret(c), 'HS256');
+  setCookie(c, COOKIE, token, {
+    httpOnly: true,
+    secure: new URL(c.req.url).protocol === 'https:',
+    sameSite: 'Lax',
+    path: '/',
+    maxAge: MAX_AGE,
+  });
+}
+
+function parseTx(b: Record<string, unknown>) {
+  const type = b.type === 'income' ? 'income' : b.type === 'expense' ? 'expense' : null;
+  if (!type) throw fail('类型无效');
+  const amount = Number(b.amount);
+  if (!Number.isInteger(amount) || amount <= 0 || amount > 100_000_000_00) throw fail('金额无效');
+  const categoryId = Number(b.categoryId);
+  if (!Number.isInteger(categoryId)) throw fail('请选择分类');
+  const date = String(b.date ?? '');
+  if (!DATE_RE.test(date) || Number.isNaN(Date.parse(date))) throw fail('日期无效');
+  const note = typeof b.note === 'string' ? b.note.trim().slice(0, 60) : '';
+  return { type, amount, categoryId, date, note };
+}
+
+async function assertCategory(c: C, id: number, type: string) {
+  const row = await c.env.DB.prepare('SELECT type FROM categories WHERE id = ? AND family_id = ?')
+    .bind(id, c.get('fid'))
+    .first<{ type: string }>();
+  if (!row) throw fail('分类不存在', 404);
+  if (row.type !== type) throw fail('分类与收支类型不匹配');
+}
+
+async function assertOwnTx(c: C, id: number) {
+  const row = await c.env.DB.prepare('SELECT user_id FROM transactions WHERE id = ? AND family_id = ?')
+    .bind(id, c.get('fid'))
+    .first<{ user_id: number }>();
+  if (!row) throw fail('账目不存在', 404);
+  if (row.user_id !== c.get('uid')) throw fail('只能修改自己记的账', 403);
+}
+
+/* ---------------- 认证 ---------------- */
+
+app.post('/auth/register', async (c) => {
+  const b = await readJson(c);
+  const db = c.env.DB;
+  const username = str(b.username, '用户名', 3, 20);
+  if (!USERNAME_RE.test(username)) throw fail('用户名只能包含字母、数字和下划线');
+  const password = typeof b.password === 'string' ? b.password : '';
+  if (password.length < 6 || password.length > 64) throw fail('密码长度需在 6-64 位之间');
+  const nickname = str(b.nickname, '昵称', 1, 12);
+
+  if (await db.prepare('SELECT 1 FROM users WHERE username = ?').bind(username).first()) {
+    throw fail('用户名已被占用', 409);
+  }
+  const hashed = await hashPassword(password);
+
+  let familyId: number;
+  let role: 'owner' | 'member' = 'member';
+  const invite = typeof b.inviteCode === 'string' ? b.inviteCode.trim().toUpperCase() : '';
+
+  if (invite) {
+    const fam = await db.prepare('SELECT id FROM families WHERE invite_code = ?').bind(invite).first<{ id: number }>();
+    if (!fam) throw fail('邀请码无效', 404);
+    familyId = fam.id;
+  } else {
+    const familyName = str(b.familyName, '家庭名称', 1, 20);
+    const fam = await db
+      .prepare('INSERT INTO families (name, invite_code) VALUES (?, ?) RETURNING id')
+      .bind(familyName, randomCode(6))
+      .first<{ id: number }>();
+    familyId = fam!.id;
+    role = 'owner';
+    const stmt = db.prepare(
+      'INSERT INTO categories (family_id, type, name, icon, color, sort_order) VALUES (?, ?, ?, ?, ?, ?)',
+    );
+    await db.batch(DEFAULT_CATEGORIES.map((cat, i) => stmt.bind(familyId, cat.type, cat.name, cat.icon, cat.color, i)));
+  }
+
+  const { n } = (await db.prepare('SELECT COUNT(*) AS n FROM users WHERE family_id = ?').bind(familyId).first<{ n: number }>())!;
+  if (n >= MAX_MEMBERS) throw fail('该家庭成员已满');
+
+  const user = await db
+    .prepare('INSERT INTO users (family_id, username, nickname, password, color, role) VALUES (?, ?, ?, ?, ?, ?) RETURNING id')
+    .bind(familyId, username, nickname, hashed, MEMBER_COLORS[n % MEMBER_COLORS.length], role)
+    .first<{ id: number }>();
+
+  await issueToken(c, user!.id, familyId);
+  return c.json({ ok: true });
+});
+
+app.post('/auth/login', async (c) => {
+  const b = await readJson(c);
+  const username = typeof b.username === 'string' ? b.username.trim() : '';
+  const password = typeof b.password === 'string' ? b.password : '';
+  const user = await c.env.DB.prepare('SELECT id, family_id, password FROM users WHERE username = ?')
+    .bind(username)
+    .first<{ id: number; family_id: number; password: string }>();
+  if (!user || !(await verifyPassword(password, user.password))) throw fail('用户名或密码错误', 401);
+  await issueToken(c, user.id, user.family_id);
+  return c.json({ ok: true });
+});
+
+app.post('/auth/logout', (c) => {
+  deleteCookie(c, COOKIE, { path: '/' });
+  return c.json({ ok: true });
+});
+
+/* ---------------- 登录校验 ---------------- */
+
+app.use('*', async (c, next) => {
+  if (c.req.path.startsWith('/api/auth/')) return next();
+  const token = getCookie(c, COOKIE);
+  if (!token) throw fail('请先登录', 401);
+  try {
+    const payload = await verify(token, secret(c), 'HS256');
+    c.set('uid', Number(payload.uid));
+    c.set('fid', Number(payload.fid));
+  } catch {
+    throw fail('登录已过期，请重新登录', 401);
+  }
+  await next();
+});
+
+/* ---------------- 个人 & 家庭 ---------------- */
+
+app.get('/me', async (c) => {
+  const db = c.env.DB;
+  const [user, family, members] = await Promise.all([
+    db.prepare('SELECT id, username, nickname, color, role FROM users WHERE id = ?').bind(c.get('uid')).first(),
+    db
+      .prepare('SELECT id, name, invite_code AS inviteCode, monthly_budget AS monthlyBudget FROM families WHERE id = ?')
+      .bind(c.get('fid'))
+      .first(),
+    db.prepare('SELECT id, nickname, color, role FROM users WHERE family_id = ? ORDER BY id').bind(c.get('fid')).all(),
+  ]);
+  if (!user || !family) {
+    deleteCookie(c, COOKIE, { path: '/' });
+    throw fail('账号不存在', 401);
+  }
+  return c.json({ user, family, members: members.results });
+});
+
+app.put('/me', async (c) => {
+  const b = await readJson(c);
+  const nickname = str(b.nickname, '昵称', 1, 12);
+  const color = typeof b.color === 'string' && COLOR_RE.test(b.color) ? b.color : null;
+  await c.env.DB.prepare('UPDATE users SET nickname = ?, color = COALESCE(?, color) WHERE id = ?')
+    .bind(nickname, color, c.get('uid'))
+    .run();
+  return c.json({ ok: true });
+});
+
+app.put('/me/password', async (c) => {
+  const b = await readJson(c);
+  const oldPw = typeof b.oldPassword === 'string' ? b.oldPassword : '';
+  const newPw = typeof b.newPassword === 'string' ? b.newPassword : '';
+  if (newPw.length < 6 || newPw.length > 64) throw fail('新密码长度需在 6-64 位之间');
+  const row = await c.env.DB.prepare('SELECT password FROM users WHERE id = ?').bind(c.get('uid')).first<{ password: string }>();
+  if (!row || !(await verifyPassword(oldPw, row.password))) throw fail('原密码错误');
+  await c.env.DB.prepare('UPDATE users SET password = ? WHERE id = ?').bind(await hashPassword(newPw), c.get('uid')).run();
+  return c.json({ ok: true });
+});
+
+app.put('/family', async (c) => {
+  const b = await readJson(c);
+  const name = b.name === undefined ? null : str(b.name, '家庭名称', 1, 20);
+  let budget: number | null = null;
+  if (b.monthlyBudget !== undefined) {
+    budget = Number(b.monthlyBudget);
+    if (!Number.isInteger(budget) || budget < 0 || budget > 100_000_000_00) throw fail('预算金额无效');
+  }
+  await c.env.DB.prepare('UPDATE families SET name = COALESCE(?, name), monthly_budget = COALESCE(?, monthly_budget) WHERE id = ?')
+    .bind(name, budget, c.get('fid'))
+    .run();
+  return c.json({ ok: true });
+});
+
+app.post('/family/invite-code', async (c) => {
+  const me = await c.env.DB.prepare('SELECT role FROM users WHERE id = ?').bind(c.get('uid')).first<{ role: string }>();
+  if (me?.role !== 'owner') throw fail('只有家庭创建者可以重置邀请码', 403);
+  const code = randomCode(6);
+  await c.env.DB.prepare('UPDATE families SET invite_code = ? WHERE id = ?').bind(code, c.get('fid')).run();
+  return c.json({ inviteCode: code });
+});
+
+/* ---------------- 分类 ---------------- */
+
+app.get('/categories', async (c) => {
+  const { results } = await c.env.DB.prepare(
+    'SELECT id, type, name, icon, color FROM categories WHERE family_id = ? AND archived = 0 ORDER BY type, sort_order, id',
+  )
+    .bind(c.get('fid'))
+    .all();
+  return c.json(results);
+});
+
+app.post('/categories', async (c) => {
+  const b = await readJson(c);
+  const type = b.type === 'income' ? 'income' : 'expense';
+  const name = str(b.name, '分类名称', 1, 6);
+  const icon = str(b.icon, '图标', 1, 4);
+  const color = typeof b.color === 'string' && COLOR_RE.test(b.color) ? b.color : '#8b5cf6';
+  const row = await c.env.DB.prepare(
+    `INSERT INTO categories (family_id, type, name, icon, color, sort_order)
+     VALUES (?1, ?2, ?3, ?4, ?5, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM categories WHERE family_id = ?1))
+     RETURNING id, type, name, icon, color`,
+  )
+    .bind(c.get('fid'), type, name, icon, color)
+    .first();
+  return c.json(row);
+});
+
+app.post('/categories/sync-defaults', async (c) => {
+  const db = c.env.DB;
+  const fid = c.get('fid');
+  const { results } = await db
+    .prepare('SELECT id, type, name, archived FROM categories WHERE family_id = ?')
+    .bind(fid)
+    .all<{ id: number; type: string; name: string; archived: number }>();
+
+  const existing = new Map(results.map((r) => [`${r.type}:${r.name}`, r]));
+  const stmts: D1PreparedStatement[] = [];
+  let added = 0;
+
+  DEFAULT_CATEGORIES.forEach((cat, i) => {
+    const found = existing.get(`${cat.type}:${cat.name}`);
+    if (!found) {
+      stmts.push(
+        db
+          .prepare('INSERT INTO categories (family_id, type, name, icon, color, sort_order) VALUES (?, ?, ?, ?, ?, ?)')
+          .bind(fid, cat.type, cat.name, cat.icon, cat.color, i),
+      );
+      added++;
+    } else if (found.archived === 1) {
+      stmts.push(db.prepare('UPDATE categories SET archived = 0, sort_order = ? WHERE id = ?').bind(i, found.id));
+      added++;
+    } else {
+      stmts.push(db.prepare('UPDATE categories SET sort_order = ? WHERE id = ?').bind(i, found.id));
+    }
+  });
+
+  if (stmts.length) await db.batch(stmts);
+  return c.json({ added });
+});
+
+app.delete('/categories/:id', async (c) => {
+  await c.env.DB.prepare('UPDATE categories SET archived = 1 WHERE id = ? AND family_id = ?')
+    .bind(Number(c.req.param('id')), c.get('fid'))
+    .run();
+  return c.json({ ok: true });
+});
+
+/* ---------------- 账目 ---------------- */
+
+app.get('/transactions', async (c) => {
+  const { start, end } = monthRange(c.req.query('month'));
+  const userId = Number(c.req.query('userId')) || 0;
+  const { results } = await c.env.DB.prepare(
+    `SELECT t.id, t.type, t.amount, t.note, t.occurred_on AS date, t.user_id AS userId, t.category_id AS categoryId,
+            c.name AS categoryName, c.icon AS categoryIcon, c.color AS categoryColor
+     FROM transactions t JOIN categories c ON c.id = t.category_id
+     WHERE t.family_id = ?1 AND t.occurred_on >= ?2 AND t.occurred_on < ?3 AND (?4 = 0 OR t.user_id = ?4)
+     ORDER BY t.occurred_on DESC, t.id DESC`,
+  )
+    .bind(c.get('fid'), start, end, userId)
+    .all();
+  return c.json(results);
+});
+
+app.post('/transactions', async (c) => {
+  const tx = parseTx(await readJson(c));
+  await assertCategory(c, tx.categoryId, tx.type);
+  const row = await c.env.DB.prepare(
+    `INSERT INTO transactions (family_id, user_id, category_id, type, amount, note, occurred_on)
+     VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+  )
+    .bind(c.get('fid'), c.get('uid'), tx.categoryId, tx.type, tx.amount, tx.note, tx.date)
+    .first();
+  return c.json(row);
+});
+
+app.put('/transactions/:id', async (c) => {
+  const id = Number(c.req.param('id'));
+  await assertOwnTx(c, id);
+  const tx = parseTx(await readJson(c));
+  await assertCategory(c, tx.categoryId, tx.type);
+  await c.env.DB.prepare(
+    `UPDATE transactions SET category_id = ?, type = ?, amount = ?, note = ?, occurred_on = ?, updated_at = datetime('now')
+     WHERE id = ?`,
+  )
+    .bind(tx.categoryId, tx.type, tx.amount, tx.note, tx.date, id)
+    .run();
+  return c.json({ ok: true });
+});
+
+app.delete('/transactions/:id', async (c) => {
+  const id = Number(c.req.param('id'));
+  await assertOwnTx(c, id);
+  await c.env.DB.prepare('DELETE FROM transactions WHERE id = ?').bind(id).run();
+  return c.json({ ok: true });
+});
+
+/* ---------------- 统计 ---------------- */
+
+app.get('/stats', async (c) => {
+  const db = c.env.DB;
+  const fid = c.get('fid');
+  const { start, end, month } = monthRange(c.req.query('month'));
+  const type = c.req.query('type') === 'income' ? 'income' : 'expense';
+  const userId = Number(c.req.query('userId')) || 0;
+  const trendStart = shiftMonth(month, -5) + '-01';
+  const scope = 't.family_id = ?1 AND t.occurred_on >= ?2 AND t.occurred_on < ?3';
+  const byUser = '(?4 = 0 OR t.user_id = ?4)';
+
+  const [totals, byCategory, daily, byMember, trend] = await db.batch([
+    db
+      .prepare(`SELECT t.type, SUM(t.amount) AS total, COUNT(*) AS count FROM transactions t WHERE ${scope} AND ${byUser} GROUP BY t.type`)
+      .bind(fid, start, end, userId),
+    db
+      .prepare(
+        `SELECT c.id, c.name, c.icon, c.color, SUM(t.amount) AS total, COUNT(*) AS count
+         FROM transactions t JOIN categories c ON c.id = t.category_id
+         WHERE ${scope} AND ${byUser} AND t.type = ?5 GROUP BY c.id ORDER BY total DESC`,
+      )
+      .bind(fid, start, end, userId, type),
+    db
+      .prepare(
+        `SELECT t.occurred_on AS date, SUM(t.amount) AS total FROM transactions t
+         WHERE ${scope} AND ${byUser} AND t.type = ?5 GROUP BY t.occurred_on ORDER BY date`,
+      )
+      .bind(fid, start, end, userId, type),
+    db
+      .prepare(`SELECT t.user_id AS userId, SUM(t.amount) AS total FROM transactions t WHERE ${scope} AND t.type = ?4 GROUP BY t.user_id`)
+      .bind(fid, start, end, type),
+    db
+      .prepare(
+        `SELECT substr(t.occurred_on, 1, 7) AS month, t.type, SUM(t.amount) AS total FROM transactions t
+         WHERE ${scope} AND ${byUser} GROUP BY month, t.type ORDER BY month`,
+      )
+      .bind(fid, trendStart, end, userId),
+  ]);
+
+  const sum = (t: string) => (totals.results as { type: string; total: number }[]).find((r) => r.type === t)?.total ?? 0;
+  return c.json({
+    month,
+    expense: sum('expense'),
+    income: sum('income'),
+    byCategory: byCategory.results,
+    daily: daily.results,
+    byMember: byMember.results,
+    trend: trend.results,
+  });
+});
+
+/* ---------------- 导出 ---------------- */
+
+app.get('/export', async (c) => {
+  const year = /^\d{4}$/.test(c.req.query('year') ?? '') ? c.req.query('year')! : String(new Date().getFullYear());
+  const { results } = await c.env.DB.prepare(
+    `SELECT t.occurred_on AS date, t.type, c.name AS category, t.amount, t.note, u.nickname
+     FROM transactions t JOIN categories c ON c.id = t.category_id JOIN users u ON u.id = t.user_id
+     WHERE t.family_id = ? AND t.occurred_on >= ? AND t.occurred_on < ? ORDER BY t.occurred_on, t.id`,
+  )
+    .bind(c.get('fid'), `${year}-01-01`, `${Number(year) + 1}-01-01`)
+    .all<{ date: string; type: string; category: string; amount: number; note: string; nickname: string }>();
+
+  const esc = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+  const lines = [
+    '日期,类型,分类,金额,备注,记账人',
+    ...results.map((r) =>
+      [r.date, r.type === 'income' ? '收入' : '支出', esc(r.category), (r.amount / 100).toFixed(2), esc(r.note), esc(r.nickname)].join(','),
+    ),
+  ];
+  return new Response('\uFEFF' + lines.join('\n'), {
+    headers: {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="bookkeeping-${year}.csv"`,
+    },
+  });
+});
+
+app.notFound((c) => c.json({ error: '接口不存在' }, 404));
+
+export default app;

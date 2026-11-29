@@ -1,0 +1,9 @@
+name = "z-bookkeeping"
+pages_build_output_dir = "./dist"
+compatibility_date = "2025-09-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "z-bookkeeping"
+database_id = "44ac4a9f-f841-4485-8f8b-8569b7ca9415"
+migrations_dir = "migrations"

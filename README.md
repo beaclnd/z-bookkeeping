@@ -1,0 +1,100 @@
+# 拾光记账 · z-bookkeeping
+
+一款**零服务器成本**的家庭共享记账 PWA：毛玻璃流光界面，家人各自记账、彼此可见，全部运行在 Cloudflare 免费套餐上。
+
+- **前端**：React 19 + Vite + Tailwind CSS 4 + Motion 动效 + Recharts 图表，PWA 可"添加到主屏幕"
+- **后端**：Cloudflare Pages Functions + Hono
+- **数据库**：Cloudflare D1（SQLite）
+- **认证**：自建账号密码（PBKDF2 哈希 + JWT，存于 HttpOnly Cookie）
+
+## 功能
+
+| 模块 | 说明 |
+|---|---|
+| 记一笔 | 底部弹出面板、分类图标网格、计算器键盘（支持 `+` `−`）、日期/备注、桌面端键盘输入 |
+| 明细 | 月度汇总卡（支出/收入/结余/日均）、预算进度条、按日分组列表、按成员筛选 |
+| 统计 | 分类环形图 + 排行、每日柱状图、成员对比、近 6 个月趋势 |
+| 家庭 | 预算环、成员本月支出、邀请码 / 邀请链接 |
+| 我的 | 资料与头像颜色、深色模式、分类管理、导出 CSV、修改密码 |
+
+权限：同一家庭的成员**可以查看**所有账目，但**只能修改/删除自己记的账**。
+
+## 目录结构
+
+```
+functions/api/[[route]].ts   Pages Functions 入口（转发给 Hono）
+server/                      后端：路由、密码哈希、默认分类
+migrations/                  D1 数据库表结构
+src/                         前端 React 应用
+scripts/gen-icons.mjs        生成 PWA 图标
+wrangler.toml                Cloudflare 配置（D1 绑定）
+```
+
+## 本地开发
+
+```bash
+pnpm install
+cp .dev.vars.example .dev.vars      # 修改其中的 JWT_SECRET
+pnpm db:migrate:local                # 初始化本地 D1
+pnpm dev                             # 打开 http://localhost:5173
+```
+
+`pnpm dev` 会同时启动 Vite（5173 端口）和 `wrangler pages dev`（8788 端口，提供 API 和本地 D1），Vite 会把 `/api` 请求代理到 8788。
+
+## 部署到 Cloudflare（一次性操作）
+
+```bash
+# 1. 登录 Cloudflare
+pnpm exec wrangler login
+
+# 2. 创建 D1 数据库，把输出的 database_id 填进 wrangler.toml
+pnpm exec wrangler d1 create z-bookkeeping
+
+# 3. 在线上数据库建表
+pnpm db:migrate:remote
+
+# 4. 创建 Pages 项目
+pnpm exec wrangler pages project create z-bookkeeping --production-branch main
+
+# 5. 设置 JWT 密钥（输入一串随机字符，例如 `openssl rand -base64 32` 的输出）
+pnpm exec wrangler pages secret put JWT_SECRET --project-name z-bookkeeping
+
+# 6. 构建并发布
+pnpm deploy
+```
+
+之后每次更新代码，只需再执行 `pnpm deploy`。如果修改了表结构，先新增 `migrations/000X_xxx.sql`，再执行 `pnpm db:migrate:remote`。
+
+> 也可以改用 Git 自动部署：Cloudflare 控制台 → Workers & Pages → 创建 → Pages → 连接 GitHub 仓库，构建命令填 `pnpm build`，输出目录填 `dist`。D1 绑定会从 `wrangler.toml` 中读取，`JWT_SECRET` 需要在项目 Settings → Variables and Secrets 里添加。
+
+## 绑定自定义子域名（与 Vercel 博客共存）
+
+根域名（如 `example.com`）继续指向 Vercel 博客，**记账用一个子域名**，比如 `money.example.com`：
+
+1. Cloudflare 控制台 → Workers & Pages → `z-bookkeeping` → **Custom domains** → **Set up a custom domain**
+2. 输入 `money.example.com` → 确认。因为域名本身就托管在 Cloudflare，系统会**自动添加 CNAME 记录**，几分钟后 SSL 证书生效
+3. 原有指向 Vercel 的 `@` / `www` 记录不受影响
+
+> 如果你的 DNS 里有指向 Vercel 的通配符记录（`*`），也不影响：精确的子域名记录优先于通配符记录。
+
+## 安装到手机
+
+用手机浏览器打开 `https://money.example.com`：
+- **iOS Safari**：分享 → 添加到主屏幕
+- **Android Chrome**：菜单 → 安装应用 / 添加到主屏幕
+
+## 免费额度参考
+
+| 服务 | 免费额度 | 家庭使用量级 |
+|---|---|---|
+| Pages 静态资源 | 不限请求 | — |
+| Functions（Workers） | 10 万次请求/天 | 每天几百次 |
+| D1 | 5 GB 存储，读 500 万行/天、写 10 万行/天 | 十年也用不完 |
+
+## 后续可以扩展的方向
+
+- 离线记账队列（断网时先存在 IndexedDB，联网后自动同步）
+- 多账户（现金/微信/支付宝/信用卡）与转账
+- 周期账单（房租、订阅自动入账）
+- 小票拍照（Cloudflare R2，免费 10 GB）
+- 登录失败次数限制（Cloudflare Rate Limiting 规则或 KV 计数）
