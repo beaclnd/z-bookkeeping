@@ -17,7 +17,40 @@ export interface CsvParseResult {
   expenseTotal: number;
   incomeCount: number;
   incomeTotal: number;
+  mergedAliases: Record<string, string>;
 }
+
+/** 常见外部记账软件分类 → 本应用预设分类的同义映射（避免生成含义重复的分类） */
+export const CATEGORY_SYNONYMS: Record<string, string> = {
+  蔬菜: '买菜',
+  买菜食材: '买菜',
+  食材: '买菜',
+  亲友: '人情',
+  礼物: '人情',
+  礼金: '人情',
+  红包支出: '人情',
+  外卖: '餐饮',
+  早餐: '餐饮',
+  午餐: '餐饮',
+  晚餐: '餐饮',
+  奶茶: '饮品',
+  咖啡: '饮品',
+  饮料: '饮品',
+  房租: '住房',
+  物业: '住房',
+  电费: '水电',
+  水费: '水电',
+  燃气: '水电',
+  水电煤: '水电',
+  话费: '通讯',
+  网费: '通讯',
+  书籍: '教育',
+  学习: '教育',
+  孩子: '育儿',
+  母婴: '育儿',
+  加油: '汽车',
+  停车: '汽车',
+};
 
 /**
  * 强兼容中文 CSV / TSV 解码：
@@ -224,10 +257,14 @@ function findHeader(text: string): MatchedHeader | null {
   return null;
 }
 
-export function parseCsvText(rawText: string): CsvParseResult {
+export function parseCsvText(
+  rawText: string,
+  opts: { mergeSynonyms?: boolean; existingNames?: Set<string> } = {},
+): CsvParseResult {
+  const { mergeSynonyms = true, existingNames } = opts;
   const text = rawText.replace(/^\uFEFF/, '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
   if (!text) {
-    return { rows: [], skipped: 0, errors: ['文件内容为空'], expenseCount: 0, expenseTotal: 0, incomeCount: 0, incomeTotal: 0 };
+    return { rows: [], skipped: 0, errors: ['文件内容为空'], expenseCount: 0, expenseTotal: 0, incomeCount: 0, incomeTotal: 0, mergedAliases: {} };
   }
 
   const matched = findHeader(text);
@@ -243,17 +280,19 @@ export function parseCsvText(rawText: string): CsvParseResult {
       expenseTotal: 0,
       incomeCount: 0,
       incomeTotal: 0,
+      mergedAliases: {},
     };
   }
 
   const { table, headerRowIdx, dateIdx, typeIdx, catIdx, amountIdx, noteIdx } = matched;
   if (table.length <= headerRowIdx + 1) {
-    return { rows: [], skipped: 0, errors: ['表头下方没有可导入的数据行'], expenseCount: 0, expenseTotal: 0, incomeCount: 0, incomeTotal: 0 };
+    return { rows: [], skipped: 0, errors: ['表头下方没有可导入的数据行'], expenseCount: 0, expenseTotal: 0, incomeCount: 0, incomeTotal: 0, mergedAliases: {} };
   }
 
   const rows: ParsedImportRow[] = [];
   const errors: string[] = [];
   const seenCount = new Map<string, number>();
+  const mergedAliases: Record<string, string> = {};
   let skipped = 0;
   let expenseCount = 0;
   let expenseTotal = 0;
@@ -267,7 +306,14 @@ export function parseCsvText(rawText: string): CsvParseResult {
     const type = normalizeType(r[typeIdx] ?? '');
     const amount = normalizeAmount(r[amountIdx] ?? '');
     const rawCat = (r[catIdx] ?? '').trim();
-    const categoryName = [...(rawCat || '其他')].slice(0, 6).join('');
+    let categoryName = [...(rawCat || '其他')].slice(0, 6).join('');
+    if (mergeSynonyms && type === 'expense') {
+      const mapped = CATEGORY_SYNONYMS[categoryName];
+      if (mapped && (!existingNames || existingNames.has(`expense:${mapped}`))) {
+        mergedAliases[categoryName] = mapped;
+        categoryName = mapped;
+      }
+    }
     const note = (noteIdx >= 0 ? r[noteIdx] ?? '' : '').trim().slice(0, 60);
 
     if (!date || !type || !amount) {
@@ -294,5 +340,5 @@ export function parseCsvText(rawText: string): CsvParseResult {
     }
   }
 
-  return { rows, skipped, errors, expenseCount, expenseTotal, incomeCount, incomeTotal };
+  return { rows, skipped, errors, expenseCount, expenseTotal, incomeCount, incomeTotal, mergedAliases };
 }

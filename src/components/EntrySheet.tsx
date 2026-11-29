@@ -197,6 +197,40 @@ export default function EntrySheet() {
 
   useEffect(() => {
     if (!entry.open) return;
+    // 锁定底层页面滚动（含 iOS WebKit position:fixed 方案），彻底杜绝滑动分类时穿透滚到底层页面
+    const scrollY = window.scrollY;
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevBodyStyle = {
+      overflow: body.style.overflow,
+      position: body.style.position,
+      top: body.style.top,
+      left: body.style.left,
+      right: body.style.right,
+      width: body.style.width,
+    };
+    html.style.overflow = 'hidden';
+    body.style.overflow = 'hidden';
+    body.style.position = 'fixed';
+    body.style.top = `-${scrollY}px`;
+    body.style.left = '0';
+    body.style.right = '0';
+    body.style.width = '100%';
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      body.style.overflow = prevBodyStyle.overflow;
+      body.style.position = prevBodyStyle.position;
+      body.style.top = prevBodyStyle.top;
+      body.style.left = prevBodyStyle.left;
+      body.style.right = prevBodyStyle.right;
+      body.style.width = prevBodyStyle.width;
+      window.scrollTo(0, scrollY);
+    };
+  }, [entry.open]);
+
+  useEffect(() => {
+    if (!entry.open) return;
     const tx = entry.tx;
     const t = tx?.type ?? 'expense';
     setType(t);
@@ -372,7 +406,7 @@ export default function EntrySheet() {
         <>
           <motion.div
             key="backdrop"
-            className="fixed inset-0 z-50 bg-black/32"
+            className="fixed inset-0 z-50 touch-none bg-black/32"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -437,9 +471,12 @@ export default function EntrySheet() {
                 )}
               </div>
 
-              {/* 分类图标网格（输入备注聚焦时自动收起，防止与手机系统键盘争抢空间） */}
+              {/* 分类图标网格（独立纵向滚动容器，iOS 丝滑滑动不穿透底层页面） */}
               {!noteFocused && (
-                <div className="no-scrollbar fade-mask-b grid max-h-[25vh] grid-cols-5 gap-y-1.5 overflow-y-auto pb-3">
+                <div
+                  className="no-scrollbar fade-mask-b grid max-h-[26vh] grid-cols-5 gap-y-1.5 overflow-y-auto overscroll-y-contain touch-pan-y pb-3"
+                  style={{ WebkitOverflowScrolling: 'touch' }}
+                >
                   {cats.map((c) => {
                     const active = c.id === categoryId;
                     return (

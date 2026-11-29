@@ -171,33 +171,43 @@ function CategoryManager() {
 function CsvImporter({ onDone }: { onDone: () => void }) {
   const { categories, reloadCategories, refreshSession, bump, toast } = useStore();
   const [fileName, setFileName] = useState('');
+  const [rawText, setRawText] = useState('');
   const [pasteMode, setPasteMode] = useState(false);
   const [pasteText, setPasteText] = useState('');
-  const [parsed, setParsed] = useState<CsvParseResult | null>(null);
+  const [mergeSynonyms, setMergeSynonyms] = useState(true);
   const [importing, setImporting] = useState(false);
   const [progress, setProgress] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const existingCatSet = useMemo(() => new Set(categories.map((c) => `${c.type}:${c.name}`)), [categories]);
+
+  const parsed = useMemo<CsvParseResult | null>(
+    () => (rawText.trim() ? parseCsvText(rawText, { mergeSynonyms, existingNames: existingCatSet }) : null),
+    [rawText, mergeSynonyms, existingCatSet],
+  );
+
   const newCatNames = useMemo(() => {
     if (!parsed) return [];
-    const existing = new Set(categories.map((c) => `${c.type}:${c.name}`));
     const missing = new Set<string>();
     for (const r of parsed.rows) {
-      if (!existing.has(`${r.type}:${r.categoryName}`)) missing.add(r.categoryName);
+      if (!existingCatSet.has(`${r.type}:${r.categoryName}`)) missing.add(r.categoryName);
     }
     return [...missing];
-  }, [parsed, categories]);
+  }, [parsed, existingCatSet]);
+
+  const aliasEntries = useMemo(() => (parsed ? Object.entries(parsed.mergedAliases) : []), [parsed]);
 
   async function onPickFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     setFileName(file.name);
+    setPasteText('');
     try {
       const text = await decodeCsvFile(file);
-      setParsed(parseCsvText(text));
+      setRawText(text);
     } catch {
       toast('读取文件失败，请确认是有效的 CSV 文件');
-      setParsed(null);
+      setRawText('');
     }
   }
 
@@ -226,7 +236,7 @@ function CsvImporter({ onDone }: { onDone: () => void }) {
           ? `导入完成：新增 ${totalImported} 笔，跳过重复 ${totalDuplicates} 笔 ✨`
           : `成功导入 ${totalImported} 笔账目 ✨`,
       );
-      setParsed(null);
+      setRawText('');
       setFileName('');
       setPasteText('');
       if (inputRef.current) inputRef.current.value = '';
@@ -272,7 +282,7 @@ function CsvImporter({ onDone }: { onDone: () => void }) {
             const v = e.target.value;
             setPasteText(v);
             setFileName('');
-            setParsed(v.trim() ? parseCsvText(v) : null);
+            setRawText(v);
           }}
           placeholder="直接粘贴账单表格文本（如鲨鱼记账导出的内容）…"
           className="glass-input resize-none text-xs leading-relaxed"
@@ -294,6 +304,22 @@ function CsvImporter({ onDone }: { onDone: () => void }) {
                   {parsed.incomeCount > 0 && ` · 收 ${parsed.incomeCount}笔 ¥${money(parsed.incomeTotal)}`}
                 </span>
               </div>
+
+              <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl bg-black/4 px-2.5 py-2 dark:bg-white/6">
+                <span className="text-[11px] font-medium">自动归并相近分类（如 蔬菜→买菜、亲友/礼物→人情）</span>
+                <input
+                  type="checkbox"
+                  checked={mergeSynonyms}
+                  onChange={(e) => setMergeSynonyms(e.target.checked)}
+                  className="size-4 accent-[var(--accent)]"
+                />
+              </label>
+
+              {aliasEntries.length > 0 && (
+                <div className="rounded-xl bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-income">
+                  已智能归并：{aliasEntries.map(([from, to]) => `${from}→${to}`).join('、')}
+                </div>
+              )}
 
               {newCatNames.length > 0 && (
                 <div className="rounded-xl bg-accent/10 px-2.5 py-1.5 text-[11px] text-accent">
