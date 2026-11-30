@@ -598,7 +598,7 @@ export default function EntrySheet() {
                     maxLength={60}
                     enterKeyHint="done"
                     placeholder="添加备注…"
-                    className="glass-input !h-11 !py-0 !pr-11 text-sm"
+                    className="glass-input !h-11 !py-0 !pr-11 text-base"
                   />
                   {note && (
                     <button

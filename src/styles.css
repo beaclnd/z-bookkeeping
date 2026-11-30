@@ -222,6 +222,8 @@ a:focus:not(:focus-visible) {
     border: 1px solid var(--glass-border-subtle);
     border-radius: 15px;
     padding: 0.74rem 0.98rem;
+    font-size: 16px;
+    line-height: 1.4;
     color: var(--fg);
     outline: none;
     width: 100%;

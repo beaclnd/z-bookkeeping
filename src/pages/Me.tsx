@@ -309,7 +309,7 @@ function CsvImporter({ onDone }: { onDone: () => void }) {
             setRawText(v);
           }}
           placeholder="直接粘贴账单表格文本（如鲨鱼记账导出的内容）…"
-          className="glass-input resize-none text-xs leading-relaxed"
+          className="glass-input resize-none text-base leading-relaxed"
         />
       )}
 
