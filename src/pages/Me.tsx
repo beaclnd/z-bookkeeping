@@ -330,13 +330,13 @@ function CsvImporter({ onDone }: { onDone: () => void }) {
             setFileName('');
             setRawText(v);
           }}
-          placeholder="直接粘贴账单表格文本（如鲨鱼记账导出的内容）…"
+          placeholder="直接粘贴账单表格文本（支持逗号或制表符分隔）…"
           className="glass-input resize-none text-base leading-relaxed"
         />
       )}
 
       <p className="px-1 text-[11px] leading-relaxed text-muted">
-        自动兼容 UTF-8 / UTF-16 / GBK 编码、逗号或制表符分隔，以及鲨鱼记账等带前置说明行的导出文件；重复导入自动去重。
+        自动兼容 UTF-8 / UTF-16 / GBK 编码、逗号或制表符分隔，以及带前置说明行的账单文件；重复导入自动去重。
       </p>
 
       {parsed && (
@@ -621,7 +621,7 @@ export default function Me() {
         </div>
       </div>
 
-      <p className="pt-2 text-center text-xs text-muted">拾光记账 v0.1 · 部署于 Cloudflare</p>
+      <p className="pt-2 text-center text-xs text-muted">拾光记账 v0.1 · 拾起生活每一束光</p>
     </div>
   );
 }
