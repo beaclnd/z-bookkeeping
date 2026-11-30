@@ -23,7 +23,22 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- 静态品牌启动壳：HTML 到达即绘制（FCP/LCP），与 React 启动页 / 登录页品牌块像素级重合，React 接管时无跳变 -->
+      <div class="bg-scene" aria-hidden="true"></div>
+      <div class="boot">
+        <div class="brand-anchor">
+          <div class="brand-mark-wrap" aria-hidden="true">
+            <span class="brand-glow"></span>
+            <div class="brand-mark">
+              <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="22" fill="rgba(255,255,255,0.15)" stroke="rgba(255,255,255,0.82)" stroke-width="2.2"/><path d="M23 20 L32 32 L41 20 M32 32 L32 45 M24 35 L40 35 M24 41 L40 41" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+          </div>
+          <h1 class="brand-title">拾光记账</h1>
+          <p class="brand-sub">拾起生活每一束光 · 从容记录每一笔收支</p>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

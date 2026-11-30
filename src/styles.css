@@ -660,6 +660,268 @@ a:focus:not(:focus-visible) {
   animation: burst-lantern-float var(--dur, 1.52s) cubic-bezier(0.22, 1, 0.36, 1) var(--delay, 0s) both;
 }
 
+/* ---------- 日历热力色阶（按主题与收支分别定义；高两档实色 + 专用文字色，满足 AA 对比度） ---------- */
+[data-heat-tone='expense'] {
+  --heat-1: rgba(109, 74, 232, 0.16);
+  --heat-2: rgba(109, 74, 232, 0.34);
+  --heat-3: #7b3fd0;
+  --heat-4: #b11f6c;
+  --heat-ink: #ffffff;
+}
+[data-heat-tone='income'] {
+  --heat-1: rgba(15, 159, 118, 0.16);
+  --heat-2: rgba(15, 159, 118, 0.34);
+  --heat-3: #0b7d62;
+  --heat-4: #076f86;
+  --heat-ink: #ffffff;
+}
+[data-theme='dark'] [data-heat-tone='expense'] {
+  --heat-1: rgba(164, 139, 255, 0.2);
+  --heat-2: rgba(164, 139, 255, 0.38);
+  --heat-3: #a48bff;
+  --heat-4: #ff7ab6;
+  --heat-ink: #1a1033;
+}
+[data-theme='dark'] [data-heat-tone='income'] {
+  --heat-1: rgba(63, 224, 176, 0.18);
+  --heat-2: rgba(63, 224, 176, 0.36);
+  --heat-3: #3fd8a9;
+  --heat-4: #4cc9f0;
+  --heat-ink: #062a22;
+}
+
+/* ======================= 品牌锚点：静态启动壳 / 启动页 / 登录页共用 ======================= */
+/* index.html 内联的静态壳、React 启动页与登录页的品牌块使用完全相同的盒模型与位置，
+   React 接管时品牌纹丝不动，只有新内容浮现；静态壳的标题即 LCP 元素（HTML 到达即绘制） */
+.boot {
+  position: relative;
+  display: flex;
+  min-height: 100dvh;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 20px;
+  max-width: 24rem;
+  margin: 0 auto;
+}
+.brand-anchor {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding-top: max(11vh, calc(env(safe-area-inset-top) + 48px));
+}
+.brand-mark-wrap {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+}
+.brand-glow {
+  position: absolute;
+  inset: -16px;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(124, 92, 255, 0.34) 0%, rgba(232, 121, 84, 0.14) 55%, transparent 72%);
+}
+.brand-mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  overflow: hidden;
+  border-radius: 24px;
+  background: linear-gradient(135deg, #4f35c8 0%, #862ac6 54%, #c42364 100%);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  box-shadow:
+    0 18px 38px -10px rgba(98, 54, 196, 0.58),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+.brand-mark svg {
+  position: relative;
+  width: 46px;
+  height: 46px;
+}
+.brand-title {
+  margin: 18px 0 0;
+  font-family: 'New York', 'Iowan Old Style', 'Songti SC', 'STSong', 'Noto Serif SC', Georgia, serif;
+  font-size: 36px;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-indent: 0.06em;
+  color: var(--fg);
+}
+.brand-sub {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0 0;
+  font-family: 'New York', 'Iowan Old Style', 'Songti SC', 'STSong', 'Noto Serif SC', Georgia, serif;
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  color: var(--fg-muted);
+}
+.brand-sub::before,
+.brand-sub::after {
+  content: '';
+  width: 18px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 60%, transparent));
+}
+.brand-sub::after {
+  transform: scaleX(-1);
+}
+
+/* ---------- 启动页：光点汇聚 → 徽章绽放 → 双层反旋光轨 ---------- */
+@keyframes splash-ring-in {
+  from { opacity: 0; transform: scale(0.72); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes splash-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes splash-spin-rev {
+  to { transform: rotate(-360deg); }
+}
+.splash-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  pointer-events: none;
+  animation: splash-ring-in 0.8s var(--ease-out-expo) both;
+}
+.splash-ring > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.splash-ring-a {
+  width: 184px;
+  height: 184px;
+  margin: -92px 0 0 -92px;
+  animation-delay: 0.35s;
+}
+.splash-ring-a > svg {
+  animation: splash-spin 14s linear infinite;
+}
+.splash-ring-b {
+  width: 144px;
+  height: 144px;
+  margin: -72px 0 0 -72px;
+  animation-delay: 0.45s;
+}
+.splash-ring-b > svg {
+  animation: splash-spin-rev 20s linear infinite;
+}
+@keyframes mote-gather {
+  0% { opacity: 0; transform: translate3d(var(--x), var(--y), 0) scale(0.4); }
+  30% { opacity: 1; transform: translate3d(calc(var(--x) * 0.75), calc(var(--y) * 0.75), 0) scale(1.15); }
+  100% { opacity: 0; transform: translate3d(0, 0, 0) scale(0.25); }
+}
+.splash-mote {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border-radius: 9999px;
+  pointer-events: none;
+  animation: mote-gather 0.85s var(--ease-out-quint) var(--delay, 0s) both;
+}
+@keyframes splash-bloom {
+  0% { opacity: 1; transform: scale(1); }
+  45% { opacity: 1; transform: scale(1.32); }
+  100% { opacity: 0.85; transform: scale(1.08); }
+}
+.splash-bloom {
+  animation: splash-bloom 0.9s var(--ease-out-quint) 0.68s both;
+}
+@keyframes splash-mark-pulse {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.07); }
+  100% { transform: scale(1); }
+}
+.splash-mark-pulse {
+  animation: splash-mark-pulse 0.6s var(--ease-spring) 0.72s both;
+}
+@keyframes splash-progress {
+  from { transform: translate3d(-100%, 0, 0); }
+  to { transform: translate3d(150%, 0, 0); }
+}
+.splash-progress {
+  position: relative;
+  width: 112px;
+  height: 3px;
+  margin-top: 26px;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: var(--viz-track);
+}
+.splash-progress > span {
+  position: absolute;
+  inset: 0;
+  width: 66%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, #8b5cf6, #ec4899, transparent);
+  animation: splash-progress 1.15s ease-in-out infinite;
+}
+@keyframes splash-out {
+  to { opacity: 0; }
+}
+.splash-leave {
+  animation: splash-out 0.45s var(--ease-out-quint) forwards;
+  pointer-events: none;
+}
+.splash-leave .splash-ring {
+  transition: transform 0.45s var(--ease-out-quint);
+  transform: scale(1.18);
+}
+
+/* ---------- 登录页：品牌周围的漂浮光点 + 表单依次浮现 ---------- */
+@keyframes login-mote {
+  0%, 100% { transform: translate3d(0, 0, 0); opacity: 0.35; }
+  50% { transform: translate3d(var(--fx, 0px), var(--fy, -10px), 0); opacity: 0.95; }
+}
+.login-mote {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  animation: login-mote var(--dur, 5s) ease-in-out var(--delay, 0s) infinite;
+}
+@keyframes login-rise {
+  from { opacity: 0; transform: translate3d(0, 16px, 0); }
+  to { opacity: 1; transform: none; }
+}
+.login-rise {
+  animation: login-rise 0.6s var(--ease-out-expo) both;
+  animation-delay: calc(var(--i, 0) * 70ms + 60ms);
+}
+.auth-field {
+  position: relative;
+}
+.auth-field > .auth-icon {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--fg-muted);
+  pointer-events: none;
+  transition: color 0.2s ease;
+}
+.auth-field:focus-within > .auth-icon {
+  color: var(--accent);
+}
+.auth-field > .glass-input {
+  padding-left: 2.75rem;
+}
+@keyframes btn-arrow-nudge {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(3px); }
+}
+.btn-primary:hover .btn-arrow {
+  animation: btn-arrow-nudge 0.8s var(--ease-out-quint) infinite;
+}
+
 /* ======================= 记账面板（EntrySheet） ======================= */
 /* 分类主题环境光：@property 注册颜色，使渐变色可以平滑过渡 */
 @property --sheet-tint {
@@ -889,8 +1151,20 @@ a:focus:not(:focus-visible) {
   .btn-ready-sweep,
   .burst-rays,
   .burst-confetti,
-  .burst-twinkle {
+  .burst-twinkle,
+  .splash-ring,
+  .splash-ring > svg,
+  .splash-mote,
+  .splash-bloom,
+  .splash-mark-pulse,
+  .splash-progress > span,
+  .login-mote,
+  .login-rise,
+  .btn-primary:hover .btn-arrow {
     animation: none;
+  }
+  .splash-mote {
+    display: none;
   }
   .cat-halo,
   .key-ripple,

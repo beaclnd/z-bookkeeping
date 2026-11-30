@@ -284,9 +284,6 @@ export function CalendarHeatmap({
   const days = new Date(y, m, 0).getDate();
   const lead = (new Date(y, m - 1, 1).getDay() + 6) % 7;
   const label = tone === 'expense' ? '支出' : '收入';
-  const a = tone === 'expense' ? 'var(--viz-exp-a)' : 'var(--viz-inc-a)';
-  const b = tone === 'expense' ? 'var(--viz-exp-b)' : 'var(--viz-inc-b)';
-
   const nums = [...values.values()].filter((v) => v > 0);
   const max = Math.max(1, ...nums);
   const elapsed = month < today.slice(0, 7) ? days : month === today.slice(0, 7) ? Number(today.slice(8)) : 0;
@@ -298,16 +295,8 @@ export function CalendarHeatmap({
     const r = Math.sqrt(v / max);
     return r > 0.8 ? 4 : r > 0.58 ? 3 : r > 0.36 ? 2 : 1;
   };
-  const fill = (lv: number) =>
-    lv === 0
-      ? 'var(--viz-track)'
-      : lv === 1
-        ? `color-mix(in oklab, ${a} 24%, transparent)`
-        : lv === 2
-          ? `color-mix(in oklab, ${a} 48%, transparent)`
-          : lv === 3
-            ? `color-mix(in oklab, color-mix(in oklab, ${a}, ${b}) 78%, transparent)`
-            : b;
+  // 五档光强取自主题化的 --heat-* 变量：高两档为实色并配专用文字色，深浅两种主题下均满足 WCAG AA 对比度
+  const fill = (lv: number) => (lv === 0 ? 'var(--viz-track)' : `var(--heat-${lv})`);
 
   const cells: ({ date: string; day: number; v: number; future: boolean } | null)[] = [
     ...Array.from({ length: lead }, () => null),
@@ -320,7 +309,7 @@ export function CalendarHeatmap({
   const sel = selected ? cells.find((c) => c?.date === selected) : null;
 
   return (
-    <div>
+    <div data-heat-tone={tone}>
       <div className="mb-1.5 grid grid-cols-7 gap-1.5 text-center text-[10px] font-medium text-muted">
         {WEEK_HEAD.map((w) => (
           <span key={w}>{w}</span>
@@ -351,7 +340,7 @@ export function CalendarHeatmap({
                 {
                   '--w': row + col,
                   background: c.future ? 'transparent' : fill(lv),
-                  color: lv >= 3 ? '#fff' : undefined,
+                  color: lv >= 3 ? 'var(--heat-ink)' : undefined,
                 } as CSSProperties
               }
             >

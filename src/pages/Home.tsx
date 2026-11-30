@@ -299,12 +299,11 @@ export default function Home() {
               <RollingMoney value={expense} prefix="¥" splitDecimals />
             </div>
 
-            {/* 本月节奏曲线：每日支出起伏，端点光点标记今天 */}
-            {rhythm.any && (
-              <div className="relative mt-3 -mb-1" key={`spark-${month}-${memberFilter}`}>
-                <Sparkline values={rhythm.values} totalDays={rhythm.total} />
-              </div>
-            )}
+            {/* 本月节奏曲线：每日支出起伏，端点光点标记今天。
+                始终占位固定高度（无数据时为平直基线），数据到达时不推挤下方内容，CLS = 0 */}
+            <div className="relative mt-3 -mb-1" key={`spark-${month}-${memberFilter}-${txPage === null ? 'wait' : rhythm.any ? 'on' : 'flat'}`}>
+              <Sparkline values={rhythm.values} totalDays={rhythm.total} />
+            </div>
 
             {/* 三项核心指标：极简发丝竖线分隔，通透克制 */}
             <div className="hairline-divider relative mt-5 grid grid-cols-3 divide-x divide-black/[0.07] border-t pt-3.5 dark:divide-white/[0.09]">

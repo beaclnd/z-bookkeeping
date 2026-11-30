@@ -1,10 +1,10 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
-import { AnimatePresence } from 'motion/react';
 import { useStore } from './store';
 import Background from './components/Background';
 import { Skeleton } from './components/ui';
 import Login from './pages/Login';
+import Splash from './components/Splash';
 
 const loadHome = () => import('./pages/Home');
 const loadStats = () => import('./pages/Stats');
@@ -19,7 +19,6 @@ const Family = lazy(loadFamily);
 const Me = lazy(loadMe);
 const BottomNav = lazy(() => import('./components/BottomNav'));
 const EntrySheet = lazy(loadEntrySheet);
-const Splash = lazy(() => import('./components/Splash'));
 
 type NetworkConnection = { saveData?: boolean; effectiveType?: string };
 
@@ -134,17 +133,21 @@ export default function App() {
   }, [isStandalone]);
 
   const showSplash = loading || !introReady;
+  // 启动页同步打包（~2KB，纯 CSS 动画），避免懒加载期间出现空白；退场淡出 450ms 后卸载
+  const [splashMounted, setSplashMounted] = useState(showSplash);
+  useEffect(() => {
+    if (showSplash) {
+      setSplashMounted(true);
+      return;
+    }
+    const t = window.setTimeout(() => setSplashMounted(false), 460);
+    return () => window.clearTimeout(t);
+  }, [showSplash]);
 
   return (
     <>
       <Background />
-      <AnimatePresence>
-        {showSplash && (
-          <Suspense fallback={null}>
-            <Splash />
-          </Suspense>
-        )}
-      </AnimatePresence>
+      {splashMounted && <Splash leaving={!showSplash} />}
       {!loading && (
         <Routes>
           <Route
