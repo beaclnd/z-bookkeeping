@@ -491,6 +491,7 @@ export default function Stats() {
                       const rowContent = (
                         <>
                           <span
+                            aria-hidden="true"
                             className="grid size-9 shrink-0 place-items-center rounded-xl text-base ring-1 ring-inset ring-white/50 dark:ring-white/10"
                             style={{ background: c.color + '26' }}
                           >
@@ -530,7 +531,6 @@ export default function Stats() {
                             <button
                               type="button"
                               onClick={() => openCategory(c.id)}
-                              aria-label={`查看${c.name}${label}明细，共${c.count}笔，合计${money(c.total)}元`}
                               className="-mx-2 flex min-h-[52px] w-[calc(100%+1rem)] items-center gap-3 rounded-2xl px-2 py-1.5 text-left transition-all hover:bg-black/[0.03] active:scale-[0.99] dark:hover:bg-white/[0.05]"
                             >
                               {rowContent}
