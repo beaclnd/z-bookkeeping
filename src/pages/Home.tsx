@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, m as motion } from 'motion/react';
-import { CloudOff, Lock, RefreshCw, Shield } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, CloudOff, Lock, RefreshCw, Shield } from 'lucide-react';
 import { useStore } from '../store';
 import { api, ApiError } from '../api';
 import { cacheTransactions, readCachedTransactions, type PendingTx } from '../lib/offline';
-import { dayLabel, daysInMonth, money, thisMonth, today } from '../lib/format';
-import { AnimatedMoney, Avatar, Card, Empty, LightArcWatermark, MemberChips, MonthSwitcher, Skeleton } from '../components/ui';
+import { dayLabel, daysInMonth, money, shiftMonth, thisMonth, today } from '../lib/format';
+import { AnimatedMoney, Avatar, Card, Empty, LightArcWatermark, MemberChips, Skeleton } from '../components/ui';
 import SwipeTxRow from '../components/SwipeTxRow';
 import type { Transaction, TransactionsResponse } from '../types';
 
@@ -27,6 +27,7 @@ export default function Home() {
   const {
     session,
     month,
+    setMonth,
     memberFilter,
     version,
     bump,
@@ -120,6 +121,9 @@ export default function Home() {
   const viewingFullyPrivateMember = Boolean(filteredMember && filteredMember.id !== user.id && filteredMember.visibility === 'private');
   const hiddenMembers = txPage?.hiddenMembers ?? [];
   const hiddenWithActivity = hiddenMembers.filter((h) => h.expense > 0 || h.income > 0);
+  const isCurMonth = month === thisMonth();
+  const [yearNum, monthNum] = month.split('-').map(Number);
+  const monthPrefix = isCurMonth ? '本月' : `${monthNum}月`;
 
   return (
     <div className="space-y-3.5">
@@ -145,6 +149,43 @@ export default function Home() {
           <Avatar name={user.nickname} color={user.color} size={40} />
         </Link>
       </header>
+
+      {/* 醒目月度时间导航条 */}
+      <div className="glass flex items-center justify-between rounded-[22px] p-1">
+        <button
+          type="button"
+          onClick={() => setMonth(shiftMonth(month, -1))}
+          aria-label="上个月"
+          className="glass-tile grid size-11 shrink-0 place-items-center rounded-[16px] text-muted transition-all hover:text-fg active:scale-90"
+        >
+          <ChevronLeft size={18} aria-hidden="true" />
+        </button>
+
+        <div className="flex min-w-0 items-center justify-center gap-2 px-2">
+          <CalendarDays size={16} aria-hidden="true" className="shrink-0 text-accent" />
+          <div className="flex items-baseline gap-1">
+            <span className="num text-xs font-medium text-muted">{yearNum}年</span>
+            <span className="font-editorial num text-[21px] leading-none font-bold tracking-tight text-fg">{monthNum}月</span>
+          </div>
+          {isCurMonth ? (
+            <span className="rounded-full bg-accent/12 px-2 py-0.5 text-[11px] font-semibold text-accent">本月</span>
+          ) : (
+            <span className="rounded-full bg-black/[0.06] px-2 py-0.5 text-[11px] font-medium text-muted dark:bg-white/[0.1]">
+              历史账单
+            </span>
+          )}
+        </div>
+
+        <button
+          type="button"
+          disabled={isCurMonth}
+          onClick={() => setMonth(shiftMonth(month, 1))}
+          aria-label="下个月"
+          className="glass-tile grid size-11 shrink-0 place-items-center rounded-[16px] text-muted transition-all hover:text-fg active:scale-90 disabled:opacity-30"
+        >
+          <ChevronRight size={18} aria-hidden="true" />
+        </button>
+      </div>
 
       <MemberChips />
 
@@ -197,8 +238,18 @@ export default function Home() {
           <Card variant="hero" className="!p-5">
             <LightArcWatermark />
             <div className="relative flex items-center justify-between gap-2">
-              <span className="eyebrow">本月支出</span>
-              <MonthSwitcher compact />
+              <span className="eyebrow">{monthPrefix}支出</span>
+              {!isCurMonth ? (
+                <button
+                  type="button"
+                  onClick={() => setMonth(thisMonth())}
+                  className="-my-2.5 -mr-1.5 flex min-h-11 items-center rounded-full px-3 text-xs font-semibold text-accent transition-opacity active:opacity-70"
+                >
+                  回到本月
+                </button>
+              ) : (
+                merged.length > 0 && <span className="num text-xs font-medium text-muted">共 {merged.length} 笔</span>
+              )}
             </div>
 
             <div className="num relative mt-2.5 text-[42px] leading-none font-extrabold tracking-tight">
@@ -209,13 +260,13 @@ export default function Home() {
             {/* 三项核心指标：极简发丝竖线分隔，通透克制 */}
             <div className="hairline-divider relative mt-5 grid grid-cols-3 divide-x divide-black/[0.07] border-t pt-3.5 dark:divide-white/[0.09]">
               <div className="pr-2.5">
-                <div className="text-[11px] text-muted">本月收入</div>
+                <div className="text-[11px] text-muted">{monthPrefix}收入</div>
                 <div className="num mt-1 truncate text-[15px] font-bold text-income">
                   <AnimatedMoney value={income} />
                 </div>
               </div>
               <div className="px-2.5">
-                <div className="text-[11px] text-muted">本月结余</div>
+                <div className="text-[11px] text-muted">{monthPrefix}结余</div>
                 <div className="num mt-1 truncate text-[15px] font-bold">
                   <AnimatedMoney value={income - expense} />
                 </div>
@@ -425,15 +476,17 @@ export default function Home() {
                               {t.categoryIcon}
                             </span>
                             <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5 text-[15px] font-medium">
-                                <span className="truncate">{t.categoryName}</span>
+                              <div className="flex items-center gap-1.5 text-[15px] font-semibold">
+                                <span className="truncate">{t.note.trim() || t.categoryName}</span>
                                 {t.pending && (
                                   <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300">
                                     待同步
                                   </span>
                                 )}
                               </div>
-                              {t.note && <div className="mt-0.5 truncate text-xs text-muted">{t.note}</div>}
+                              {t.note.trim() && (
+                                <div className="mt-0.5 truncate text-xs text-muted">{t.categoryName}</div>
+                              )}
                             </div>
                             {memberFilter === 0 && m && session.members.length > 1 && <Avatar name={m.nickname} color={m.color} size={22} />}
                             <div className={`num shrink-0 text-[15px] font-semibold ${t.type === 'income' ? 'text-income' : ''}`}>

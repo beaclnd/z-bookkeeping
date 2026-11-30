@@ -72,6 +72,7 @@ export interface Stats {
   daily: { date: string; total: number }[];
   byMember: { userId: number; total: number }[];
   trend: { month: string; type: TxType; total: number }[];
+  topTransactions?: Transaction[];
   hasHiddenDetails?: boolean;
   hiddenTotal?: number;
 }

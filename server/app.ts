@@ -481,6 +481,9 @@ app.get('/transactions', async (c) => {
   const uid = c.get('uid');
   const { start, end } = monthRange(c.req.query('month'));
   const userId = Number(c.req.query('userId')) || 0;
+  const categoryId = Number(c.req.query('categoryId')) || 0;
+  const rawType = c.req.query('type');
+  const typeFilter = rawType === 'expense' || rawType === 'income' ? rawType : '';
 
   const [visibleRes, totalsRes, hiddenRes] = await db.batch([
     // 仅返回自己的明细 + 已公开明细(details)的成员明细
@@ -494,9 +497,11 @@ app.get('/transactions', async (c) => {
          WHERE t.family_id = ?1 AND t.occurred_on >= ?2 AND t.occurred_on < ?3
            AND (?4 = 0 OR t.user_id = ?4)
            AND (t.user_id = ?5 OR u.visibility = 'details')
+           AND (?6 = 0 OR t.category_id = ?6)
+           AND (?7 = '' OR t.type = ?7)
          ORDER BY t.occurred_on DESC, t.id DESC`,
       )
-      .bind(fid, start, end, userId, uid),
+      .bind(fid, start, end, userId, uid, categoryId, typeFilter),
     // 月度总额：包含自己 + details + total，严格排除其他人的 private 账目
     db
       .prepare(
@@ -717,7 +722,7 @@ app.get('/stats', async (c) => {
   const scope = 't.family_id = ?1 AND t.occurred_on >= ?2 AND t.occurred_on < ?3';
   const byUser = '(?4 = 0 OR t.user_id = ?4)';
 
-  const [totals, byCategory, hiddenTotalRes, daily, byMember, trend, hiddenMemberCountRes] = await db.batch([
+  const [totals, byCategory, hiddenTotalRes, daily, byMember, trend, hiddenMemberCountRes, topTxRes] = await db.batch([
     // 总额：排除其他人的 private 账目
     db
       .prepare(
@@ -782,6 +787,19 @@ app.get('/stats', async (c) => {
          WHERE family_id = ?1 AND id != ?2 AND visibility = 'total' AND (?3 = 0 OR id = ?3)`,
       )
       .bind(fid, uid, userId),
+    // 当月支出/收入单笔金额排行 Top 10（仅自己 + details 成员）
+    db
+      .prepare(
+        `SELECT t.id, t.type, t.amount, t.note, t.occurred_on AS date, t.user_id AS userId, t.category_id AS categoryId,
+                c.name AS categoryName, c.icon AS categoryIcon, c.color AS categoryColor
+         FROM transactions t
+         JOIN categories c ON c.id = t.category_id
+         JOIN users u ON u.id = t.user_id
+         WHERE ${scope} AND ${byUser} AND t.type = ?5 AND (t.user_id = ?6 OR u.visibility = 'details')
+         ORDER BY t.amount DESC, t.occurred_on DESC, t.id DESC
+         LIMIT 10`,
+      )
+      .bind(fid, start, end, userId, type, uid),
   ]);
 
   const sum = (t: string) => (totals.results as { type: string; total: number }[]).find((r) => r.type === t)?.total ?? 0;
@@ -801,6 +819,7 @@ app.get('/stats', async (c) => {
     daily: daily.results,
     byMember: byMember.results,
     trend: trend.results,
+    topTransactions: topTxRes.results,
     hasHiddenDetails,
     hiddenTotal,
   });
