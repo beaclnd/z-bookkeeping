@@ -5,7 +5,6 @@ import { useStore } from '../store';
 import { api, ApiError } from '../api';
 import { genClientId } from '../lib/offline';
 import { daysInMonth, money, monthLabel, shiftMonth, shortDay, thisMonth, toDateStr, today } from '../lib/format';
-import { Segmented } from './ui';
 import type { TxType } from '../types';
 
 const KEYS = ['7', '8', '9', 'del', '4', '5', '6', '+', '1', '2', '3', '-', '.', '0'];
@@ -194,7 +193,6 @@ export default function EntrySheet() {
   const [busy, setBusy] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [noteFocused, setNoteFocused] = useState(false);
-  const [rendered, setRendered] = useState(entry.open);
   const noteInputRef = useRef<HTMLInputElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
@@ -203,85 +201,105 @@ export default function EntrySheet() {
   closeEntryRef.current = closeEntry;
   const dragDismissingRef = useRef(false);
   const exitTimerRef = useRef<number | undefined>(undefined);
+  const focusTimerRef = useRef<number | undefined>(undefined);
   const prevFocusedRef = useRef<HTMLElement | null>(null);
+  const initializedRef = useRef(false);
 
   // 组件卸载时兜底清理定时器
   useEffect(
     () => () => {
       if (exitTimerRef.current !== undefined) window.clearTimeout(exitTimerRef.current);
+      if (focusTimerRef.current !== undefined) window.clearTimeout(focusTimerRef.current);
     },
     [],
   );
 
-  // 统一管理打开/关闭的单一 GPU 过渡状态机（彻底避免 Motion 与原生拖拽争抢 opacity 导致变暗闪屏）
-  useEffect(() => {
+  // 离屏常驻 GPU 层 + 单一纯 CSS 过渡控制入场/退场：
+  // 用 useLayoutEffect 在首帧绘制前即定位至屏底并隐藏，避免预挂载闪现；
+  // 点击「+」零 DOM 重建、零 layoutId 测量、120fps 直接丝滑滑入
+  useLayoutEffect(() => {
+    const sheet = sheetRef.current;
+    const backdrop = backdropRef.current;
+    if (!sheet || !backdrop) return;
+
+    if (!initializedRef.current) {
+      initializedRef.current = true;
+      sheet.style.transition = 'none';
+      sheet.style.transform = 'translate3d(0, 100%, 0)';
+      sheet.style.visibility = 'hidden';
+      backdrop.style.transition = 'none';
+      backdrop.style.opacity = '0';
+      backdrop.style.visibility = 'hidden';
+    }
+
     if (entry.open) {
       if (exitTimerRef.current !== undefined) {
         window.clearTimeout(exitTimerRef.current);
         exitTimerRef.current = undefined;
       }
+      if (focusTimerRef.current !== undefined) {
+        window.clearTimeout(focusTimerRef.current);
+        focusTimerRef.current = undefined;
+      }
       dragDismissingRef.current = false;
-      setRendered(true);
-      return;
+
+      // 先确保起点位于屏幕底部并设为可见，在下一帧纯合成器滑入
+      sheet.style.transition = 'none';
+      sheet.style.transform = 'translate3d(0, 100%, 0)';
+      sheet.style.visibility = 'visible';
+      backdrop.style.transition = 'none';
+      backdrop.style.opacity = '0';
+      backdrop.style.visibility = 'visible';
+
+      // 强制提交起点帧，再在 rAF 启动 120fps GPU 过渡
+      void sheet.offsetHeight;
+      const raf = window.requestAnimationFrame(() => {
+        sheet.style.transition = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
+        sheet.style.transform = 'translate3d(0, 0, 0)';
+        backdrop.style.transition = 'opacity 0.26s ease-out';
+        backdrop.style.opacity = '1';
+      });
+
+      // 焦点切换延后到入场过渡完成，避免首帧聚焦重绘掉帧
+      focusTimerRef.current = window.setTimeout(() => {
+        focusTimerRef.current = undefined;
+        sheetRef.current?.focus({ preventScroll: true });
+      }, 350);
+
+      return () => {
+        window.cancelAnimationFrame(raf);
+      };
     }
 
-    if (!rendered) return;
+    // 仅当当前可见时执行平滑退场
+    if (sheet.style.visibility === 'hidden') return;
 
-    const sheet = sheetRef.current;
-    const backdrop = backdropRef.current;
-    // 若非下拉释放触发（如点击关闭按钮、遮罩、Esc 或保存），在此统一触发丝滑滑出
+    if (focusTimerRef.current !== undefined) {
+      window.clearTimeout(focusTimerRef.current);
+      focusTimerRef.current = undefined;
+    }
+
     if (!dragDismissingRef.current) {
-      if (sheet) {
-        sheet.style.transition = 'transform 0.25s cubic-bezier(0.32, 0.72, 0, 1)';
-        sheet.style.transform = 'translate3d(0, 100%, 0)';
-      }
-      if (backdrop) {
-        backdrop.style.transition = 'opacity 0.22s ease-out';
-        backdrop.style.opacity = '0';
-      }
+      sheet.style.transition = 'transform 0.25s cubic-bezier(0.32, 0.72, 0, 1)';
+      sheet.style.transform = 'translate3d(0, 100%, 0)';
+      backdrop.style.transition = 'opacity 0.22s ease-out';
+      backdrop.style.opacity = '0';
     }
 
     const waitMs = dragDismissingRef.current ? 225 : 260;
     exitTimerRef.current = window.setTimeout(() => {
       exitTimerRef.current = undefined;
       dragDismissingRef.current = false;
-      setRendered(false);
+      sheet.style.visibility = 'hidden';
+      backdrop.style.visibility = 'hidden';
       prevFocusedRef.current?.focus?.({ preventScroll: true });
       prevFocusedRef.current = null;
     }, waitMs);
-  }, [entry.open, rendered]);
-
-  // 首次挂载绘制前同步置位到屏幕底部透明态，随后下一帧丝滑滑入（绝不在 JSX style 中写死 opacity/transform，避免重渲染覆盖）
-  useLayoutEffect(() => {
-    if (!rendered || !entry.open) return;
-    const sheet = sheetRef.current;
-    const backdrop = backdropRef.current;
-    if (!sheet || !backdrop) return;
-
-    sheet.style.transition = 'none';
-    sheet.style.transform = 'translate3d(0, 100%, 0)';
-    backdrop.style.transition = 'none';
-    backdrop.style.opacity = '0';
-
-    let raf2 = 0;
-    const raf1 = window.requestAnimationFrame(() => {
-      raf2 = window.requestAnimationFrame(() => {
-        sheet.style.transition = 'transform 0.32s cubic-bezier(0.32, 0.72, 0, 1)';
-        sheet.style.transform = 'translate3d(0, 0, 0)';
-        backdrop.style.transition = 'opacity 0.24s ease-out';
-        backdrop.style.opacity = '1';
-      });
-    });
-
-    return () => {
-      window.cancelAnimationFrame(raf1);
-      window.cancelAnimationFrame(raf2);
-    };
-  }, [rendered, entry.open]);
+  }, [entry.open]);
 
   // 顶部拖拽区原生 120fps 1:1 跟手下拉关闭（非被动 touchmove + 鼠标兼容，零 React 重渲染）
   useEffect(() => {
-    if (!rendered || !entry.open) return;
+    if (!entry.open) return;
     const area = dragAreaRef.current;
     const sheet = sheetRef.current;
     if (!area || !sheet) return;
@@ -420,14 +438,13 @@ export default function EntrySheet() {
       area.removeEventListener('touchcancel', onTouchEnd);
       area.removeEventListener('mousedown', onMouseDown);
     };
-  }, [rendered, entry.open]);
+  }, [entry.open]);
 
   // 零 DOM 样式改动的背景滚动拦截：不触碰 html/body 的 position/overflow/scrollTo，
   // 彻底消除 iOS Safari 底部安全区（底栏下方）暗亮闪烁与视口跳变
   useEffect(() => {
-    if (!rendered || !entry.open) return;
+    if (!entry.open) return;
     prevFocusedRef.current = document.activeElement as HTMLElement | null;
-    const raf = window.requestAnimationFrame(() => sheetRef.current?.focus({ preventScroll: true }));
 
     let startY = 0;
     let startX = 0;
@@ -473,12 +490,11 @@ export default function EntrySheet() {
     document.addEventListener('wheel', onWheel, { passive: false });
 
     return () => {
-      window.cancelAnimationFrame(raf);
       document.removeEventListener('touchstart', onTouchStart);
       document.removeEventListener('touchmove', onTouchMove);
       document.removeEventListener('wheel', onWheel);
     };
-  }, [rendered, entry.open]);
+  }, [entry.open]);
 
   useEffect(() => {
     if (!entry.open) return;
@@ -651,12 +667,11 @@ export default function EntrySheet() {
 
   const accent = type === 'expense' ? 'text-expense' : 'text-income';
 
-  if (!rendered) return null;
-
   return (
     <>
       <div
         ref={backdropRef}
+        aria-hidden="true"
         className="fixed inset-x-0 top-0 z-50 h-[100lvh] touch-none bg-black/34"
         style={{ willChange: 'opacity', pointerEvents: entry.open ? 'auto' : 'none' }}
         onClick={closeEntry}
@@ -665,11 +680,14 @@ export default function EntrySheet() {
         ref={sheetRef}
         role="dialog"
         aria-modal="true"
+        aria-hidden={!entry.open}
+        inert={!entry.open}
         aria-label={editing ? '编辑账目' : '记一笔'}
-        tabIndex={-1}
+        tabIndex={entry.open ? -1 : undefined}
         className="fixed inset-x-0 bottom-0 z-[55] mx-auto max-w-md outline-none"
         style={{
           willChange: 'transform',
+          contain: 'layout style paint',
           pointerEvents: entry.open ? 'auto' : 'none',
         }}
       >
@@ -691,18 +709,35 @@ export default function EntrySheet() {
                 >
                   <X size={18} aria-hidden="true" />
                 </button>
-                <div className="w-44">
-                  <Segmented
-                    layoutId="entry-type"
-                    surface="tile"
-                    ariaLabel="收支类型"
-                    value={type}
-                    onChange={switchType}
-                    options={[
-                      { value: 'expense', label: '支出' },
-                      { value: 'income', label: '收入' },
-                    ]}
+                {/* 纯 CSS 滑块切换支出/收入，避免入场首帧触发 Framer layoutId 测量回流 */}
+                <div role="tablist" aria-label="收支类型" className="glass-tile relative grid w-44 grid-cols-2 rounded-full p-1">
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-full bg-white/95 shadow-[0_2px_10px_-2px_rgba(45,32,110,0.16)] ring-1 ring-black/[0.04] transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] dark:bg-white/16 dark:shadow-[0_2px_10px_-2px_rgba(0,0,0,0.45)] dark:ring-white/12"
+                    style={{ transform: type === 'income' ? 'translate3d(100%, 0, 0)' : 'translate3d(0, 0, 0)' }}
                   />
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={type === 'expense'}
+                    onClick={() => switchType('expense')}
+                    className={`relative flex min-h-11 items-center justify-center rounded-full text-sm transition-colors ${
+                      type === 'expense' ? 'font-semibold text-fg' : 'font-medium text-muted'
+                    }`}
+                  >
+                    支出
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={type === 'income'}
+                    onClick={() => switchType('income')}
+                    className={`relative flex min-h-11 items-center justify-center rounded-full text-sm transition-colors ${
+                      type === 'income' ? 'font-semibold text-fg' : 'font-medium text-muted'
+                    }`}
+                  >
+                    收入
+                  </button>
                 </div>
                 {editing ? (
                   <button

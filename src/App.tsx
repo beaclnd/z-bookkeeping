@@ -58,7 +58,11 @@ function Protected() {
 
     const prefetch = () => {
       if (cancelled) return;
-      loadEntrySheet().catch(() => {});
+      loadEntrySheet()
+        .then(() => {
+          if (!cancelled) setSheetMounted(true);
+        })
+        .catch(() => {});
       loadSaveBurst().catch(() => {});
       loadFamily().catch(() => {});
       loadMe().catch(() => {});
