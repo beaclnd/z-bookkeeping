@@ -194,6 +194,7 @@ export default function EntrySheet() {
   const [busy, setBusy] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [noteFocused, setNoteFocused] = useState(false);
+  const [dragDismissed, setDragDismissed] = useState(false);
   const noteInputRef = useRef<HTMLInputElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
@@ -201,10 +202,57 @@ export default function EntrySheet() {
   const dragAreaRef = useRef<HTMLDivElement>(null);
   const closeEntryRef = useRef(closeEntry);
   closeEntryRef.current = closeEntry;
+  const dragDismissingRef = useRef(false);
+  const dragCloseTimerRef = useRef<number | undefined>(undefined);
+  const scrollLockRef = useRef<{
+    scrollY: number;
+    prevFocused: HTMLElement | null;
+    prevHtmlOverflow: string;
+    prevBodyStyle: {
+      overflow: string;
+      position: string;
+      top: string;
+      left: string;
+      right: string;
+      width: string;
+    };
+  } | null>(null);
+
+  const unlockScroll = () => {
+    const lock = scrollLockRef.current;
+    if (!lock) return;
+    scrollLockRef.current = null;
+    const html = document.documentElement;
+    const body = document.body;
+    html.style.overflow = lock.prevHtmlOverflow;
+    body.style.overflow = lock.prevBodyStyle.overflow;
+    body.style.position = lock.prevBodyStyle.position;
+    body.style.top = lock.prevBodyStyle.top;
+    body.style.left = lock.prevBodyStyle.left;
+    body.style.right = lock.prevBodyStyle.right;
+    body.style.width = lock.prevBodyStyle.width;
+    window.scrollTo(0, lock.scrollY);
+    lock.prevFocused?.focus?.({ preventScroll: true });
+  };
+
+  // 组件卸载时兜底恢复滚动锁
+  useEffect(
+    () => () => {
+      if (dragCloseTimerRef.current !== undefined) window.clearTimeout(dragCloseTimerRef.current);
+      unlockScroll();
+    },
+    [],
+  );
 
   // 顶部拖拽区原生 120fps 1:1 跟手下拉关闭（非被动 touchmove + 鼠标兼容，零 React 重渲染）
   useEffect(() => {
     if (!entry.open) return;
+    dragDismissingRef.current = false;
+    setDragDismissed(false);
+    if (dragCloseTimerRef.current !== undefined) {
+      window.clearTimeout(dragCloseTimerRef.current);
+      dragCloseTimerRef.current = undefined;
+    }
     const area = dragAreaRef.current;
     const wrap = dragWrapRef.current;
     if (!area || !wrap) return;
@@ -230,7 +278,7 @@ export default function EntrySheet() {
       wrap.style.transform = `translate3d(0, ${y}px, 0)`;
       if (backdropRef.current && dy >= 0) {
         backdropRef.current.style.transition = 'none';
-        backdropRef.current.style.opacity = String(Math.max(0.08, 1 - dy / 420));
+        backdropRef.current.style.opacity = String(Math.max(0.06, 1 - dy / 420));
       }
     };
 
@@ -244,7 +292,20 @@ export default function EntrySheet() {
       const shouldClose = dy > 92 || (cur.velocity > 0.42 && dy > 24);
       if (shouldClose) {
         navigator.vibrate?.(6);
-        closeEntryRef.current();
+        // 延续当前 dy 与遮罩透明度直接滑出屏幕，避免与外层 Motion exit 叠层跳变
+        dragDismissingRef.current = true;
+        setDragDismissed(true);
+        const targetY = Math.max(wrap.offsetHeight + 32, 480);
+        wrap.style.transition = 'transform 0.21s cubic-bezier(0.22, 1, 0.36, 1)';
+        wrap.style.transform = `translate3d(0, ${targetY}px, 0)`;
+        if (backdropRef.current) {
+          backdropRef.current.style.transition = 'opacity 0.2s ease-out';
+          backdropRef.current.style.opacity = '0';
+        }
+        dragCloseTimerRef.current = window.setTimeout(() => {
+          dragCloseTimerRef.current = undefined;
+          closeEntryRef.current();
+        }, 215);
       } else {
         wrap.style.transition = 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
         wrap.style.transform = 'translate3d(0, 0, 0)';
@@ -259,14 +320,14 @@ export default function EntrySheet() {
       target instanceof Element && Boolean(target.closest('button, a, input, [role="tab"]'));
 
     const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length !== 1 || isInteractive(e.target)) return;
+      if (dragDismissingRef.current || e.touches.length !== 1 || isInteractive(e.target)) return;
       const t = e.touches[0];
       const now = performance.now();
       s = { startY: t.clientY, startX: t.clientX, lastY: t.clientY, lastTime: now, velocity: 0, active: false, locked: 'none' };
     };
 
     const onTouchMove = (e: TouchEvent) => {
-      if (!s || e.touches.length !== 1) return;
+      if (!s || dragDismissingRef.current || e.touches.length !== 1) return;
       const t = e.touches[0];
       const dy = t.clientY - s.startY;
       const dx = t.clientX - s.startX;
@@ -300,7 +361,7 @@ export default function EntrySheet() {
     };
 
     const onMouseDown = (e: MouseEvent) => {
-      if (e.button !== 0 || isInteractive(e.target)) return;
+      if (dragDismissingRef.current || e.button !== 0 || isInteractive(e.target)) return;
       const now = performance.now();
       s = { startY: e.clientY, startX: e.clientX, lastY: e.clientY, lastTime: now, velocity: 0, active: true, locked: 'v' };
 
@@ -341,41 +402,37 @@ export default function EntrySheet() {
     };
   }, [entry.open]);
 
+  // 仅在打开时锁定底层页面滚动；解锁推迟到 AnimatePresence.onExitComplete，防止退场首帧触发整页回流闪烁
   useEffect(() => {
     if (!entry.open) return;
-    const prevFocused = document.activeElement as HTMLElement | null;
-    const raf = window.requestAnimationFrame(() => sheetRef.current?.focus());
-    // 锁定底层页面滚动（含 iOS WebKit position:fixed 方案），彻底杜绝滑动分类时穿透滚到底层页面
-    const scrollY = window.scrollY;
-    const html = document.documentElement;
-    const body = document.body;
-    const prevHtmlOverflow = html.style.overflow;
-    const prevBodyStyle = {
-      overflow: body.style.overflow,
-      position: body.style.position,
-      top: body.style.top,
-      left: body.style.left,
-      right: body.style.right,
-      width: body.style.width,
-    };
-    html.style.overflow = 'hidden';
-    body.style.overflow = 'hidden';
-    body.style.position = 'fixed';
-    body.style.top = `-${scrollY}px`;
-    body.style.left = '0';
-    body.style.right = '0';
-    body.style.width = '100%';
+    const raf = window.requestAnimationFrame(() => sheetRef.current?.focus({ preventScroll: true }));
+    if (!scrollLockRef.current) {
+      const scrollY = window.scrollY;
+      const html = document.documentElement;
+      const body = document.body;
+      scrollLockRef.current = {
+        scrollY,
+        prevFocused: document.activeElement as HTMLElement | null,
+        prevHtmlOverflow: html.style.overflow,
+        prevBodyStyle: {
+          overflow: body.style.overflow,
+          position: body.style.position,
+          top: body.style.top,
+          left: body.style.left,
+          right: body.style.right,
+          width: body.style.width,
+        },
+      };
+      html.style.overflow = 'hidden';
+      body.style.overflow = 'hidden';
+      body.style.position = 'fixed';
+      body.style.top = `-${scrollY}px`;
+      body.style.left = '0';
+      body.style.right = '0';
+      body.style.width = '100%';
+    }
     return () => {
       window.cancelAnimationFrame(raf);
-      html.style.overflow = prevHtmlOverflow;
-      body.style.overflow = prevBodyStyle.overflow;
-      body.style.position = prevBodyStyle.position;
-      body.style.top = prevBodyStyle.top;
-      body.style.left = prevBodyStyle.left;
-      body.style.right = prevBodyStyle.right;
-      body.style.width = prevBodyStyle.width;
-      window.scrollTo(0, scrollY);
-      prevFocused?.focus?.();
     };
   }, [entry.open]);
 
@@ -551,7 +608,7 @@ export default function EntrySheet() {
   const accent = type === 'expense' ? 'text-expense' : 'text-income';
 
   return (
-    <AnimatePresence>
+    <AnimatePresence onExitComplete={unlockScroll}>
       {entry.open && (
         <motion.div
           key="entry-backdrop"
@@ -559,7 +616,10 @@ export default function EntrySheet() {
           className="fixed inset-0 z-50 touch-none bg-black/34"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1, transition: { duration: 0.24, ease: [0.32, 0.72, 0, 1] } }}
-          exit={{ opacity: 0, transition: { duration: 0.22, ease: [0.32, 0.72, 0, 1] } }}
+          exit={{
+            opacity: 0,
+            transition: { duration: dragDismissed ? 0.01 : 0.22, ease: 'easeOut' },
+          }}
           onClick={closeEntry}
         />
       )}
@@ -574,13 +634,16 @@ export default function EntrySheet() {
           className="fixed inset-x-0 bottom-0 z-[55] mx-auto max-w-md outline-none"
           style={{ willChange: 'transform' }}
           initial={{ y: '100%' }}
-          animate={{ y: 0, transition: { duration: 0.34, ease: [0.32, 0.72, 0, 1] } }}
-          exit={{ y: '100%', transition: { duration: 0.25, ease: [0.32, 0.72, 0, 1] } }}
+          animate={{ y: 0, transition: { duration: 0.32, ease: [0.32, 0.72, 0, 1] } }}
+          exit={{
+            y: dragDismissed ? 0 : '100%',
+            transition: { duration: dragDismissed ? 0.01 : 0.24, ease: [0.32, 0.72, 0, 1] },
+          }}
         >
           <div
             ref={dragWrapRef}
             style={{ willChange: 'transform' }}
-            className="glass-strong rounded-t-[32px] border-t border-white/85 px-4 pt-1 pb-safe shadow-[0_-16px_46px_-12px_rgba(32,24,78,0.28)] dark:border-white/16 dark:shadow-[0_-18px_50px_-10px_rgba(0,0,0,0.72)]"
+            className="sheet-surface rounded-t-[32px] px-4 pt-1 pb-safe"
           >
             {/* 顶部拖拽与顶栏区：整片顶部区域均支持 120fps 1:1 下拉关闭，按钮点击互不干扰 */}
             <div ref={dragAreaRef} className="cursor-grab touch-none active:cursor-grabbing">
