@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, m as motion } from 'motion/react';
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, CloudOff, Lock, RefreshCw, Shield } from 'lucide-react';
@@ -62,24 +62,32 @@ export default function Home() {
     optimisticTxs,
     dropOptimisticTx,
   } = useStore();
-  const [txPage, setTxPage] = useState<TransactionsResponse | null>(() => readCachedTransactions(month, memberFilter));
+  // 数据与其所属的「月份 + 成员」绑定：切换时在渲染阶段同步读取新月份缓存（React「渲染期调整 state」模式），
+  // 切月后的第一帧就是新月份数据——不会先用旧月份数据挂载一遍列表、等 effect 再换掉
+  // （那会让二十余个旧日分组同时跑退场高度动画，正是滑动切月时卡顿的根源）
+  const pageKey = `${month}:${memberFilter}`;
+  const [txState, setTxState] = useState<{ key: string; page: TransactionsResponse | null }>(() => ({
+    key: pageKey,
+    page: readCachedTransactions(month, memberFilter),
+  }));
   const [openSwipeId, setOpenSwipeId] = useState<string | null>(null);
+  if (txState.key !== pageKey) {
+    setTxState({ key: pageKey, page: readCachedTransactions(month, memberFilter) });
+    setOpenSwipeId(null);
+  }
+  const txPage = txState.key === pageKey ? txState.page : null;
+  const setTxPage = useCallback(
+    (next: TransactionsResponse | null | ((prev: TransactionsResponse | null) => TransactionsResponse | null)) =>
+      setTxState((s) => ({ key: s.key, page: typeof next === 'function' ? next(s.page) : next })),
+    [],
+  );
   const [monthPickerOpen, setMonthPickerOpen] = useState(false);
   const inFlightDeletes = useRef(0);
-  const firstLoad = useRef(true);
 
   useEffect(() => {
     let alive = true;
-    // 首次挂载时 state 已由缓存初始化，不重复解析与重渲染（入场动画期间少一次整表渲染与布局测量）
-    const cached = firstLoad.current ? txPage : readCachedTransactions(month, memberFilter);
-    if (!firstLoad.current) {
-      setOpenSwipeId(null);
-      setTxPage(cached);
-    }
-    firstLoad.current = false;
-
     if (!online) {
-      if (!cached) setTxPage(EMPTY_PAGE);
+      setTxPage((prev) => prev ?? EMPTY_PAGE);
       return;
     }
 
@@ -95,14 +103,13 @@ export default function Home() {
       })
       .catch((e) => {
         if (!alive) return;
-        setTxPage(cached ?? EMPTY_PAGE);
+        setTxPage((prev) => prev ?? EMPTY_PAGE);
         if (!(e instanceof ApiError && e.status === 0)) toast(e.message);
       });
     return () => {
       alive = false;
     };
-    // txPage 仅在首轮读取，不作为依赖
-  }, [month, memberFilter, version, online, toast, dropOptimisticTx]);
+  }, [month, memberFilter, version, online, toast, dropOptimisticTx, setTxPage]);
 
   const familyPending = useMemo(
     () => (session ? pendingTxs.filter((p) => p.familyId === session.family.id) : []),
@@ -475,7 +482,9 @@ export default function Home() {
           ) : null}
         </Empty>
       ) : (
-        <AnimatePresence initial={false}>
+        // 按月份 / 成员筛选重新挂载整个列表：切月时旧列表直接卸载，不再让二十余组逐个做 JS 高度收起动画
+        // （每帧布局 + 测量，正是滑动切月时卡片入场掉帧的元凶）；新列表首屏几组照常 CSS 交错浮现
+        <AnimatePresence key={`${month}-${memberFilter}`} initial={false}>
           {groups.map(([date, list], groupIdx) => {
             const dayOut = list.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
             const dayIn = list.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
@@ -551,7 +560,8 @@ export default function Home() {
                           .catch((e) => {
                             inFlightDeletes.current = Math.max(0, inFlightDeletes.current - 1);
                             if (snapshot) {
-                              setTxPage(snapshot);
+                              // 仅在仍停留于同一月份 / 成员时回滚界面，避免把旧月份数据写进新月份
+                              setTxState((st) => (st.key === pageKey ? { ...st, page: snapshot } : st));
                               cacheTransactions(month, memberFilter, snapshot);
                             }
                             toast((e as Error).message || '删除失败，已恢复');

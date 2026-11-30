@@ -53,10 +53,12 @@ a:focus:not(:focus-visible) {
 
 @layer components {
   /* 瓷感毛玻璃主卡：精准高光上边线 + 细腻阴影 */
+  /* 注意：先写 -webkit- 前缀再写标准属性。顺序反过来时，构建压缩会把两者当作重复声明只保留后者，
+     Chrome / Android 生产环境就会丢失毛玻璃模糊 */
   .glass {
     background: var(--glass-bg);
-    backdrop-filter: blur(16px) saturate(155%);
     -webkit-backdrop-filter: blur(16px) saturate(155%);
+    backdrop-filter: blur(16px) saturate(155%);
     border: 1px solid var(--glass-border);
     box-shadow:
       var(--glass-shadow),
@@ -66,8 +68,8 @@ a:focus:not(:focus-visible) {
 
   .glass-strong {
     background: var(--glass-bg-strong);
-    backdrop-filter: blur(20px) saturate(165%);
     -webkit-backdrop-filter: blur(20px) saturate(165%);
+    backdrop-filter: blur(20px) saturate(165%);
     border: 1px solid var(--glass-border);
     box-shadow:
       var(--glass-shadow),
@@ -99,8 +101,8 @@ a:focus:not(:focus-visible) {
       radial-gradient(120% 95% at 100% 0%, rgba(167, 139, 250, 0.16) 0%, rgba(167, 139, 250, 0) 58%),
       radial-gradient(90% 80% at 0% 100%, rgba(244, 182, 138, 0.16) 0%, rgba(244, 182, 138, 0) 56%),
       linear-gradient(160deg, rgba(255, 255, 255, 0.88) 0%, rgba(255, 252, 247, 0.74) 100%);
-    backdrop-filter: blur(20px) saturate(165%);
     -webkit-backdrop-filter: blur(20px) saturate(165%);
+    backdrop-filter: blur(20px) saturate(165%);
     border: 1px solid rgba(255, 255, 255, 0.94);
     box-shadow:
       0 2px 4px rgba(23, 21, 40, 0.04),
@@ -373,6 +375,17 @@ a:focus:not(:focus-visible) {
 }
 .theme-knob {
   transition: transform 0.32s var(--ease-spring);
+}
+
+/* ---------- 月度卡片横滑：滑动期间暂停背景模糊并独立成层 ----------
+   移动中的毛玻璃每帧都要对背后区域重新做高斯模糊，是滑动掉帧的主要 GPU 成本；
+   卡片本身 74–88% 不透明，背景又是柔和渐变，暂时去掉模糊几乎看不出差别 */
+.month-swipe[data-swiping] > div > .hero-ledger {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.month-swipe[data-swiping] > div:last-child {
+  will-change: transform;
 }
 
 /* ---------- 底栏液态滑块：宽度 = 一栏，按列序 translate，弹性缓动 ---------- */
