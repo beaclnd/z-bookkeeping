@@ -203,42 +203,12 @@ export default function EntrySheet() {
   closeEntryRef.current = closeEntry;
   const dragDismissingRef = useRef(false);
   const exitTimerRef = useRef<number | undefined>(undefined);
-  const scrollLockRef = useRef<{
-    scrollY: number;
-    prevFocused: HTMLElement | null;
-    prevHtmlOverflow: string;
-    prevBodyStyle: {
-      overflow: string;
-      position: string;
-      top: string;
-      left: string;
-      right: string;
-      width: string;
-    };
-  } | null>(null);
+  const prevFocusedRef = useRef<HTMLElement | null>(null);
 
-  const unlockScroll = () => {
-    const lock = scrollLockRef.current;
-    if (!lock) return;
-    scrollLockRef.current = null;
-    const html = document.documentElement;
-    const body = document.body;
-    html.style.overflow = lock.prevHtmlOverflow;
-    body.style.overflow = lock.prevBodyStyle.overflow;
-    body.style.position = lock.prevBodyStyle.position;
-    body.style.top = lock.prevBodyStyle.top;
-    body.style.left = lock.prevBodyStyle.left;
-    body.style.right = lock.prevBodyStyle.right;
-    body.style.width = lock.prevBodyStyle.width;
-    window.scrollTo(0, lock.scrollY);
-    lock.prevFocused?.focus?.({ preventScroll: true });
-  };
-
-  // 组件卸载时兜底清理定时器和滚动锁
+  // 组件卸载时兜底清理定时器
   useEffect(
     () => () => {
       if (exitTimerRef.current !== undefined) window.clearTimeout(exitTimerRef.current);
-      unlockScroll();
     },
     [],
   );
@@ -276,7 +246,8 @@ export default function EntrySheet() {
       exitTimerRef.current = undefined;
       dragDismissingRef.current = false;
       setRendered(false);
-      unlockScroll();
+      prevFocusedRef.current?.focus?.({ preventScroll: true });
+      prevFocusedRef.current = null;
     }, waitMs);
   }, [entry.open, rendered]);
 
@@ -451,37 +422,61 @@ export default function EntrySheet() {
     };
   }, [rendered, entry.open]);
 
-  // 仅在打开时锁定底层页面滚动；解锁推迟到退场动画彻底结束后，防止退场期间触发底层回流闪烁
+  // 零 DOM 样式改动的背景滚动拦截：不触碰 html/body 的 position/overflow/scrollTo，
+  // 彻底消除 iOS Safari 底部安全区（底栏下方）暗亮闪烁与视口跳变
   useEffect(() => {
     if (!rendered || !entry.open) return;
+    prevFocusedRef.current = document.activeElement as HTMLElement | null;
     const raf = window.requestAnimationFrame(() => sheetRef.current?.focus({ preventScroll: true }));
-    if (!scrollLockRef.current) {
-      const scrollY = window.scrollY;
-      const html = document.documentElement;
-      const body = document.body;
-      scrollLockRef.current = {
-        scrollY,
-        prevFocused: document.activeElement as HTMLElement | null,
-        prevHtmlOverflow: html.style.overflow,
-        prevBodyStyle: {
-          overflow: body.style.overflow,
-          position: body.style.position,
-          top: body.style.top,
-          left: body.style.left,
-          right: body.style.right,
-          width: body.style.width,
-        },
-      };
-      html.style.overflow = 'hidden';
-      body.style.overflow = 'hidden';
-      body.style.position = 'fixed';
-      body.style.top = `-${scrollY}px`;
-      body.style.left = '0';
-      body.style.right = '0';
-      body.style.width = '100%';
-    }
+
+    let startY = 0;
+    let startX = 0;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      startY = e.touches[0].clientY;
+      startX = e.touches[0].clientX;
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      const target = e.target as Element | null;
+      const xScroller = target?.closest('[data-sheet-scroll="x"]') as HTMLElement | null;
+      if (xScroller) {
+        const dx = Math.abs(e.touches[0].clientX - startX);
+        const dy = Math.abs(e.touches[0].clientY - startY);
+        if (dx >= dy) return;
+      }
+      const yScroller = target?.closest('[data-sheet-scroll="y"]') as HTMLElement | null;
+      if (yScroller && yScroller.scrollHeight > yScroller.clientHeight + 1) {
+        const dy = e.touches[0].clientY - startY;
+        const atTop = yScroller.scrollTop <= 0 && dy > 0;
+        const atBottom = yScroller.scrollTop + yScroller.clientHeight >= yScroller.scrollHeight - 1 && dy < 0;
+        if (!atTop && !atBottom) return;
+      }
+      if (e.cancelable) e.preventDefault();
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      const target = e.target as Element | null;
+      const yScroller = target?.closest('[data-sheet-scroll="y"]') as HTMLElement | null;
+      if (yScroller && yScroller.scrollHeight > yScroller.clientHeight + 1) {
+        const atTop = yScroller.scrollTop <= 0 && e.deltaY < 0;
+        const atBottom = yScroller.scrollTop + yScroller.clientHeight >= yScroller.scrollHeight - 1 && e.deltaY > 0;
+        if (!atTop && !atBottom) return;
+      }
+      if (e.cancelable) e.preventDefault();
+    };
+
+    document.addEventListener('touchstart', onTouchStart, { passive: true });
+    document.addEventListener('touchmove', onTouchMove, { passive: false });
+    document.addEventListener('wheel', onWheel, { passive: false });
+
     return () => {
       window.cancelAnimationFrame(raf);
+      document.removeEventListener('touchstart', onTouchStart);
+      document.removeEventListener('touchmove', onTouchMove);
+      document.removeEventListener('wheel', onWheel);
     };
   }, [rendered, entry.open]);
 
@@ -662,7 +657,7 @@ export default function EntrySheet() {
     <>
       <div
         ref={backdropRef}
-        className="fixed inset-0 z-50 touch-none bg-black/34"
+        className="fixed inset-x-0 top-0 z-50 h-[100lvh] touch-none bg-black/34"
         style={{ willChange: 'opacity', pointerEvents: entry.open ? 'auto' : 'none' }}
         onClick={closeEntry}
       />
@@ -727,6 +722,7 @@ export default function EntrySheet() {
               {/* 分类图标网格（独立纵向滚动容器，iOS 丝滑滑动不穿透底层页面） */}
               {!noteFocused && (
                 <div
+                  data-sheet-scroll="y"
                   className="no-scrollbar fade-mask-b grid max-h-[26vh] grid-cols-5 gap-y-1.5 overflow-y-auto overscroll-y-contain touch-pan-y pb-3"
                   style={{ WebkitOverflowScrolling: 'touch' }}
                 >
@@ -869,7 +865,7 @@ export default function EntrySheet() {
 
               {/* 当前分类的历史备注快速复用（横向滚动，点一下即填入） */}
               {categoryNotes.length > 0 && (
-                <div className="no-scrollbar mt-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                <div data-sheet-scroll="x" className="no-scrollbar mt-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
                   <History size={12} aria-hidden="true" className="shrink-0 text-muted" />
                   {categoryNotes.map((h) => {
                     const active = note.trim() === h;
