@@ -54,3 +54,13 @@ export function compactMoney(cents: number) {
   if (Math.abs(y) >= 10000) return (y / 10000).toFixed(y >= 100000 ? 0 : 1) + '万';
   return Math.round(y).toLocaleString('zh-CN');
 }
+
+/** 按时段问候（index.html 静态壳内联脚本有同一份逻辑，二者须保持一致：开场问候会飞落到首页标题位置） */
+export function greeting(d = new Date()) {
+  const h = d.getHours();
+  if (h < 6) return '夜深了';
+  if (h < 11) return '早上好';
+  if (h < 14) return '中午好';
+  if (h < 18) return '下午好';
+  return '晚上好';
+}

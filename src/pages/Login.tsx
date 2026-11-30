@@ -6,6 +6,8 @@ import { api } from '../api';
 import { clearLogoutIntent, redirectTarget, useStore } from '../store';
 import { Segmented } from '../components/ui';
 import { BrandAnchor } from '../components/Brand';
+import { DawnVeil, WeaveFrame } from '../components/Weave';
+import { DAWN_MS, WEAVE_MIN, bootPhase, bootWeavePending, finishBootWeave, introTier, markIntroSeen, signalPageReady, sinceBoot } from '../lib/boot';
 
 /** 品牌徽标周围缓缓漂浮的光点（仅 transform/opacity，且远离毛玻璃表单，避免其背景模糊逐帧重算） */
 const FLOATERS = [
@@ -21,53 +23,6 @@ const FEATURES = [
   { Icon: ShieldCheck, label: '三档隐私' },
   { Icon: CloudOff, label: '离线可记' },
 ];
-
-/** 登录表单「光织」占位卡：结构与 index.html 静态壳完全相同（样式在 critical.css），React 接管时原样延续 */
-function GhostCard({ overlay = false, onGone }: { overlay?: boolean; onGone?: () => void }) {
-  return (
-    <div
-      aria-hidden="true"
-      className={`ag-card ${overlay ? 'ag-overlay' : ''}`}
-      onAnimationEnd={(e) => {
-        if (e.target === e.currentTarget && e.animationName === 'ag-out') onGone?.();
-      }}
-    >
-      <span className="ag-seg">
-        <span className="ag-pill" />
-        <span className="ag-tab" />
-        <span className="ag-tab" />
-      </span>
-      <span className="ag-field">
-        <span className="ag-dot" />
-        <span className="ag-line" style={{ width: '56%' }} />
-      </span>
-      <span className="ag-field">
-        <span className="ag-dot" />
-        <span className="ag-line" style={{ width: '38%' }} />
-      </span>
-      <span className="ag-btn">
-        <span className="ag-line" />
-      </span>
-      <span className="ag-sweep" />
-    </div>
-  );
-}
-
-function GhostFeats({ overlay = false }: { overlay?: boolean }) {
-  return (
-    <div aria-hidden="true" className={`ag-feats ${overlay ? 'ag-feats-overlay' : ''}`}>
-      <span />
-      <span />
-      <span />
-    </div>
-  );
-}
-
-/** 与静态壳的动画时间原点对齐：React 替换 DOM 后入场 / 光扫动画从当前相位继续，而不是从头重放 */
-function ghostPhase() {
-  const t0 = (window as Window & { __zbT0?: number }).__zbT0;
-  return typeof t0 === 'number' ? `${Math.round(t0 - performance.now())}ms` : '0ms';
-}
 
 function Field({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (
@@ -97,17 +52,29 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
   const [showPwd, setShowPwd] = useState(false);
   const configLoadedRef = useRef(false);
-  // 会话校验完成前显示占位卡；完成后真实表单在同一张卡里「显影」，占位卡作为覆盖层淡出后卸载
-  const [ghostT] = useState(ghostPhase);
-  const hadGhostRef = useRef(!sessionResolved);
-  const [ghostGone, setGhostGone] = useState(!hadGhostRef.current);
-  // 「显影」动画只在表单首次出现时播放；之后切换登录 / 注册新增的行不再重放
+  // 开场：会话校验完成且「掬光织卡」演完（按档位的最短时长，可轻点跳过）后，晨光显影出真实表单
+  const [phase] = useState(bootPhase);
+  // 本次页面加载走的是未登录路径、且「掬光织卡」尚未演完（与是否已拿到会话结果无关：会话请求提前发起，常常先于登录页挂载返回）
+  const hadWeaveRef = useRef(bootWeavePending());
+  const [weaveDone, setWeaveDone] = useState(() => !hadWeaveRef.current || sinceBoot() >= WEAVE_MIN[introTier]);
+  const [veilGone, setVeilGone] = useState(!hadWeaveRef.current);
+  const showForm = sessionResolved && weaveDone;
+  useEffect(() => {
+    signalPageReady();
+    return () => finishBootWeave();
+  }, []);
+  useEffect(() => {
+    if (weaveDone) return;
+    const t = window.setTimeout(() => setWeaveDone(true), Math.max(0, WEAVE_MIN[introTier] - sinceBoot()));
+    return () => window.clearTimeout(t);
+  }, [weaveDone]);
+  // 显影动画只在表单首次出现时播放；之后切换登录 / 注册新增的行不再重放
   const [developing, setDeveloping] = useState(true);
   useEffect(() => {
-    if (!sessionResolved) return;
-    const t = window.setTimeout(() => setDeveloping(false), 1000);
+    if (!showForm) return;
+    const t = window.setTimeout(() => setDeveloping(false), DAWN_MS[introTier] + 900);
     return () => window.clearTimeout(t);
-  }, [sessionResolved]);
+  }, [showForm]);
 
   useEffect(() => {
     if (mode !== 'register' || configLoadedRef.current) return;
@@ -147,7 +114,7 @@ export default function Login() {
   }
 
   return (
-    <main className="boot pb-safe">
+    <main className="boot pb-safe" style={{ ['--ag-t' as string]: phase }}>
       {/* 品牌块与 index.html 静态启动壳位置完全重合：React 接管时纹丝不动 */}
       <BrandAnchor
         around={FLOATERS.map((f, i) => (
@@ -172,17 +139,14 @@ export default function Login() {
         ))}
       />
 
-      {/* 首次会话校验完成前显示「光织」占位（与静态壳同构、同相位）：不闪现可交互表单，凭 Cookie 打开深链接时直达目标页 */}
-      {!sessionResolved ? (
-        <div className="auth-ghost is-live" style={{ ['--ag-t' as string]: ghostT }}>
-          <GhostCard />
-          <GhostFeats />
-        </div>
+      {/* 会话校验完成前（以及「掬光织卡」演完前）显示同构等待卡：不闪现可交互表单，凭 Cookie 打开深链接时直达目标页 */}
+      {!showForm ? (
+        <WeaveFrame onSkip={() => setWeaveDone(true)} />
       ) : (
         <>
           <div
-            className={`relative mt-8 w-full ${hadGhostRef.current ? '' : 'login-rise'}`}
-            style={{ ['--i' as string]: 0, ['--ag-t' as string]: ghostT }}
+            className={`relative mt-8 w-full ${hadWeaveRef.current ? '' : 'login-rise'}`}
+            style={{ ['--i' as string]: 0, ['--dawn' as string]: `${DAWN_MS[introTier]}ms` }}
           >
             <form onSubmit={submit} className={`hero-ledger w-full space-y-3 rounded-[30px] p-5 ${developing ? 'auth-develop' : ''}`}>
               <Segmented
@@ -320,7 +284,13 @@ export default function Login() {
                 )}
               </AnimatePresence>
 
-              <button type="submit" disabled={busy} className="btn-primary flex h-12 w-full items-center justify-center gap-1.5 text-base">
+              <button
+                type="submit"
+                disabled={busy}
+                className="btn-primary relative flex h-12 w-full items-center justify-center gap-1.5 overflow-hidden text-base"
+              >
+                {/* 晨光扫过按钮后留下的一道收尾高光 */}
+                {developing && hadWeaveRef.current && <span aria-hidden="true" className="btn-ready-sweep dawn-sheen" />}
                 {busy ? (
                   <>
                     <LoaderCircle size={18} aria-hidden="true" className="animate-spin" />
@@ -334,16 +304,24 @@ export default function Login() {
                 )}
               </button>
             </form>
-            {!ghostGone && <GhostCard overlay onGone={() => setGhostGone(true)} />}
+            {!veilGone && (
+              <DawnVeil
+                onGone={() => {
+                  setVeilGone(true);
+                  finishBootWeave();
+                  markIntroSeen();
+                }}
+              />
+            )}
           </div>
 
           {/* 产品特性一览：轻量文字 + 图标，延后浮现 */}
           <ul
             role="list"
             className={`relative mt-auto flex items-center justify-center gap-4 pt-8 pb-4 text-[11px] text-muted ${
-              hadGhostRef.current ? (developing ? 'auth-develop-feats' : '') : 'login-rise'
+              hadWeaveRef.current ? (developing ? 'auth-develop-feats' : '') : 'login-rise'
             }`}
-            style={{ ['--i' as string]: 3, ['--ag-t' as string]: ghostT }}
+            style={{ ['--i' as string]: 3, ['--dawn' as string]: `${DAWN_MS[introTier]}ms` }}
           >
             {FEATURES.map(({ Icon, label }) => (
               <li key={label} className="flex items-center gap-1">
@@ -351,7 +329,6 @@ export default function Login() {
                 {label}
               </li>
             ))}
-            {!ghostGone && <GhostFeats overlay />}
           </ul>
         </>
       )}

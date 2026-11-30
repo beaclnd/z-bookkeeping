@@ -660,109 +660,6 @@ a:focus:not(:focus-visible) {
   --heat-ink: #062a22;
 }
 
-/* ---------- 启动页：光点汇聚 → 徽章绽放 → 双层反旋光轨 ---------- */
-@keyframes splash-ring-in {
-  from { opacity: 0; transform: scale(0.72); }
-  to { opacity: 1; transform: none; }
-}
-@keyframes splash-spin {
-  to { transform: rotate(360deg); }
-}
-@keyframes splash-spin-rev {
-  to { transform: rotate(-360deg); }
-}
-.splash-ring {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  pointer-events: none;
-  animation: splash-ring-in 0.8s var(--ease-out-expo) both;
-}
-.splash-ring > svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-.splash-ring-a {
-  width: 184px;
-  height: 184px;
-  margin: -92px 0 0 -92px;
-  animation-delay: 0.35s;
-}
-.splash-ring-a > svg {
-  animation: splash-spin 14s linear infinite;
-}
-.splash-ring-b {
-  width: 144px;
-  height: 144px;
-  margin: -72px 0 0 -72px;
-  animation-delay: 0.45s;
-}
-.splash-ring-b > svg {
-  animation: splash-spin-rev 20s linear infinite;
-}
-@keyframes mote-gather {
-  0% { opacity: 0; transform: translate3d(var(--x), var(--y), 0) scale(0.4); }
-  30% { opacity: 1; transform: translate3d(calc(var(--x) * 0.75), calc(var(--y) * 0.75), 0) scale(1.15); }
-  100% { opacity: 0; transform: translate3d(0, 0, 0) scale(0.25); }
-}
-.splash-mote {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  border-radius: 9999px;
-  pointer-events: none;
-  animation: mote-gather 0.85s var(--ease-out-quint) var(--delay, 0s) both;
-}
-@keyframes splash-bloom {
-  0% { opacity: 1; transform: scale(1); }
-  45% { opacity: 1; transform: scale(1.32); }
-  100% { opacity: 0.85; transform: scale(1.08); }
-}
-.splash-bloom {
-  animation: splash-bloom 0.9s var(--ease-out-quint) 0.68s both;
-}
-@keyframes splash-mark-pulse {
-  0% { transform: scale(1); }
-  40% { transform: scale(1.07); }
-  100% { transform: scale(1); }
-}
-.splash-mark-pulse {
-  animation: splash-mark-pulse 0.6s var(--ease-spring) 0.72s both;
-}
-@keyframes splash-progress {
-  from { transform: translate3d(-100%, 0, 0); }
-  to { transform: translate3d(150%, 0, 0); }
-}
-.splash-progress {
-  position: relative;
-  width: 112px;
-  height: 3px;
-  margin-top: 26px;
-  overflow: hidden;
-  border-radius: 9999px;
-  background: var(--viz-track);
-}
-.splash-progress > span {
-  position: absolute;
-  inset: 0;
-  width: 66%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, transparent, #8b5cf6, #ec4899, transparent);
-  animation: splash-progress 1.15s ease-in-out infinite;
-}
-@keyframes splash-out {
-  to { opacity: 0; }
-}
-.splash-leave {
-  animation: splash-out 0.45s var(--ease-out-quint) forwards;
-  pointer-events: none;
-}
-.splash-leave .splash-ring {
-  transition: transform 0.45s var(--ease-out-quint);
-  transform: scale(1.18);
-}
-
 /* ---------- 登录页：品牌周围的漂浮光点 + 表单依次浮现 ---------- */
 @keyframes login-mote {
   0%, 100% { transform: translate3d(0, 0, 0); opacity: 0.35; }
@@ -774,45 +671,141 @@ a:focus:not(:focus-visible) {
   pointer-events: none;
   animation: login-mote var(--dur, 5s) ease-in-out var(--delay, 0s) infinite;
 }
-/* 登录表单「显影」：占位卡（critical.css 的 .ag-card）作为覆盖层淡出，真实控件在同一张卡里自上而下逐行浮现 */
+/* ======================= 开场：晨光显影（未登录）与光幕升起（已登录），见 src/lib/boot.ts ======================= */
+/* 晨光显影：显影幕外框下移、内容反向移动（静止），晨光线随外框下沿扫过，露出下方真实表单 */
+.ag-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  border-radius: 30px;
+  pointer-events: none;
+}
+.ag-veil-move,
+.ag-veil-inner {
+  position: absolute;
+  inset: 0;
+  animation: veil-move var(--dawn, 560ms) cubic-bezier(0.45, 0.05, 0.35, 1) both;
+}
+.ag-veil-move {
+  overflow: hidden;
+}
+.ag-veil-inner {
+  animation-name: veil-inner;
+}
+.ag-veil .ag-card {
+  height: 100%;
+  opacity: 1;
+  animation: none;
+}
+.ag-dawn {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: dawn-move var(--dawn, 560ms) cubic-bezier(0.45, 0.05, 0.35, 1) both;
+}
+.ag-dawn::before {
+  content: '';
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  top: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, rgba(255, 244, 225, 0.95) 28%, #fff 50%, rgba(255, 244, 225, 0.95) 72%, transparent);
+  box-shadow:
+    0 0 14px 3px rgba(255, 214, 150, 0.75),
+    0 0 42px 10px rgba(255, 186, 120, 0.3);
+}
+@keyframes veil-move {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, 100%, 0); }
+}
+@keyframes veil-inner {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, -100%, 0); }
+}
+@keyframes dawn-move {
+  0% { transform: translate3d(0, 0, 0); opacity: 1; }
+  86% { opacity: 1; }
+  100% { transform: translate3d(0, 100%, 0); opacity: 0; }
+}
+/* 控件在晨光扫过自己时凝结：延迟按各行在卡内的位置折算到显影时长 */
 @keyframes develop-in {
   from { opacity: 0; transform: translate3d(0, 6px, 0); }
   to { opacity: 1; transform: none; }
 }
-@keyframes ag-out {
-  from { opacity: 1; }
-  to { opacity: 0; }
-}
 .auth-develop > * {
-  animation: develop-in 0.5s var(--ease-out-expo) both;
+  animation: develop-in 0.42s var(--ease-out-expo) both;
 }
-.auth-develop > :nth-child(1) { animation-delay: 40ms; }
-.auth-develop > :nth-child(2) { animation-delay: 95ms; }
-.auth-develop > :nth-child(3) { animation-delay: 150ms; }
-.auth-develop > :nth-child(4) { animation-delay: 205ms; }
-.auth-develop > :nth-child(5) { animation-delay: 260ms; }
+.auth-develop > :nth-child(1) { animation-delay: calc(var(--dawn, 560ms) * 0.16); }
+.auth-develop > :nth-child(2) { animation-delay: calc(var(--dawn, 560ms) * 0.38); }
+.auth-develop > :nth-child(3) { animation-delay: calc(var(--dawn, 560ms) * 0.52); }
+.auth-develop > :nth-child(4) { animation-delay: calc(var(--dawn, 560ms) * 0.64); }
+.auth-develop > :nth-child(5) { animation-delay: calc(var(--dawn, 560ms) * 0.74); }
 .auth-develop-feats > li {
-  animation: develop-in 0.5s var(--ease-out-expo) 240ms both;
+  animation: develop-in 0.5s var(--ease-out-expo) calc(var(--dawn, 560ms) * 0.8) both;
 }
-.ag-overlay {
+.dawn-sheen {
+  animation-delay: calc(var(--dawn, 560ms) * 0.82);
+}
+
+/* 光幕升起：幕布（底景 + 品牌）带着发光的下沿自下而上抬起，光带扫过下方已渲染好的页面 */
+.intro {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+.intro-curtain {
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  margin-top: 0;
+  inset: 0;
+  overflow: visible;
+  background: var(--base);
+}
+.intro-curtain > .bg-scene {
+  position: absolute;
+  z-index: 0;
+}
+.intro-curtain > .boot {
+  z-index: 1;
+}
+.intro-edge {
+  position: absolute;
+  left: -15%;
+  right: -15%;
+  bottom: -120px;
+  height: 240px;
   z-index: 2;
   pointer-events: none;
-  animation: ag-out 0.46s cubic-bezier(0.4, 0, 0.2, 1) 30ms both;
+  opacity: 0;
+  background: radial-gradient(50% 50% at 50% 50%, rgba(255, 244, 228, 0.95) 0%, rgba(255, 206, 160, 0.5) 34%, rgba(255, 170, 200, 0) 70%);
 }
-.ag-feats-overlay {
+[data-theme='dark'] .intro-edge {
+  background: radial-gradient(50% 50% at 50% 50%, rgba(255, 228, 190, 0.75) 0%, rgba(167, 139, 250, 0.4) 38%, rgba(167, 139, 250, 0) 70%);
+}
+.intro-greet-layer {
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  margin: 0;
-  padding: 32px 0 0;
+  inset: 0;
+  z-index: 3;
   pointer-events: none;
-  animation: ag-out 0.34s ease 80ms both;
+}
+
+/* 完整 / 精简开场期间：页面自己的入场动画停在首帧，光带扫过时（releaseIntroHold）再播放 */
+.intro-hold main .animate-fade-up,
+.intro-hold main .stagger-children > *,
+.intro-hold main .spark-wipe,
+.intro-hold main .spark-wipe-inner,
+.intro-hold main .spark-fill,
+.intro-hold main .spark-dot,
+.intro-hold main .spark-dot-halo,
+.intro-hold main .bar-grow,
+.intro-hold main .bar-sheen::after,
+.intro-hold main .hero-sweep,
+.intro-hold main .donut-swirl,
+.intro-hold main .wipe,
+.intro-hold main .wipe-inner,
+.intro-hold main .heat-cell {
+  animation-play-state: paused !important;
 }
 
 @keyframes login-rise {
@@ -1084,19 +1077,10 @@ a:focus:not(:focus-visible) {
   .burst-rays,
   .burst-confetti,
   .burst-twinkle,
-  .splash-ring,
-  .splash-ring > svg,
-  .splash-mote,
-  .splash-bloom,
-  .splash-mark-pulse,
-  .splash-progress > span,
   .login-mote,
   .login-rise,
   .btn-primary:hover .btn-arrow {
     animation: none;
-  }
-  .splash-mote {
-    display: none;
   }
   .cat-halo,
   .key-ripple,
@@ -1117,11 +1101,15 @@ a:focus:not(:focus-visible) {
   .auth-develop-feats > li {
     animation: none;
   }
-  /* 保留 1ms：让 animationend 照常触发以卸载占位覆盖层 */
-  .ag-overlay,
-  .ag-feats-overlay {
+  /* 保留 1ms：让 animationend 照常触发以卸载显影幕 */
+  .ag-veil-move,
+  .ag-veil-inner,
+  .ag-dawn {
     animation-duration: 1ms;
     animation-delay: 0ms;
+  }
+  .dawn-sheen {
+    display: none;
   }
   .odo-strip,
   .nav-pill-track,

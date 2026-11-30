@@ -52,6 +52,8 @@ export function BrandAnchor({
     <div className="brand-anchor">
       <div className="brand-mark-wrap" aria-hidden="true">
         {around}
+        {/* 开场「星光点燃」（样式与档位见 critical.css；动画相位由祖先的 --ag-t 对齐静态壳） */}
+        <span className="ig-rays" />
         <span className={`brand-glow ${glowClassName}`} />
         <div className={`brand-mark ${markClassName}`}>
           <span
@@ -60,6 +62,7 @@ export function BrandAnchor({
           />
           <BrandCoin />
         </div>
+        <span className="ignite" />
       </div>
       <h1 className="brand-title">拾光记账</h1>
       <p className="brand-sub">拾起生活每一束光 · 从容记录每一笔收支</p>

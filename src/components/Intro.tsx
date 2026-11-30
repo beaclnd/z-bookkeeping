@@ -1,0 +1,142 @@
+import { useEffect, useRef, useState } from 'react';
+import { useStore } from '../store';
+import { greeting } from '../lib/format';
+import { CURTAIN_LEAD, CURTAIN_MS, INTRO_MIN, bootPhase, introTier, markIntroSeen, onPageReady, releaseIntroHold, sinceBoot } from '../lib/boot';
+import { BrandAnchor } from './Brand';
+
+/**
+ * 已登录开场：「问候 + 光幕升起」。
+ * 与 index.html 静态壳同构、同相位（--ag-t）：React 接管时画面纹丝不动。
+ * - 目标页面在下方照常渲染（不阻塞、不影响 LCP）；页面就绪且达到档位的最短停留后，光幕升起：
+ *   徽标光晕向外倾泻 → 幕布带着发光的下沿自下而上抬起，光带扫过页面 → 问候语飞落到首页标题处与之重合
+ * - 轻点任意处跳过停留；全程 WAAPI 合成器动画；结束后写入档位记录并卸载
+ */
+export default function Intro({ onDone }: { onDone: () => void }) {
+  const { session } = useStore();
+  const [phase] = useState(bootPhase);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const curtainRef = useRef<HTMLDivElement>(null);
+  const greetRef = useRef<HTMLParagraphElement>(null);
+  const edgeRef = useRef<HTMLSpanElement>(null);
+  const skipRef = useRef<() => void>(() => {});
+  const text = session ? `${greeting()}，${session.user.nickname}` : '';
+
+  useEffect(() => {
+    let ready = false;
+    let started = false;
+    let skip = false;
+    let timer: number | undefined;
+    const D = CURTAIN_MS[introTier];
+
+    const start = () => {
+      if (started) return;
+      started = true;
+      const curtain = curtainRef.current;
+      if (!curtain) return onDone();
+      // 转场一开始就放行点击：页面就绪即可操作，光幕只是视觉上的收尾
+      if (rootRef.current) rootRef.current.style.pointerEvents = 'none';
+      const glow = curtain.querySelector<HTMLElement>('.brand-glow');
+      const delay = CURTAIN_LEAD[introTier];
+
+      // 1) 光从徽标倾泻：光晕放大散开
+      glow?.animate([{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(2.6)', opacity: 0 }], {
+        duration: D * 0.7,
+        easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)',
+        fill: 'forwards',
+      });
+      // 2) 幕布抬起，下沿光带随之扫过页面
+      edgeRef.current?.animate([{ opacity: 0 }, { opacity: 1, offset: 0.2 }, { opacity: 1 }], { duration: D + delay, fill: 'forwards' });
+      const lift = curtain.animate([{ transform: 'translate3d(0, 0, 0)' }, { transform: 'translate3d(0, -100%, 0)' }], {
+        duration: D,
+        delay,
+        easing: 'cubic-bezier(0.76, 0, 0.24, 1)',
+        fill: 'forwards',
+      });
+      // 页面自己的入场动画在光带扫过时开始播放
+      window.setTimeout(releaseIntroHold, delay + D * 0.3);
+
+      // 3) 问候语飞落到首页标题（文字一致时），否则随幕布淡出
+      const g = greetRef.current;
+      const target = document.querySelector<HTMLElement>('[data-greet-target]');
+      if (g && target && target.textContent?.trim() === g.textContent?.trim()) {
+        const gr = g.getBoundingClientRect();
+        const tr = target.getBoundingClientRect();
+        const s = tr.width / g.offsetWidth;
+        const tx = tr.left + tr.width / 2 - (gr.left + gr.width / 2);
+        const ty = tr.top + tr.height / 2 - (gr.top + gr.height / 2);
+        g.animate([{ transform: 'scale(0.72)' }, { transform: `translate3d(${tx}px, ${ty}px, 0) scale(${s})` }], {
+          duration: D * 0.92,
+          delay,
+          easing: 'cubic-bezier(0.65, 0, 0.25, 1)',
+          fill: 'forwards',
+        });
+        g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, delay: delay + D * 0.92, fill: 'forwards' });
+      } else if (g) {
+        g.animate([{ opacity: 1 }, { transform: 'translate3d(0, -40px, 0) scale(0.72)', opacity: 0 }], {
+          duration: D * 0.6,
+          delay,
+          easing: 'cubic-bezier(0.4, 0, 1, 1)',
+          fill: 'forwards',
+        });
+      }
+
+      const finish = () => {
+        markIntroSeen();
+        releaseIntroHold();
+        onDone();
+      };
+      // 等问候语淡出（飞落终点 + 200ms）后卸载
+      lift.finished.then(() => window.setTimeout(finish, Math.max(0, delay + D * 0.92 + 200 - (delay + D))), finish);
+    };
+
+    const tryStart = () => {
+      if (started || !ready) return;
+      window.clearTimeout(timer);
+      const wait = skip ? 0 : Math.max(0, INTRO_MIN[introTier] - sinceBoot());
+      timer = window.setTimeout(start, wait);
+    };
+    const off = onPageReady(() => {
+      ready = true;
+      tryStart();
+    });
+    // 兜底：页面迟迟未就绪（弱网 / 异常）也不让开场挡住界面
+    const failsafe = window.setTimeout(() => {
+      ready = true;
+      tryStart();
+    }, 6000);
+    skipRef.current = () => {
+      skip = true;
+      tryStart();
+    };
+    return () => {
+      off();
+      window.clearTimeout(timer);
+      window.clearTimeout(failsafe);
+    };
+  }, [onDone]);
+
+  return (
+    <div ref={rootRef} className="intro" aria-hidden="true" style={{ ['--ag-t' as string]: phase }} onPointerDown={() => skipRef.current()}>
+      <div ref={curtainRef} className="intro-curtain">
+        <div className="bg-scene" />
+        <div className="boot">
+          <BrandAnchor />
+        </div>
+        <span ref={edgeRef} className="intro-edge" />
+      </div>
+      {/* 问候语独立成层（不随幕布移动），以隐藏的品牌块占位保证与静态壳同位 */}
+      <div className="intro-greet-layer">
+        <div className="boot">
+          <div className="invisible">
+            <BrandAnchor />
+          </div>
+          {text && (
+            <p ref={greetRef} className="brand-greet on">
+              {text}
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

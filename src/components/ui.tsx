@@ -4,6 +4,7 @@ import { AnimatePresence, m } from 'motion/react';
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useStore } from '../store';
 import { money, monthLabel, shiftMonth, thisMonth } from '../lib/format';
+import { introHoldActive } from '../lib/boot';
 
 export function Card({
   children,
@@ -126,12 +127,20 @@ export function RollingMoney({
 }) {
   const [armed, setArmed] = useState(false);
   useEffect(() => {
+    let id = 0;
+    let fallback: number | undefined;
     // 双 rAF 确保首帧以 0 位绘制后再滚入；后台标签页 rAF 不触发时以定时器兜底，避免金额停留在 0
-    let id = requestAnimationFrame(() => {
-      id = requestAnimationFrame(() => setArmed(true));
-    });
-    const fallback = window.setTimeout(() => setArmed(true), 160);
+    const arm = () => {
+      id = requestAnimationFrame(() => {
+        id = requestAnimationFrame(() => setArmed(true));
+      });
+      fallback = window.setTimeout(() => setArmed(true), 160);
+    };
+    // 开场光幕尚未升起时先不滚动，等光带扫过（zb:intro-release）再滚入
+    if (introHoldActive()) window.addEventListener('zb:intro-release', arm, { once: true });
+    else arm();
     return () => {
+      window.removeEventListener('zb:intro-release', arm);
       cancelAnimationFrame(id);
       window.clearTimeout(fallback);
     };

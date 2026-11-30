@@ -1,10 +1,12 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { isLogoutIntent, redirectTarget, useStore } from './store';
 import Background from './components/Background';
 import { Skeleton } from './components/ui';
 import Login from './pages/Login';
-import Splash from './components/Splash';
+import Intro from './components/Intro';
+import { bootPath, bootWeavePending, signalPageReady } from './lib/boot';
+import { BootStage } from './components/Weave';
 
 const loadHome = () => import('./pages/Home');
 const loadStats = () => import('./pages/Stats');
@@ -21,6 +23,14 @@ const BottomNav = lazy(() => import('./components/BottomNav'));
 const EntrySheet = lazy(loadEntrySheet);
 
 type NetworkConnection = { saveData?: boolean; effectiveType?: string };
+
+/** 放在页面 Suspense 内：懒加载的目标页面首次提交后才挂载，用来通知开场「页面已就绪」 */
+function PageReadySignal() {
+  useEffect(() => {
+    signalPageReady();
+  }, []);
+  return null;
+}
 
 function TabFallback() {
   return (
@@ -96,13 +106,21 @@ function Protected() {
   }, []);
 
   // 记住来源页面（含查询参数），登录或会话校验通过后回到这里；主动退出登录除外
-  if (!session) return <Navigate to="/login" replace state={isLogoutIntent() ? undefined : { from: location }} />;
+  if (!session) {
+    return (
+      <>
+        <Navigate to="/login" replace state={isLogoutIntent() ? undefined : { from: location }} />
+        {bootWeavePending() && <BootStage />}
+      </>
+    );
+  }
   return (
     <>
       <main className="mx-auto min-h-lvh max-w-md px-4 pt-safe pb-nav-safe">
         <Suspense fallback={<TabFallback />}>
           <div key={location.pathname} className="animate-page-in">
             <Outlet />
+            <PageReadySignal />
           </div>
         </Suspense>
       </main>
@@ -125,35 +143,15 @@ function PublicOnly({ children }: { children: React.ReactNode }) {
 
 export default function App() {
   const { loading } = useStore();
-  // 仅在手机独立 PWA 模式下保留 850ms 艺术开屏展示，普通浏览器冷启动零人为延迟（优化 LCP / Speed Index）
-  const isStandalone =
-    typeof window !== 'undefined' &&
-    (window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as Navigator & { standalone?: boolean }).standalone === true);
-  const [introReady, setIntroReady] = useState(!isStandalone);
-
-  useEffect(() => {
-    if (!isStandalone) return;
-    const t = window.setTimeout(() => setIntroReady(true), 850);
-    return () => window.clearTimeout(t);
-  }, [isStandalone]);
-
-  const showSplash = loading || !introReady;
-  // 启动页同步打包（~2KB，纯 CSS 动画），避免懒加载期间出现空白；退场淡出 450ms 后卸载
-  const [splashMounted, setSplashMounted] = useState(showSplash);
-  useEffect(() => {
-    if (showSplash) {
-      setSplashMounted(true);
-      return;
-    }
-    const t = window.setTimeout(() => setSplashMounted(false), 460);
-    return () => window.clearTimeout(t);
-  }, [showSplash]);
+  // 已登录（有本地会话缓存）冷启动：「问候 + 光幕升起」开场覆盖在照常渲染的页面之上；
+  // 未登录路径的开场（掬光织卡 + 晨光显影）由登录页自身完成
+  const [introOn, setIntroOn] = useState(bootPath === 'app');
+  const endIntro = useCallback(() => setIntroOn(false), []);
 
   return (
     <>
       <Background />
-      {splashMounted && <Splash leaving={!showSplash} />}
+      {introOn && <Intro onDone={endIntro} />}
       {!loading && (
         <Routes>
           <Route

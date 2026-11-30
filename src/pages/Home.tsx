@@ -5,7 +5,7 @@ import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, CloudOff, Lock, R
 import { useStore } from '../store';
 import { api, ApiError } from '../api';
 import { cacheTransactions, readCachedTransactions, type PendingTx } from '../lib/offline';
-import { dayLabel, daysInMonth, money, shiftMonth, thisMonth, today } from '../lib/format';
+import { dayLabel, daysInMonth, greeting, money, shiftMonth, thisMonth, today } from '../lib/format';
 import {
   AnimatedMoney,
   Avatar,
@@ -33,15 +33,6 @@ const rowKeyOf = (t: DisplayTx) => (t.pending ? t.clientId : (t.clientId ?? Stri
 const ANIMATED_GROUPS = 4;
 
 const EMPTY_PAGE: TransactionsResponse = { items: [], totals: { expense: 0, income: 0 }, hiddenMembers: [] };
-
-function greeting() {
-  const h = new Date().getHours();
-  if (h < 6) return '夜深了';
-  if (h < 11) return '早上好';
-  if (h < 14) return '中午好';
-  if (h < 18) return '下午好';
-  return '晚上好';
-}
 
 export default function Home() {
   const {
@@ -213,7 +204,7 @@ export default function Home() {
             />
             <span>{family.name}</span>
           </div>
-          <h1 className="font-editorial mt-0.5 text-[24px] leading-tight font-bold tracking-tight">
+          <h1 data-greet-target className="font-editorial mt-0.5 text-[24px] leading-tight font-bold tracking-tight">
             {greeting()}，{user.nickname}
           </h1>
         </div>
