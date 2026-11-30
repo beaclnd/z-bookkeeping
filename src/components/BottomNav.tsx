@@ -1,6 +1,6 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ChartPie, Plus, ReceiptText, UserRound, Users, type LucideIcon } from 'lucide-react';
+import { ArrowUp, ChartPie, Plus, ReceiptText, UserRound, Users, type LucideIcon } from 'lucide-react';
 import { useStore } from '../store';
 
 function Tab({ to, label, Icon }: { to: string; label: string; Icon: LucideIcon }) {
@@ -72,39 +72,93 @@ function Tab({ to, label, Icon }: { to: string; label: string; Icon: LucideIcon 
 
 export default function BottomNav() {
   const { openEntry, closeEntry, entry } = useStore();
+  const location = useLocation();
+  const [showTop, setShowTop] = useState(false);
+
+  // 监听纵向滚动（passive + rAF 节流）：向下滑动超过 320px 显示「回到顶部」快捷按钮，回到上方自动隐藏
+  useEffect(() => {
+    let raf = 0;
+    const sync = () => {
+      raf = 0;
+      const y = window.scrollY;
+      setShowTop((prev) => (prev ? y > 180 : y > 320));
+    };
+    const onScroll = () => {
+      if (!raf) raf = window.requestAnimationFrame(sync);
+    };
+    sync();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (raf) window.cancelAnimationFrame(raf);
+    };
+  }, [location.pathname]);
+
+  const scrollToTop = () => {
+    navigator.vibrate?.(5);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const topVisible = showTop && !entry.open;
+
   return (
-    <nav
-      aria-label="主导航"
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-4 pb-safe"
-      style={{ transform: 'translate3d(0, 0, 0)', WebkitTransform: 'translate3d(0, 0, 0)', isolation: 'isolate' }}
-    >
-      <div className="glass-strong pointer-events-auto mx-auto grid h-[64px] max-w-md grid-cols-5 items-center rounded-[30px] px-1.5 shadow-[0_14px_38px_-10px_rgba(45,32,110,0.26)] dark:shadow-[0_16px_42px_-10px_rgba(0,0,0,0.68)]">
-        <Tab to="/" label="明细" Icon={ReceiptText} />
-        <Tab to="/stats" label="统计" Icon={ChartPie} />
-        <div className="flex justify-center">
+    <>
+      {/* 悬浮「回到顶部」快捷按钮：对齐主栏右下角、位于底栏上方，滚动时优雅浮现 */}
+      <div
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-4"
+        style={{ paddingBottom: 'calc(5.35rem + max(env(safe-area-inset-bottom), 0.75rem))' }}
+      >
+        <div className="mx-auto flex max-w-md justify-end">
           <button
             type="button"
-            onClick={() => {
-              navigator.vibrate?.(6);
-              if (entry.open) closeEntry();
-              else openEntry();
-            }}
-            aria-label={entry.open ? '关闭记账面板' : '记一笔'}
-            className="btn-primary -mt-7 grid size-14 place-items-center rounded-full shadow-[0_14px_30px_-6px_rgba(122,48,198,0.62)] ring-[4.5px] ring-[#f5f3ee]/85 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-[1.04] active:scale-[0.88] dark:ring-[#121024]/90"
+            onClick={scrollToTop}
+            aria-label="回到顶部"
+            tabIndex={topVisible ? 0 : -1}
+            aria-hidden={!topVisible}
+            className={`glass-strong grid size-11 place-items-center rounded-full text-accent shadow-[0_10px_28px_-8px_rgba(45,32,110,0.34)] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-90 dark:shadow-[0_12px_32px_-8px_rgba(0,0,0,0.7)] ${
+              topVisible
+                ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
+                : 'pointer-events-none translate-y-3 scale-90 opacity-0'
+            }`}
           >
-            <Plus
-              size={25}
-              aria-hidden="true"
-              strokeWidth={2.5}
-              className={`pointer-events-none transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                entry.open ? 'rotate-45 scale-95' : 'rotate-0 scale-100'
-              }`}
-            />
+            <ArrowUp size={18} aria-hidden="true" strokeWidth={2.3} />
           </button>
         </div>
-        <Tab to="/family" label="家庭" Icon={Users} />
-        <Tab to="/me" label="我的" Icon={UserRound} />
       </div>
-    </nav>
+
+      <nav
+        aria-label="主导航"
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-4 pb-safe"
+        style={{ transform: 'translate3d(0, 0, 0)', WebkitTransform: 'translate3d(0, 0, 0)', isolation: 'isolate' }}
+      >
+        <div className="glass-strong pointer-events-auto mx-auto grid h-[64px] max-w-md grid-cols-5 items-center rounded-[30px] px-1.5 shadow-[0_14px_38px_-10px_rgba(45,32,110,0.26)] dark:shadow-[0_16px_42px_-10px_rgba(0,0,0,0.68)]">
+          <Tab to="/" label="明细" Icon={ReceiptText} />
+          <Tab to="/stats" label="统计" Icon={ChartPie} />
+          <div className="flex justify-center">
+            <button
+              type="button"
+              onClick={() => {
+                navigator.vibrate?.(6);
+                if (entry.open) closeEntry();
+                else openEntry();
+              }}
+              aria-label={entry.open ? '关闭记账面板' : '记一笔'}
+              className="btn-primary -mt-7 grid size-14 place-items-center rounded-full shadow-[0_14px_30px_-6px_rgba(122,48,198,0.62)] ring-[4.5px] ring-[#f5f3ee]/85 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-[1.04] active:scale-[0.88] dark:ring-[#121024]/90"
+            >
+              <Plus
+                size={25}
+                aria-hidden="true"
+                strokeWidth={2.5}
+                className={`pointer-events-none transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  entry.open ? 'rotate-45 scale-95' : 'rotate-0 scale-100'
+                }`}
+              />
+            </button>
+          </div>
+          <Tab to="/family" label="家庭" Icon={Users} />
+          <Tab to="/me" label="我的" Icon={UserRound} />
+        </div>
+      </nav>
+    </>
   );
 }

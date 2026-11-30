@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, m as motion } from 'motion/react';
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Delete, History, Trash2, X } from 'lucide-react';
 import { useStore } from '../store';
@@ -194,16 +194,15 @@ export default function EntrySheet() {
   const [busy, setBusy] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [noteFocused, setNoteFocused] = useState(false);
-  const [dragDismissed, setDragDismissed] = useState(false);
+  const [rendered, setRendered] = useState(entry.open);
   const noteInputRef = useRef<HTMLInputElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
-  const dragWrapRef = useRef<HTMLDivElement>(null);
   const dragAreaRef = useRef<HTMLDivElement>(null);
   const closeEntryRef = useRef(closeEntry);
   closeEntryRef.current = closeEntry;
   const dragDismissingRef = useRef(false);
-  const dragCloseTimerRef = useRef<number | undefined>(undefined);
+  const exitTimerRef = useRef<number | undefined>(undefined);
   const scrollLockRef = useRef<{
     scrollY: number;
     prevFocused: HTMLElement | null;
@@ -235,31 +234,86 @@ export default function EntrySheet() {
     lock.prevFocused?.focus?.({ preventScroll: true });
   };
 
-  // 组件卸载时兜底恢复滚动锁
+  // 组件卸载时兜底清理定时器和滚动锁
   useEffect(
     () => () => {
-      if (dragCloseTimerRef.current !== undefined) window.clearTimeout(dragCloseTimerRef.current);
+      if (exitTimerRef.current !== undefined) window.clearTimeout(exitTimerRef.current);
       unlockScroll();
     },
     [],
   );
 
+  // 统一管理打开/关闭的单一 GPU 过渡状态机（彻底避免 Motion 与原生拖拽争抢 opacity 导致变暗闪屏）
+  useEffect(() => {
+    if (entry.open) {
+      if (exitTimerRef.current !== undefined) {
+        window.clearTimeout(exitTimerRef.current);
+        exitTimerRef.current = undefined;
+      }
+      dragDismissingRef.current = false;
+      setRendered(true);
+      return;
+    }
+
+    if (!rendered) return;
+
+    const sheet = sheetRef.current;
+    const backdrop = backdropRef.current;
+    // 若非下拉释放触发（如点击关闭按钮、遮罩、Esc 或保存），在此统一触发丝滑滑出
+    if (!dragDismissingRef.current) {
+      if (sheet) {
+        sheet.style.transition = 'transform 0.25s cubic-bezier(0.32, 0.72, 0, 1)';
+        sheet.style.transform = 'translate3d(0, 100%, 0)';
+      }
+      if (backdrop) {
+        backdrop.style.transition = 'opacity 0.22s ease-out';
+        backdrop.style.opacity = '0';
+      }
+    }
+
+    const waitMs = dragDismissingRef.current ? 225 : 260;
+    exitTimerRef.current = window.setTimeout(() => {
+      exitTimerRef.current = undefined;
+      dragDismissingRef.current = false;
+      setRendered(false);
+      unlockScroll();
+    }, waitMs);
+  }, [entry.open, rendered]);
+
+  // 首次挂载绘制前同步置位到屏幕底部透明态，随后下一帧丝滑滑入（绝不在 JSX style 中写死 opacity/transform，避免重渲染覆盖）
+  useLayoutEffect(() => {
+    if (!rendered || !entry.open) return;
+    const sheet = sheetRef.current;
+    const backdrop = backdropRef.current;
+    if (!sheet || !backdrop) return;
+
+    sheet.style.transition = 'none';
+    sheet.style.transform = 'translate3d(0, 100%, 0)';
+    backdrop.style.transition = 'none';
+    backdrop.style.opacity = '0';
+
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        sheet.style.transition = 'transform 0.32s cubic-bezier(0.32, 0.72, 0, 1)';
+        sheet.style.transform = 'translate3d(0, 0, 0)';
+        backdrop.style.transition = 'opacity 0.24s ease-out';
+        backdrop.style.opacity = '1';
+      });
+    });
+
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+    };
+  }, [rendered, entry.open]);
+
   // 顶部拖拽区原生 120fps 1:1 跟手下拉关闭（非被动 touchmove + 鼠标兼容，零 React 重渲染）
   useEffect(() => {
-    if (!entry.open) return;
-    dragDismissingRef.current = false;
-    setDragDismissed(false);
-    if (dragCloseTimerRef.current !== undefined) {
-      window.clearTimeout(dragCloseTimerRef.current);
-      dragCloseTimerRef.current = undefined;
-    }
+    if (!rendered || !entry.open) return;
     const area = dragAreaRef.current;
-    const wrap = dragWrapRef.current;
-    if (!area || !wrap) return;
-
-    // 每次打开复位内部拖拽位移
-    wrap.style.transition = 'none';
-    wrap.style.transform = 'translate3d(0, 0, 0)';
+    const sheet = sheetRef.current;
+    if (!area || !sheet) return;
 
     type DragState = {
       startY: number;
@@ -274,11 +328,11 @@ export default function EntrySheet() {
 
     const applyDrag = (dy: number) => {
       const y = dy >= 0 ? dy : -(18 * -dy) / (-dy + 80);
-      wrap.style.transition = 'none';
-      wrap.style.transform = `translate3d(0, ${y}px, 0)`;
+      sheet.style.transition = 'none';
+      sheet.style.transform = `translate3d(0, ${y}px, 0)`;
       if (backdropRef.current && dy >= 0) {
         backdropRef.current.style.transition = 'none';
-        backdropRef.current.style.opacity = String(Math.max(0.06, 1 - dy / 420));
+        backdropRef.current.style.opacity = String(Math.max(0.04, 1 - dy / 420));
       }
     };
 
@@ -292,23 +346,18 @@ export default function EntrySheet() {
       const shouldClose = dy > 92 || (cur.velocity > 0.42 && dy > 24);
       if (shouldClose) {
         navigator.vibrate?.(6);
-        // 延续当前 dy 与遮罩透明度直接滑出屏幕，避免与外层 Motion exit 叠层跳变
         dragDismissingRef.current = true;
-        setDragDismissed(true);
-        const targetY = Math.max(wrap.offsetHeight + 32, 480);
-        wrap.style.transition = 'transform 0.21s cubic-bezier(0.22, 1, 0.36, 1)';
-        wrap.style.transform = `translate3d(0, ${targetY}px, 0)`;
+        // 直接从当前手指位置与当前遮罩透明度平滑收尾至屏幕外，零重渲染、零闪暗
+        sheet.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)';
+        sheet.style.transform = 'translate3d(0, 100%, 0)';
         if (backdropRef.current) {
           backdropRef.current.style.transition = 'opacity 0.2s ease-out';
           backdropRef.current.style.opacity = '0';
         }
-        dragCloseTimerRef.current = window.setTimeout(() => {
-          dragCloseTimerRef.current = undefined;
-          closeEntryRef.current();
-        }, 215);
+        closeEntryRef.current();
       } else {
-        wrap.style.transition = 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
-        wrap.style.transform = 'translate3d(0, 0, 0)';
+        sheet.style.transition = 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
+        sheet.style.transform = 'translate3d(0, 0, 0)';
         if (backdropRef.current) {
           backdropRef.current.style.transition = 'opacity 0.24s ease-out';
           backdropRef.current.style.opacity = '1';
@@ -400,11 +449,11 @@ export default function EntrySheet() {
       area.removeEventListener('touchcancel', onTouchEnd);
       area.removeEventListener('mousedown', onMouseDown);
     };
-  }, [entry.open]);
+  }, [rendered, entry.open]);
 
-  // 仅在打开时锁定底层页面滚动；解锁推迟到 AnimatePresence.onExitComplete，防止退场首帧触发整页回流闪烁
+  // 仅在打开时锁定底层页面滚动；解锁推迟到退场动画彻底结束后，防止退场期间触发底层回流闪烁
   useEffect(() => {
-    if (!entry.open) return;
+    if (!rendered || !entry.open) return;
     const raf = window.requestAnimationFrame(() => sheetRef.current?.focus({ preventScroll: true }));
     if (!scrollLockRef.current) {
       const scrollY = window.scrollY;
@@ -434,7 +483,7 @@ export default function EntrySheet() {
     return () => {
       window.cancelAnimationFrame(raf);
     };
-  }, [entry.open]);
+  }, [rendered, entry.open]);
 
   useEffect(() => {
     if (!entry.open) return;
@@ -607,44 +656,29 @@ export default function EntrySheet() {
 
   const accent = type === 'expense' ? 'text-expense' : 'text-income';
 
+  if (!rendered) return null;
+
   return (
-    <AnimatePresence onExitComplete={unlockScroll}>
-      {entry.open && (
-        <motion.div
-          key="entry-backdrop"
-          ref={backdropRef}
-          className="fixed inset-0 z-50 touch-none bg-black/34"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1, transition: { duration: 0.24, ease: [0.32, 0.72, 0, 1] } }}
-          exit={{
-            opacity: 0,
-            transition: { duration: dragDismissed ? 0.01 : 0.22, ease: 'easeOut' },
-          }}
-          onClick={closeEntry}
-        />
-      )}
-      {entry.open && (
-        <motion.div
-          key="entry-sheet"
-          ref={sheetRef}
-          role="dialog"
-          aria-modal="true"
-          aria-label={editing ? '编辑账目' : '记一笔'}
-          tabIndex={-1}
-          className="fixed inset-x-0 bottom-0 z-[55] mx-auto max-w-md outline-none"
-          style={{ willChange: 'transform' }}
-          initial={{ y: '100%' }}
-          animate={{ y: 0, transition: { duration: 0.32, ease: [0.32, 0.72, 0, 1] } }}
-          exit={{
-            y: dragDismissed ? 0 : '100%',
-            transition: { duration: dragDismissed ? 0.01 : 0.24, ease: [0.32, 0.72, 0, 1] },
-          }}
-        >
-          <div
-            ref={dragWrapRef}
-            style={{ willChange: 'transform' }}
-            className="sheet-surface rounded-t-[32px] px-4 pt-1 pb-safe"
-          >
+    <>
+      <div
+        ref={backdropRef}
+        className="fixed inset-0 z-50 touch-none bg-black/34"
+        style={{ willChange: 'opacity', pointerEvents: entry.open ? 'auto' : 'none' }}
+        onClick={closeEntry}
+      />
+      <div
+        ref={sheetRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={editing ? '编辑账目' : '记一笔'}
+        tabIndex={-1}
+        className="fixed inset-x-0 bottom-0 z-[55] mx-auto max-w-md outline-none"
+        style={{
+          willChange: 'transform',
+          pointerEvents: entry.open ? 'auto' : 'none',
+        }}
+      >
+        <div className="sheet-surface rounded-t-[32px] px-4 pt-1 pb-safe">
             {/* 顶部拖拽与顶栏区：整片顶部区域均支持 120fps 1:1 下拉关闭，按钮点击互不干扰 */}
             <div ref={dragAreaRef} className="cursor-grab touch-none active:cursor-grabbing">
               {/* 顶部拖拽指示条 */}
@@ -906,8 +940,7 @@ export default function EntrySheet() {
                 ) : null}
               </AnimatePresence>
             </div>
-          </motion.div>
-      )}
-    </AnimatePresence>
+          </div>
+    </>
   );
 }
