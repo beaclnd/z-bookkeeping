@@ -1,17 +1,17 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
-import { AnimatePresence, LazyMotion, MotionConfig } from 'motion/react';
+import { AnimatePresence } from 'motion/react';
 import { useStore } from './store';
 import Background from './components/Background';
 import { Skeleton } from './components/ui';
 import Login from './pages/Login';
 
-const loadMotionFeatures = () => import('./lib/motionFeatures').then((m) => m.default);
 const loadHome = () => import('./pages/Home');
 const loadStats = () => import('./pages/Stats');
 const loadFamily = () => import('./pages/Family');
 const loadMe = () => import('./pages/Me');
 const loadEntrySheet = () => import('./components/EntrySheet');
+const loadSaveBurst = () => import('./components/SaveBurst');
 
 const Home = lazy(loadHome);
 const Stats = lazy(loadStats);
@@ -59,6 +59,7 @@ function Protected() {
     const prefetch = () => {
       if (cancelled) return;
       loadEntrySheet().catch(() => {});
+      loadSaveBurst().catch(() => {});
       loadFamily().catch(() => {});
       loadMe().catch(() => {});
       if (!isConstrained) loadStats().catch(() => {});
@@ -131,36 +132,34 @@ export default function App() {
   const showSplash = loading || !introReady;
 
   return (
-    <LazyMotion features={loadMotionFeatures} strict>
-      <MotionConfig reducedMotion="user">
-        <Background />
-        <AnimatePresence>
-          {showSplash && (
-            <Suspense fallback={null}>
-              <Splash />
-            </Suspense>
-          )}
-        </AnimatePresence>
-        {!loading && (
-          <Routes>
-            <Route
-              path="/login"
-              element={
-                <PublicOnly>
-                  <Login />
-                </PublicOnly>
-              }
-            />
-            <Route element={<Protected />}>
-              <Route index element={<Home />} />
-              <Route path="stats" element={<Stats />} />
-              <Route path="family" element={<Family />} />
-              <Route path="me" element={<Me />} />
-            </Route>
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+    <>
+      <Background />
+      <AnimatePresence>
+        {showSplash && (
+          <Suspense fallback={null}>
+            <Splash />
+          </Suspense>
         )}
-      </MotionConfig>
-    </LazyMotion>
+      </AnimatePresence>
+      {!loading && (
+        <Routes>
+          <Route
+            path="/login"
+            element={
+              <PublicOnly>
+                <Login />
+              </PublicOnly>
+            }
+          />
+          <Route element={<Protected />}>
+            <Route index element={<Home />} />
+            <Route path="stats" element={<Stats />} />
+            <Route path="family" element={<Family />} />
+            <Route path="me" element={<Me />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      )}
+    </>
   );
 }
