@@ -825,6 +825,90 @@ app.get('/stats', async (c) => {
   });
 });
 
+app.get('/stats/annual', async (c) => {
+  const db = c.env.DB;
+  const fid = c.get('fid');
+  const uid = c.get('uid');
+  const rawYear = Number(c.req.query('year'));
+  const year = Number.isInteger(rawYear) && rawYear >= 2000 && rawYear <= 2100 ? rawYear : new Date().getFullYear();
+  const type = c.req.query('type') === 'income' ? 'income' : 'expense';
+  const userId = Number(c.req.query('userId')) || 0;
+  const start = `${year}-01-01`;
+  const end = `${year + 1}-01-01`;
+  const scope = 't.family_id = ?1 AND t.occurred_on >= ?2 AND t.occurred_on < ?3';
+  const byUser = '(?4 = 0 OR t.user_id = ?4)';
+
+  const [totals, byMonthRes, topDaysRes, hiddenMemberCountRes] = await db.batch([
+    // 全年总收支与笔数（排除其他人的 private 账目）
+    db
+      .prepare(
+        `SELECT t.type, SUM(t.amount) AS total, COUNT(*) AS count
+         FROM transactions t JOIN users u ON u.id = t.user_id
+         WHERE ${scope} AND ${byUser} AND (t.user_id = ?5 OR u.visibility != 'private')
+         GROUP BY t.type`,
+      )
+      .bind(fid, start, end, userId, uid),
+    // 年内 12 个月收支与笔数汇总（排除其他人的 private 账目）
+    db
+      .prepare(
+        `SELECT substr(t.occurred_on, 1, 7) AS month,
+                COALESCE(SUM(CASE WHEN t.type = 'expense' THEN t.amount ELSE 0 END), 0) AS expense,
+                COALESCE(SUM(CASE WHEN t.type = 'income' THEN t.amount ELSE 0 END), 0) AS income,
+                COUNT(*) AS count
+         FROM transactions t JOIN users u ON u.id = t.user_id
+         WHERE ${scope} AND ${byUser} AND (t.user_id = ?5 OR u.visibility != 'private')
+         GROUP BY month
+         ORDER BY month`,
+      )
+      .bind(fid, start, end, userId, uid),
+    // 年内支出或收入单日排行 Top 15（仅自己 + details 成员，附带当日最大一笔备注与分类）
+    db
+      .prepare(
+        `WITH ranked AS (
+           SELECT t.occurred_on AS date, t.amount, t.note, c.name AS categoryName, c.icon AS categoryIcon,
+                  ROW_NUMBER() OVER (PARTITION BY t.occurred_on ORDER BY t.amount DESC, t.id DESC) AS rn
+           FROM transactions t
+           JOIN categories c ON c.id = t.category_id
+           JOIN users u ON u.id = t.user_id
+           WHERE ${scope} AND ${byUser} AND t.type = ?5 AND (t.user_id = ?6 OR u.visibility = 'details')
+         )
+         SELECT date,
+                SUM(amount) AS total,
+                COUNT(*) AS count,
+                MAX(CASE WHEN rn = 1 THEN note ELSE '' END) AS topNote,
+                MAX(CASE WHEN rn = 1 THEN categoryName ELSE '' END) AS topCategoryName,
+                MAX(CASE WHEN rn = 1 THEN categoryIcon ELSE '' END) AS topCategoryIcon
+         FROM ranked
+         GROUP BY date
+         ORDER BY total DESC, date DESC
+         LIMIT 15`,
+      )
+      .bind(fid, start, end, userId, type, uid),
+    // 当前筛选下是否存在“仅公开总额”的其他成员
+    db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM users
+         WHERE family_id = ?1 AND id != ?2 AND visibility = 'total' AND (?3 = 0 OR id = ?3)`,
+      )
+      .bind(fid, uid, userId),
+  ]);
+
+  const rows = totals.results as { type: string; total: number; count: number }[];
+  const findTotal = (t: string) => rows.find((r) => r.type === t);
+  const hasHiddenDetails = ((hiddenMemberCountRes.results as { n: number }[])[0]?.n ?? 0) > 0;
+
+  return c.json({
+    year,
+    expense: findTotal('expense')?.total ?? 0,
+    income: findTotal('income')?.total ?? 0,
+    expenseCount: findTotal('expense')?.count ?? 0,
+    incomeCount: findTotal('income')?.count ?? 0,
+    byMonth: byMonthRes.results,
+    topDays: topDaysRes.results,
+    hasHiddenDetails,
+  });
+});
+
 /* ---------------- 导出 ---------------- */
 
 app.get('/export', async (c) => {

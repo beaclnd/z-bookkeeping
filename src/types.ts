@@ -76,3 +76,30 @@ export interface Stats {
   hasHiddenDetails?: boolean;
   hiddenTotal?: number;
 }
+
+export interface AnnualMonthItem {
+  month: string;
+  expense: number;
+  income: number;
+  count: number;
+}
+
+export interface AnnualTopDay {
+  date: string;
+  total: number;
+  count: number;
+  topNote: string;
+  topCategoryName: string;
+  topCategoryIcon: string;
+}
+
+export interface AnnualStats {
+  year: number;
+  expense: number;
+  income: number;
+  expenseCount: number;
+  incomeCount: number;
+  byMonth: AnnualMonthItem[];
+  topDays: AnnualTopDay[];
+  hasHiddenDetails?: boolean;
+}
