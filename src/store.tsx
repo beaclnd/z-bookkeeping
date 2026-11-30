@@ -100,7 +100,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setBurstMounted(true);
     setBurst({ ...payload, id: Date.now() });
     window.clearTimeout(burstTimer.current);
-    burstTimer.current = window.setTimeout(() => setBurst(null), 2050);
+    burstTimer.current = window.setTimeout(() => setBurst(null), 2300);
   }, []);
 
   const bump = useCallback(() => setVersion((v) => v + 1), []);

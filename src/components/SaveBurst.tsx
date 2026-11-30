@@ -1,7 +1,7 @@
-import type { CSSProperties } from 'react';
+import { useEffect, type CSSProperties } from 'react';
 import { AnimatePresence, m as motion } from 'motion/react';
-import { money } from '../lib/format';
 import type { TxType } from '../types';
+import { RollingMoney } from './ui';
 
 export interface BurstPayload {
   id: number;
@@ -11,6 +11,10 @@ export interface BurstPayload {
   type: TxType;
   amount: number;
   offline?: boolean;
+  /** 修改已有账目 */
+  edited?: boolean;
+  /** 飞入起点（视口坐标）：记账面板中所选分类图标的位置 */
+  from?: { x: number; y: number };
 }
 
 type MotionKind = 'steam' | 'rain' | 'zoom' | 'firework' | 'float';
@@ -402,16 +406,53 @@ const CLASS_BY_KIND: Record<MotionKind, string> = {
   float: 'burst-float',
 };
 
+/** 3D 纸屑：确定性伪随机布局（每次一致、无运行时随机开销） */
+const CONFETTI = Array.from({ length: 22 }, (_, i) => {
+  const a = (i / 22) * Math.PI * 2 + (i % 2 ? 0.18 : -0.12);
+  const r = 118 + ((i * 37) % 92);
+  return {
+    dx: Math.cos(a) * r,
+    dy: Math.sin(a) * r * 0.7 - 96,
+    fall: 250 + ((i * 53) % 170),
+    rot: ((i * 97) % 360) - 180,
+    flip: 540 + ((i * 61) % 540),
+    delay: (i % 6) * 0.025,
+    dur: 1.6 + (i % 5) * 0.08,
+    w: 6 + (i % 3) * 2,
+    h: 9 + (i % 4) * 3,
+    round: i % 4 === 0,
+  };
+});
+
+/** 环绕勋章的四芒星 */
+const SPARKLES = Array.from({ length: 8 }, (_, i) => {
+  const a = ((i * 45 + 22) * Math.PI) / 180;
+  const r = 66 + ((i * 29) % 34);
+  return { x: Math.cos(a) * r, y: Math.sin(a) * r, size: 10 + ((i * 7) % 8), delay: 0.22 + i * 0.06 };
+});
+
+const MEDAL = 90;
+
 export default function SaveBurst({ burst }: { burst: BurstPayload | null }) {
   const isIncome = burst?.type === 'income';
   const theme = burst ? resolveTheme(burst) : null;
   const slots = theme ? SLOTS_BY_KIND[theme.motionKind] : [];
   const spriteClass = theme ? CLASS_BY_KIND[theme.motionKind] : 'burst-firework';
+  const withConfetti = theme ? theme.motionKind === 'firework' || theme.motionKind === 'rain' : false;
 
-  const amountText = burst ? money(burst.amount) : '';
-  const dotIdx = amountText.lastIndexOf('.');
-  const intPart = dotIdx >= 0 ? amountText.slice(0, dotIdx) : amountText;
-  const decPart = dotIdx >= 0 ? amountText.slice(dotIdx) : '';
+  // 一记轻快的触感节奏：落定 · 停顿 · 欢呼
+  useEffect(() => {
+    if (burst) navigator.vibrate?.([10, 46, 18]);
+  }, [burst?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 勋章从记账面板中所选分类图标的位置飞入舞台中心
+  let flyX = 0;
+  let flyY = 26;
+  if (burst?.from && typeof window !== 'undefined') {
+    flyX = burst.from.x - window.innerWidth / 2;
+    flyY = burst.from.y - (window.innerHeight * 0.18 + MEDAL / 2);
+  }
+  const flying = Boolean(burst?.from);
 
   return (
     <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-[65] overflow-hidden">
@@ -421,14 +462,23 @@ export default function SaveBurst({ burst }: { burst: BurstPayload | null }) {
             key={burst.id}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1, transition: { duration: 0.16, ease: 'easeOut' } }}
-            exit={{ opacity: 0, y: -24, scale: 0.96, transition: { duration: 0.28, ease: [0.32, 0.72, 0, 1] } }}
+            exit={{ opacity: 0, y: -24, scale: 0.96, transition: { duration: 0.3, ease: [0.32, 0.72, 0, 1] } }}
             className="relative flex h-full w-full flex-col items-center justify-start pt-[18vh]"
           >
             {/* 1. 全屏柔光主题光晕（大面积氛围渲染，零 backdrop-filter 卡顿） */}
             <div
               className="burst-halo pointer-events-none absolute inset-0"
               style={{
-                background: `radial-gradient(circle at 50% 34%, ${theme.accentA}34 0%, ${theme.accentB}1a 38%, transparent 72%)`,
+                background: `radial-gradient(circle at 50% 30%, ${theme.accentA}38 0%, ${theme.accentB}1c 36%, transparent 70%)`,
+              }}
+            />
+
+            {/* 舞台柔光底纱：以底色轻柔托住标语与金额，避免与下方卡片文字互相干扰 */}
+            <div
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  'radial-gradient(60vmin 46vmin at 50% calc(18vh + 120px), color-mix(in srgb, var(--base) 86%, transparent) 0%, color-mix(in srgb, var(--base) 55%, transparent) 50%, transparent 100%)',
               }}
             />
 
@@ -464,7 +514,7 @@ export default function SaveBurst({ burst }: { burst: BurstPayload | null }) {
                       '--dx': `${slot.dx}px`,
                       '--dy': `${slot.dy}px`,
                       '--rot': `${slot.rot}deg`,
-                      '--delay': `${slot.delay}s`,
+                      '--delay': `${slot.delay + (flying ? 0.12 : 0)}s`,
                       '--dur': `${slot.dur}s`,
                     } as CSSProperties
                   }
@@ -474,105 +524,191 @@ export default function SaveBurst({ burst }: { burst: BurstPayload | null }) {
               );
             })}
 
-            {/* 4. 中心舞台：扩散光波 + 弹跳主勋章 + 主题大字标语 + 光学金额胶囊 */}
+            {/* 4. 中心舞台 */}
             <div className="relative flex flex-col items-center">
-              {/* 多层扩散光波环 */}
-              {Array.from({ length: theme.ringCount ?? 2 }, (_, idx) => (
+              {/* 以勋章中心为原点的特效层：放射光芒 / 扩散光波 / 3D 纸屑 / 四芒星 */}
+              <div className="pointer-events-none absolute left-1/2" style={{ top: MEDAL / 2 }}>
                 <span
-                  key={idx}
-                  className="burst-ring pointer-events-none absolute top-2 size-[84px] rounded-full"
-                  style={
-                    {
-                      border: `${idx === 0 ? 2.2 : 1.5}px solid ${idx % 2 === 0 ? theme.accentA : theme.accentB}`,
-                      '--delay': `${idx * 0.14}s`,
-                    } as CSSProperties
-                  }
+                  className="burst-rays absolute block size-[400px] rounded-full"
+                  style={{
+                    left: -200,
+                    top: -200,
+                    background: `repeating-conic-gradient(from 0deg, ${theme.accentA}3d 0deg 5deg, transparent 5deg 15deg, ${theme.accentB}30 15deg 19deg, transparent 19deg 30deg)`,
+                    animationDelay: flying ? '0.18s' : '0s',
+                  }}
                 />
-              ))}
+                {Array.from({ length: theme.ringCount ?? 2 }, (_, idx) => (
+                  <span
+                    key={idx}
+                    className="burst-ring absolute block size-[84px] rounded-full"
+                    style={
+                      {
+                        left: -42,
+                        top: -42,
+                        border: `${idx === 0 ? 2.2 : 1.5}px solid ${idx % 2 === 0 ? theme.accentA : theme.accentB}`,
+                        '--delay': `${idx * 0.14 + (flying ? 0.24 : 0)}s`,
+                      } as CSSProperties
+                    }
+                  />
+                ))}
+                {withConfetti &&
+                  CONFETTI.map((c, i) => (
+                    <span
+                      key={i}
+                      className="burst-confetti absolute block"
+                      style={
+                        {
+                          left: -c.w / 2,
+                          top: -c.h / 2,
+                          width: c.w,
+                          height: c.round ? c.w : c.h,
+                          borderRadius: c.round ? 9999 : 2,
+                          background: [theme.accentA, theme.accentB, '#fcd34d', burst.color][i % 4],
+                          '--dx': `${c.dx}px`,
+                          '--dy': `${c.dy}px`,
+                          '--fall': `${c.fall}px`,
+                          '--rot': `${c.rot}deg`,
+                          '--flip': `${c.flip}deg`,
+                          '--delay': `${c.delay + (flying ? 0.22 : 0.04)}s`,
+                          '--dur': `${c.dur}s`,
+                        } as CSSProperties
+                      }
+                    />
+                  ))}
+                {SPARKLES.map((sp, i) => (
+                  <svg
+                    key={i}
+                    viewBox="0 0 24 24"
+                    className="burst-twinkle absolute"
+                    style={
+                      {
+                        left: sp.x - sp.size / 2,
+                        top: sp.y - sp.size / 2,
+                        width: sp.size,
+                        height: sp.size,
+                        '--delay': `${sp.delay + (flying ? 0.15 : 0)}s`,
+                      } as CSSProperties
+                    }
+                  >
+                    <path d="M12 0 C13 8 16 11 24 12 C16 13 13 16 12 24 C11 16 8 13 0 12 C8 11 11 8 12 0Z" fill={i % 3 === 2 ? '#fde68a' : i % 2 ? theme.accentB : theme.accentA} />
+                  </svg>
+                ))}
+              </div>
 
-              {/* Q 弹主题大勋章 */}
+              {/* 渐变光环描边勋章：从面板分类图标位置飞入，Q 弹落定 */}
               <motion.div
-                initial={{ scale: 0.45, y: 26, rotate: -14 }}
-                animate={{
-                  scale: [0.45, 1.16, 0.94, 1.03, 1],
-                  y: [26, -8, 2, 0],
-                  rotate: [-14, 10, -5, 0],
-                }}
-                transition={{ duration: 0.62, ease: [0.22, 1, 0.36, 1] }}
-                className="sheet-surface relative grid size-[90px] place-items-center overflow-hidden rounded-[28px]"
+                initial={{ x: flyX, y: flyY, scale: flying ? 0.38 : 0.45, rotate: flying ? 0 : -14 }}
+                animate={
+                  flying
+                    ? { x: 0, y: 0, scale: [0.38, 1.12, 0.96, 1], rotate: [0, -8, 4, 0] }
+                    : { scale: [0.45, 1.16, 0.94, 1.03, 1], y: [26, -8, 2, 0], rotate: [-14, 10, -5, 0] }
+                }
+                transition={
+                  flying
+                    ? {
+                        x: { type: 'spring', stiffness: 260, damping: 24 },
+                        y: { type: 'spring', stiffness: 260, damping: 24 },
+                        scale: { duration: 0.62, ease: [0.22, 1, 0.36, 1], times: [0, 0.5, 0.78, 1] },
+                        rotate: { duration: 0.62, ease: 'easeOut' },
+                      }
+                    : { duration: 0.62, ease: [0.22, 1, 0.36, 1] }
+                }
+                className="relative rounded-[30px] p-[2px]"
                 style={{
-                  boxShadow: `0 22px 46px -12px ${theme.accentA}90, 0 0 0 1.5px ${theme.accentA}38`,
+                  width: MEDAL,
+                  height: MEDAL,
+                  background: `conic-gradient(from 210deg, ${theme.accentA}, ${theme.accentB}, #fde68a, ${theme.accentA})`,
+                  boxShadow: `0 22px 46px -12px ${theme.accentA}96`,
                 }}
               >
-                <span
-                  className="animate-shimmer pointer-events-none absolute inset-y-0 w-10"
-                  style={{ background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.68), transparent)' }}
-                />
+                <div className="sheet-surface relative grid size-full place-items-center overflow-hidden rounded-[28px]">
+                  <span
+                    className="pointer-events-none absolute inset-0"
+                    style={{ background: `radial-gradient(circle at 50% 30%, ${burst.color}2e, transparent 70%)` }}
+                  />
+                  <span
+                    className="animate-shimmer pointer-events-none absolute inset-y-0 w-10"
+                    style={{ background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.7), transparent)' }}
+                  />
+                  <motion.span
+                    initial={{ scale: 0.6, y: 10 }}
+                    animate={{ scale: [0.6, 1.24, 0.96, 1], y: [10, -6, 1, 0] }}
+                    transition={{ duration: 0.54, delay: flying ? 0.16 : 0.04, ease: [0.22, 1, 0.36, 1] }}
+                    className="relative text-[44px] leading-none"
+                  >
+                    {burst.icon}
+                  </motion.span>
+                </div>
+
+                {/* 右下角灵动描边对勾印章 */}
                 <motion.span
-                  initial={{ scale: 0.6, y: 10 }}
-                  animate={{ scale: [0.6, 1.24, 0.96, 1], y: [10, -6, 1, 0] }}
-                  transition={{ duration: 0.54, delay: 0.04, ease: [0.22, 1, 0.36, 1] }}
-                  className="relative text-[44px] leading-none"
+                  initial={{ scale: 0, rotate: -30 }}
+                  animate={{ scale: [0, 1.28, 0.94, 1], rotate: [-30, 8, 0] }}
+                  transition={{ duration: 0.44, delay: flying ? 0.34 : 0.14, ease: [0.22, 1, 0.36, 1] }}
+                  className="absolute -right-2 -bottom-2 grid size-7 place-items-center rounded-full shadow-lg ring-2 ring-white/95 dark:ring-[#15132b]"
+                  style={{ background: `linear-gradient(135deg, ${theme.accentA}, ${theme.accentB})` }}
                 >
-                  {burst.icon}
+                  <svg viewBox="0 0 16 16" className="size-4">
+                    <motion.path
+                      d="M3.4 8.5 L6.6 11.5 L12.6 4.7"
+                      fill="none"
+                      stroke="#ffffff"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      initial={{ pathLength: 0 }}
+                      animate={{ pathLength: 1 }}
+                      transition={{ duration: 0.28, delay: flying ? 0.42 : 0.2, ease: 'easeOut' }}
+                    />
+                  </svg>
                 </motion.span>
               </motion.div>
 
-              {/* 右下角灵动描边对勾印章 */}
-              <motion.span
-                initial={{ scale: 0, rotate: -30 }}
-                animate={{ scale: [0, 1.28, 0.94, 1], rotate: [-30, 8, 0] }}
-                transition={{ duration: 0.44, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
-                className="absolute top-[66px] left-[calc(50%+24px)] grid size-7 place-items-center rounded-full shadow-lg ring-2 ring-white/95 dark:ring-[#15132b]"
-                style={{ background: `linear-gradient(135deg, ${theme.accentA}, ${theme.accentB})` }}
-              >
-                <svg viewBox="0 0 16 16" className="size-4">
-                  <motion.path
-                    d="M3.4 8.5 L6.6 11.5 L12.6 4.7"
-                    fill="none"
-                    stroke="#ffffff"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    initial={{ pathLength: 0 }}
-                    animate={{ pathLength: 1 }}
-                    transition={{ duration: 0.28, delay: 0.2, ease: 'easeOut' }}
-                  />
-                </svg>
-              </motion.span>
-
-              {/* 主题趣味大字标语（如「干饭啦！」「发薪大吉！」「奔赴山海！」） */}
-              <motion.div
-                initial={{ opacity: 0, y: 18, scale: 0.82 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{ duration: 0.38, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
-                className="mt-4 text-center"
-              >
+              {/* 主题趣味大字标语：逐字弹跳登场 */}
+              <div className="mt-5 text-center">
                 <div
                   className="font-editorial text-[30px] leading-tight font-extrabold tracking-tight drop-shadow-[0_6px_18px_rgba(23,21,40,0.16)]"
-                  style={{
-                    backgroundImage: `linear-gradient(135deg, ${theme.accentA}, ${theme.accentB})`,
-                    WebkitBackgroundClip: 'text',
-                    backgroundClip: 'text',
-                    color: 'transparent',
-                  }}
+                  aria-label={theme.headline}
                 >
-                  {theme.headline}
+                  {[...theme.headline].map((ch, i) => (
+                    <motion.span
+                      key={i}
+                      initial={{ opacity: 0, y: 22, scale: 0.6, rotate: i % 2 ? 8 : -8 }}
+                      animate={{ opacity: 1, y: 0, scale: 1, rotate: 0 }}
+                      transition={{ type: 'spring', stiffness: 520, damping: 20, delay: (flying ? 0.2 : 0.08) + i * 0.045 }}
+                      className="inline-block"
+                      style={{
+                        backgroundImage: `linear-gradient(135deg, ${theme.accentA}, ${theme.accentB})`,
+                        WebkitBackgroundClip: 'text',
+                        backgroundClip: 'text',
+                        color: 'transparent',
+                      }}
+                    >
+                      {ch}
+                    </motion.span>
+                  ))}
                 </div>
-                <div className="mt-1 text-xs font-medium text-muted">{theme.subtitle}</div>
-              </motion.div>
+                <motion.div
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.34, delay: flying ? 0.36 : 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  className="mt-1 text-xs font-medium text-muted"
+                >
+                  {burst.edited ? `账目已更新 · ${theme.subtitle}` : theme.subtitle}
+                </motion.div>
+              </div>
 
-              {/* 悬浮光学金额胶囊 */}
+              {/* 悬浮光学金额胶囊：金额从 0 翻牌滚入 */}
               <motion.div
                 initial={{ opacity: 0, y: 14, scale: 0.9 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{ duration: 0.32, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
+                transition={{ duration: 0.34, delay: flying ? 0.3 : 0.14, ease: [0.22, 1, 0.36, 1] }}
                 className="sheet-surface mt-3 flex items-center gap-2 rounded-full border border-white/80 px-4 py-1.5 shadow-lg dark:border-white/15"
               >
                 {burst.name && <span className="text-xs font-medium text-muted">{burst.name}</span>}
-                <span className={`num text-[18px] font-extrabold ${isIncome ? 'text-income' : 'text-expense'}`}>
-                  {isIncome ? '+' : '-'}¥{intPart}
-                  {decPart && <span className="text-[0.72em] font-semibold opacity-70">{decPart}</span>}
+                <span className={`num flex items-baseline text-[18px] font-extrabold ${isIncome ? 'text-income' : 'text-expense'}`}>
+                  <span>{isIncome ? '+' : '-'}¥</span>
+                  <RollingMoney value={burst.amount} prefix="¥" splitDecimals />
                 </span>
                 {burst.offline && (
                   <span className="rounded-full bg-amber-500/18 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300">

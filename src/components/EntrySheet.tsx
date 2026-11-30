@@ -6,8 +6,33 @@ import { api, ApiError } from '../api';
 import { genClientId } from '../lib/offline';
 import { daysInMonth, money, monthLabel, shiftMonth, shortDay, thisMonth, toDateStr, today } from '../lib/format';
 import type { TxType } from '../types';
+import { RollingMoney } from './ui';
 
 const KEYS = ['7', '8', '9', 'del', '4', '5', '6', '+', '1', '2', '3', '-', '.', '0'];
+
+/** 在元素上以触点为圆心挂载一次性涟漪（命令式 DOM，零 React 重渲染，动画结束即移除） */
+function spawnRipple(el: HTMLElement, clientX?: number, clientY?: number) {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const r = el.getBoundingClientRect();
+  const size = Math.max(r.width, r.height) * 1.6;
+  const x = (clientX ?? r.left + r.width / 2) - r.left - size / 2;
+  const y = (clientY ?? r.top + r.height / 2) - r.top - size / 2;
+  const dot = document.createElement('span');
+  dot.className = 'key-ripple';
+  dot.style.width = dot.style.height = `${size}px`;
+  dot.style.left = `${x}px`;
+  dot.style.top = `${y}px`;
+  dot.addEventListener('animationend', () => dot.remove(), { once: true });
+  el.appendChild(dot);
+}
+
+/** 重新触发一次 CSS 动画类（移除 → 强制回流 → 再添加） */
+function replayClass(el: HTMLElement | null, cls: string) {
+  if (!el) return;
+  el.classList.remove(cls);
+  void el.offsetWidth;
+  el.classList.add(cls);
+}
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
 
 /** "12.5+3-1" -> 分 */
@@ -194,6 +219,12 @@ export default function EntrySheet() {
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [noteFocused, setNoteFocused] = useState(false);
   const noteInputRef = useRef<HTMLInputElement>(null);
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const amountRef = useRef<HTMLDivElement>(null);
+  const selIconRef = useRef<HTMLSpanElement>(null);
+  const keypadRef = useRef<HTMLDivElement>(null);
+  const charIdsRef = useRef<number[]>([]);
+  const charSeqRef = useRef(0);
   const sheetRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const dragAreaRef = useRef<HTMLDivElement>(null);
@@ -250,6 +281,9 @@ export default function EntrySheet() {
       backdrop.style.transition = 'none';
       backdrop.style.opacity = '0';
       backdrop.style.visibility = 'visible';
+
+      // 每次打开重新挂上 .sheet-opening，内容行与键帽随面板滑入呈对角线波浪浮现
+      replayClass(surfaceRef.current, 'sheet-opening');
 
       // 强制提交起点帧，再在 rAF 启动 120fps GPU 过渡
       void sheet.offsetHeight;
@@ -526,6 +560,25 @@ export default function EntrySheet() {
     setExpr((e) => nextExpr(e, k));
   };
 
+  /** 实体键盘输入时，同步点亮对应的屏幕键帽 */
+  const flashKey = (k: string) => {
+    const btn = keypadRef.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(k)}"]`);
+    if (!btn) return;
+    spawnRipple(btn);
+    replayClass(btn, 'key-flash');
+  };
+
+  const rejectSubmit = (msg: string) => {
+    navigator.vibrate?.([12, 40, 12]);
+    replayClass(amountRef.current, 'animate-shake');
+    toast(msg);
+  };
+
+  const burstOrigin = () => {
+    const r = selIconRef.current?.getBoundingClientRect();
+    return r && r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : undefined;
+  };
+
   const finishNoteInput = () => {
     noteInputRef.current?.blur();
     setNoteFocused(false);
@@ -546,10 +599,13 @@ export default function EntrySheet() {
     if (busy) return;
     if (hasOp) {
       setExpr(centsToExpr(cents));
+      navigator.vibrate?.(8);
+      replayClass(amountRef.current, 'animate-amount-settle');
       return;
     }
-    if (cents <= 0) return toast('请输入金额');
-    if (!categoryId || !selected) return toast('请选择分类');
+    if (cents <= 0) return rejectSubmit('请输入金额');
+    if (!categoryId || !selected) return rejectSubmit('请选择分类');
+    const from = burstOrigin();
 
     const cleanNote = note.trim();
 
@@ -559,7 +615,7 @@ export default function EntrySheet() {
       try {
         await api(`/transactions/${editing.id}`, 'PUT', { type, amount: cents, categoryId, note: cleanNote, date });
         rememberNote(categoryId, cleanNote);
-        celebrate({ icon: selected.icon, name: selected.name, color: selected.color, type, amount: cents });
+        celebrate({ icon: selected.icon, name: selected.name, color: selected.color, type, amount: cents, from, edited: true });
         bump();
         closeEntry();
       } catch (e) {
@@ -588,7 +644,7 @@ export default function EntrySheet() {
         createdAt: Date.now(),
       });
       rememberNote(categoryId, cleanNote);
-      celebrate({ icon: selected.icon, name: selected.name, color: selected.color, type, amount: cents, offline: true });
+      celebrate({ icon: selected.icon, name: selected.name, color: selected.color, type, amount: cents, offline: true, from });
       closeEntry();
     };
 
@@ -599,7 +655,7 @@ export default function EntrySheet() {
 
     // 0ms 乐观收起面板并立即绽放庆祝动效，后台静默入库（弱网失败自动降级本地离线队列）
     rememberNote(categoryId, cleanNote);
-    celebrate({ icon: selected.icon, name: selected.name, color: selected.color, type, amount: cents });
+    celebrate({ icon: selected.icon, name: selected.name, color: selected.color, type, amount: cents, from });
     closeEntry();
 
     api('/transactions', 'POST', { type, amount: cents, categoryId, note: cleanNote, date, clientId })
@@ -653,9 +709,17 @@ export default function EntrySheet() {
         }
         return;
       }
-      if (/^[0-9.+-]$/.test(ev.key)) press(ev.key);
-      else if (ev.key === 'Backspace') press('del');
-      else if (ev.key === 'Enter' || ev.key === '=') submitRef.current();
+      if (/^[0-9.+-]$/.test(ev.key)) {
+        press(ev.key);
+        flashKey(ev.key);
+      } else if (ev.key === 'Backspace') {
+        press('del');
+        flashKey('del');
+      }
+      else if (ev.key === 'Enter' || ev.key === '=') {
+        flashKey('=');
+        submitRef.current();
+      }
       else if (ev.key === 'Escape') closeEntry();
       else return;
       ev.preventDefault();
@@ -666,6 +730,17 @@ export default function EntrySheet() {
   }, [entry.open]);
 
   const accent = type === 'expense' ? 'text-expense' : 'text-income';
+  const ready = cents > 0 && Boolean(selected) && !hasOp;
+  const tint = selected?.color ?? (type === 'expense' ? '#6d4ae8' : '#0f9f76');
+  const inputMode = entry.open && !noteFocused && !showDatePicker;
+
+  // 为金额每个字符分配稳定 id：新增的字符才会挂载并播放弹入动画，删除不影响其余字符
+  const exprChars = [...expr];
+  const charIds = charIdsRef.current;
+  while (charIds.length < exprChars.length) charIds.push(++charSeqRef.current);
+  charIds.length = exprChars.length;
+  const displayLen = hasOp ? money(cents).length : expr.length;
+  const amountFont = displayLen > 10 ? 22 : displayLen > 8 ? 25 : 29;
 
   return (
     <>
@@ -691,9 +766,19 @@ export default function EntrySheet() {
           pointerEvents: entry.open ? 'auto' : 'none',
         }}
       >
-        <div className="sheet-surface rounded-t-[32px] px-4 pt-1 pb-safe">
+        <div
+          ref={surfaceRef}
+          className="sheet-surface relative isolate rounded-t-[32px] px-4 pt-1 pb-safe"
+          style={{ ['--sheet-tint' as string]: tint }}
+        >
+            {/* 分类主题环境光：随所选分类颜色平滑过渡 */}
+            <span aria-hidden="true" className="sheet-tint" />
             {/* 顶部拖拽与顶栏区：整片顶部区域均支持 120fps 1:1 下拉关闭，按钮点击互不干扰 */}
-            <div ref={dragAreaRef} className="cursor-grab touch-none active:cursor-grabbing">
+            <div
+              ref={dragAreaRef}
+              className="sheet-stagger cursor-grab touch-none active:cursor-grabbing"
+              style={{ ['--s' as string]: 0 }}
+            >
               {/* 顶部拖拽指示条 */}
               <div aria-hidden="true" className="flex justify-center pt-2.5 pb-2">
                 <div className="h-1.5 w-11 rounded-full bg-current opacity-22" />
@@ -722,7 +807,7 @@ export default function EntrySheet() {
                     aria-selected={type === 'expense'}
                     onClick={() => switchType('expense')}
                     className={`relative flex min-h-11 items-center justify-center rounded-full text-sm transition-colors ${
-                      type === 'expense' ? 'font-semibold text-fg' : 'font-medium text-muted'
+                      type === 'expense' ? 'font-semibold text-expense' : 'font-medium text-muted'
                     }`}
                   >
                     支出
@@ -733,7 +818,7 @@ export default function EntrySheet() {
                     aria-selected={type === 'income'}
                     onClick={() => switchType('income')}
                     className={`relative flex min-h-11 items-center justify-center rounded-full text-sm transition-colors ${
-                      type === 'income' ? 'font-semibold text-fg' : 'font-medium text-muted'
+                      type === 'income' ? 'font-semibold text-income' : 'font-medium text-muted'
                     }`}
                   >
                     收入
@@ -757,31 +842,39 @@ export default function EntrySheet() {
               {/* 分类图标网格（独立纵向滚动容器，iOS 丝滑滑动不穿透底层页面） */}
               {!noteFocused && (
                 <div
+                  key={type}
                   data-sheet-scroll="y"
-                  className="no-scrollbar fade-mask-b grid max-h-[26vh] grid-cols-5 gap-y-1.5 overflow-y-auto overscroll-y-contain touch-pan-y pb-3"
-                  style={{ WebkitOverflowScrolling: 'touch' }}
+                  className="sheet-stagger no-scrollbar fade-mask-b grid max-h-[26vh] grid-cols-5 gap-y-1.5 overflow-y-auto overscroll-y-contain touch-pan-y pt-1 pb-3"
+                  style={{ WebkitOverflowScrolling: 'touch', ['--s' as string]: 1 }}
                 >
-                  {cats.map((c) => {
+                  {cats.map((c, idx) => {
                     const active = c.id === categoryId;
                     return (
                       <button
                         key={c.id}
                         type="button"
+                        aria-pressed={active}
                         onClick={() => {
                           navigator.vibrate?.(5);
                           setCategoryId(c.id);
                         }}
-                        className="flex flex-col items-center gap-1 rounded-2xl py-1 transition-transform duration-150 active:scale-90"
+                        className="tile-in flex flex-col items-center gap-1 rounded-2xl py-1 active:scale-90"
+                        style={{ ['--i' as string]: Math.min(idx, 14) }}
                       >
                         <span
-                          className="grid size-11 place-items-center rounded-[16px] text-xl transition-all duration-200"
+                          className="cat-tile relative grid size-11 place-items-center rounded-[16px] text-xl"
                           style={{
-                            background: active ? c.color : c.color + '24',
-                            boxShadow: active ? `0 8px 18px -5px ${c.color}aa` : undefined,
-                            transform: active ? 'scale(1.1) translateY(-1px)' : 'scale(1)',
+                            background: active
+                              ? `linear-gradient(145deg, ${c.color}, color-mix(in oklab, ${c.color} 70%, white))`
+                              : `linear-gradient(150deg, ${c.color}36 0%, ${c.color}14 100%)`,
+                            boxShadow: active
+                              ? `0 10px 22px -6px ${c.color}b8, inset 0 1px 0 rgba(255,255,255,0.5)`
+                              : 'inset 0 1px 0 rgba(255,255,255,0.4)',
+                            transform: active ? 'scale(1.12) translateY(-2px)' : 'scale(1)',
                           }}
                         >
-                          {c.icon}
+                          {active && <span key={`halo-${c.id}`} aria-hidden="true" className="cat-halo" style={{ boxShadow: `0 0 0 2px ${c.color}` }} />}
+                          <span className="relative leading-none">{c.icon}</span>
                         </span>
                         <span className={`text-[11px] transition-colors ${active ? 'font-semibold text-fg' : 'text-muted'}`}>
                           {c.name}
@@ -808,19 +901,21 @@ export default function EntrySheet() {
                     if (showDatePicker) setShowDatePicker(false);
                   }
                 }}
-                className="glass-tile mt-1 flex items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5"
+                className="sheet-stagger glass-tile mt-1 flex items-center justify-between gap-3 rounded-2xl px-3.5 py-2.5"
+                style={{ ['--s' as string]: 2 }}
               >
                 <div className="flex min-w-0 items-center gap-2">
                   <AnimatePresence mode="popLayout" initial={false}>
                     {selected && (
                       <motion.span
+                        ref={selIconRef}
                         key={selected.id}
                         initial={{ scale: 0.7, opacity: 0 }}
                         animate={{ scale: 1, opacity: 1 }}
                         exit={{ scale: 0.7, opacity: 0 }}
                         transition={{ type: 'spring', stiffness: 460, damping: 28 }}
-                        className="grid size-8 shrink-0 place-items-center rounded-xl text-base"
-                        style={{ background: selected.color + '28' }}
+                        className="grid size-8 shrink-0 place-items-center rounded-xl text-base ring-1 ring-inset ring-white/50 dark:ring-white/10"
+                        style={{ background: `linear-gradient(145deg, ${selected.color}40, ${selected.color}18)` }}
                       >
                         {selected.icon}
                       </motion.span>
@@ -831,14 +926,31 @@ export default function EntrySheet() {
                     {hasOp && <div className="num mt-0.5 truncate text-[11px] text-muted">{expr.replace(/-/g, '−')}</div>}
                   </div>
                 </div>
-                <div className={`num shrink-0 text-[28px] font-bold leading-none ${accent}`}>
+                <div
+                  ref={amountRef}
+                  className={`num flex shrink-0 items-baseline font-bold leading-none transition-[font-size] duration-200 ${accent}`}
+                  style={{ fontSize: amountFont }}
+                >
                   <span className="mr-0.5 text-base font-semibold">¥</span>
-                  {hasOp ? money(cents) : expr || '0.00'}
+                  {hasOp ? (
+                    <RollingMoney value={cents} prefix="¥" />
+                  ) : exprChars.length > 0 ? (
+                    <span role="img" aria-label={`¥${expr}`} className="inline-flex">
+                      {exprChars.map((ch, i) => (
+                        <span key={charIds[i]} aria-hidden="true" className="char-in">
+                          {ch}
+                        </span>
+                      ))}
+                    </span>
+                  ) : (
+                    <span className="opacity-30">0.00</span>
+                  )}
+                  {inputMode && <span aria-hidden="true" className="amount-caret self-center" />}
                 </div>
               </div>
 
               {/* 日期选择按钮 + 备注输入框 */}
-              <div className="mt-2 flex items-center gap-2">
+              <div className="sheet-stagger mt-2 flex items-center gap-2" style={{ ['--s' as string]: 3 }}>
                 <button
                   type="button"
                   onPointerDown={(e) => {
@@ -900,7 +1012,11 @@ export default function EntrySheet() {
 
               {/* 当前分类的历史备注快速复用（横向滚动，点一下即填入） */}
               {categoryNotes.length > 0 && (
-                <div data-sheet-scroll="x" className="no-scrollbar mt-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                <div
+                  data-sheet-scroll="x"
+                  className="sheet-stagger no-scrollbar mt-2 flex items-center gap-1.5 overflow-x-auto pb-0.5"
+                  style={{ ['--s' as string]: 3 }}
+                >
                   <History size={12} aria-hidden="true" className="shrink-0 text-muted" />
                   {categoryNotes.map((h) => {
                     const active = note.trim() === h;
@@ -933,6 +1049,7 @@ export default function EntrySheet() {
                   <DatePickerPanel value={date} onSelect={setDate} onClose={() => setShowDatePicker(false)} />
                 ) : !noteFocused ? (
                   <motion.div
+                    ref={keypadRef}
                     key="keypad"
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
@@ -940,16 +1057,19 @@ export default function EntrySheet() {
                     transition={{ duration: 0.14 }}
                     className="mt-2.5 grid grid-cols-4 gap-2"
                   >
-                    {KEYS.map((k) => {
+                    {KEYS.map((k, i) => {
                       const isOp = k === '+' || k === '-' || k === 'del';
                       const keyLabel = k === 'del' ? '删除' : k === '+' ? '加' : k === '-' ? '减' : k === '.' ? '小数点' : undefined;
                       return (
                         <button
                           key={k}
                           type="button"
+                          data-key={k}
                           aria-label={keyLabel}
+                          onPointerDown={(e) => spawnRipple(e.currentTarget, e.clientX, e.clientY)}
                           onClick={() => press(k)}
-                          className={`num grid h-[48px] place-items-center rounded-[16px] text-lg font-semibold transition-all duration-100 active:scale-93 ${
+                          style={{ ['--w' as string]: Math.floor(i / 4) + (i % 4) }}
+                          className={`key-wave num relative grid h-[48px] place-items-center overflow-hidden rounded-[16px] text-lg font-semibold transition-[scale] duration-100 active:scale-93 ${
                             isOp
                               ? 'border border-accent/15 bg-accent/10 text-accent shadow-[inset_0_1px_0_rgba(255,255,255,0.45)] dark:border-accent/20 dark:bg-accent/16 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]'
                               : 'glass-tile text-fg'
@@ -961,11 +1081,16 @@ export default function EntrySheet() {
                     })}
                     <button
                       type="button"
+                      data-key="="
+                      onPointerDown={(e) => spawnRipple(e.currentTarget, e.clientX, e.clientY)}
                       onClick={submit}
                       disabled={busy}
-                      className="btn-primary col-span-2 h-[48px] rounded-[16px] text-base"
+                      style={{ ['--w' as string]: 5 }}
+                      className="key-wave btn-primary relative col-span-2 flex h-[48px] items-center justify-center gap-1.5 overflow-hidden rounded-[16px] text-base"
                     >
-                      {hasOp ? '=' : busy ? '保存中…' : editing ? '保存修改' : '完成'}
+                      {ready && !busy && <span aria-hidden="true" className="btn-ready-sweep" />}
+                      {ready && !busy && <Check size={17} strokeWidth={2.6} aria-hidden="true" className="relative" />}
+                      <span className="relative">{hasOp ? '=' : busy ? '保存中…' : editing ? '保存修改' : '完成'}</span>
                     </button>
                   </motion.div>
                 ) : null}

@@ -660,6 +660,198 @@ a:focus:not(:focus-visible) {
   animation: burst-lantern-float var(--dur, 1.52s) cubic-bezier(0.22, 1, 0.36, 1) var(--delay, 0s) both;
 }
 
+/* ======================= 记账面板（EntrySheet） ======================= */
+/* 分类主题环境光：@property 注册颜色，使渐变色可以平滑过渡 */
+@property --sheet-tint {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: rgba(109, 74, 232, 1);
+}
+.sheet-tint {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 260px;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 32px 32px 0 0;
+  background:
+    radial-gradient(90% 70% at 50% -10%, color-mix(in oklab, var(--sheet-tint) 26%, transparent) 0%, transparent 72%),
+    radial-gradient(60% 50% at 100% 0%, color-mix(in oklab, var(--sheet-tint) 12%, transparent) 0%, transparent 70%);
+  transition: --sheet-tint 0.5s var(--ease-out-quint);
+}
+[data-theme='dark'] .sheet-tint {
+  background:
+    radial-gradient(90% 70% at 50% -10%, color-mix(in oklab, var(--sheet-tint) 30%, transparent) 0%, transparent 72%),
+    radial-gradient(60% 50% at 100% 0%, color-mix(in oklab, var(--sheet-tint) 14%, transparent) 0%, transparent 70%);
+}
+
+/* 打开面板时内容与键帽的对角线波浪入场（由 JS 每次打开时重新挂上 .sheet-opening） */
+@keyframes sheet-item-in {
+  from { opacity: 0; transform: translate3d(0, 18px, 0); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes key-wave-in {
+  from { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.86); }
+  to { opacity: 1; transform: none; }
+}
+.sheet-opening .sheet-stagger {
+  animation: sheet-item-in 0.5s var(--ease-out-expo) both;
+  animation-delay: calc(var(--s, 0) * 42ms + 40ms);
+}
+.sheet-opening .key-wave {
+  animation: key-wave-in 0.46s var(--ease-spring) both;
+  animation-delay: calc(var(--w, 0) * 22ms + 150ms);
+}
+
+/* 分类方块：弹性选中 + 一次性光环扩散 + 切换收支时依次浮现 */
+.cat-tile {
+  transition: transform 0.42s var(--ease-spring), box-shadow 0.3s ease, background 0.3s ease;
+}
+@keyframes cat-halo {
+  0% { opacity: 0.7; transform: scale(0.9); }
+  100% { opacity: 0; transform: scale(1.75); }
+}
+.cat-halo {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  animation: cat-halo 0.6s var(--ease-out-quint) both;
+}
+@keyframes tile-in {
+  from { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.8); }
+  to { opacity: 1; transform: none; }
+}
+.tile-in {
+  animation: tile-in 0.42s var(--ease-spring) both;
+  animation-delay: calc(var(--i, 0) * 16ms);
+}
+
+/* 金额：逐字弹入 / 计算结果落定脉冲 / 无效提交抖动 / 光标闪烁 */
+@keyframes char-in {
+  0% { opacity: 0; transform: translate3d(0, 45%, 0) scale(0.55); }
+  60% { opacity: 1; transform: translate3d(0, -6%, 0) scale(1.08); }
+  100% { opacity: 1; transform: none; }
+}
+.char-in {
+  display: inline-block;
+  animation: char-in 0.34s var(--ease-spring) both;
+}
+@keyframes amount-settle {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+.animate-amount-settle {
+  animation: amount-settle 0.42s var(--ease-spring);
+  transform-origin: right center;
+}
+@keyframes amount-shake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  18% { transform: translate3d(-7px, 0, 0); }
+  36% { transform: translate3d(6px, 0, 0); }
+  54% { transform: translate3d(-4px, 0, 0); }
+  72% { transform: translate3d(2px, 0, 0); }
+}
+.animate-shake {
+  animation: amount-shake 0.42s var(--ease-out-quint);
+}
+@keyframes caret-blink {
+  0%, 45% { opacity: 1; }
+  55%, 100% { opacity: 0; }
+}
+.amount-caret {
+  display: inline-block;
+  width: 2px;
+  height: 0.82em;
+  margin-left: 3px;
+  border-radius: 2px;
+  background: currentColor;
+  animation: caret-blink 1.05s steps(1, end) infinite;
+}
+
+/* 键帽触点涟漪（命令式挂载，动画结束即移除） */
+@keyframes key-ripple {
+  from { opacity: 0.32; transform: scale(0); }
+  to { opacity: 0; transform: scale(1); }
+}
+.key-ripple {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: currentColor;
+  animation: key-ripple 0.5s var(--ease-out-quint) forwards;
+}
+@keyframes key-flash {
+  0% { transform: scale(1); }
+  40% { transform: scale(0.92); }
+  100% { transform: scale(1); }
+}
+.key-flash {
+  animation: key-flash 0.22s var(--ease-out-quint);
+}
+
+/* 「完成」就绪时一次性流光 */
+@keyframes btn-ready-sweep {
+  from { transform: translate3d(-120%, 0, 0) skewX(-20deg); }
+  to { transform: translate3d(260%, 0, 0) skewX(-20deg); }
+}
+.btn-ready-sweep {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 40%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  animation: btn-ready-sweep 0.9s var(--ease-out-quint) both;
+}
+
+/* ======================= 记账成功庆祝（SaveBurst） ======================= */
+/* 旋转放射光芒 */
+@keyframes burst-rays {
+  0% { opacity: 0; transform: rotate(-20deg) scale(0.55); }
+  25% { opacity: 1; }
+  75% { opacity: 0.8; }
+  100% { opacity: 0; transform: rotate(50deg) scale(1.08); }
+}
+.burst-rays {
+  -webkit-mask-image: radial-gradient(circle, #000 18%, transparent 68%);
+  mask-image: radial-gradient(circle, #000 18%, transparent 68%);
+  animation: burst-rays 1.9s var(--ease-out-quint) both;
+}
+
+/* 3D 翻飞纸屑：先向外迸射（减速），再受重力下落（加速），全程 rotateX 翻面 */
+@keyframes burst-confetti {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(0deg) rotateX(0deg) scale(0.4);
+    animation-timing-function: cubic-bezier(0.15, 0.8, 0.3, 1);
+  }
+  10% { opacity: 1; }
+  34% {
+    transform: translate3d(var(--dx), var(--dy), 0) rotate(calc(var(--rot) * 0.4)) rotateX(calc(var(--flip) * 0.35)) scale(1);
+    animation-timing-function: cubic-bezier(0.4, 0, 0.8, 0.6);
+  }
+  85% { opacity: 1; }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(var(--dx) * 1.3), calc(var(--dy) + var(--fall)), 0) rotate(var(--rot)) rotateX(var(--flip)) scale(0.9);
+  }
+}
+.burst-confetti {
+  animation: burst-confetti var(--dur, 1.8s) linear var(--delay, 0s) both;
+}
+
+/* 四芒星闪烁 */
+@keyframes burst-twinkle {
+  0% { opacity: 0; transform: scale(0) rotate(0deg); }
+  40% { opacity: 1; transform: scale(1.15) rotate(45deg); }
+  100% { opacity: 0; transform: scale(0.2) rotate(110deg); }
+}
+.burst-twinkle {
+  animation: burst-twinkle 0.9s var(--ease-out-quint) var(--delay, 0s) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-shimmer,
   .animate-page-in,
@@ -683,8 +875,33 @@ a:focus:not(:focus-visible) {
   .donut-seg,
   .animate-center-swap,
   .heat-cell,
-  .bar-rise {
+  .bar-rise,
+  .sheet-opening .sheet-stagger,
+  .sheet-opening .key-wave,
+  .cat-halo,
+  .tile-in,
+  .char-in,
+  .animate-amount-settle,
+  .animate-shake,
+  .amount-caret,
+  .key-ripple,
+  .key-flash,
+  .btn-ready-sweep,
+  .burst-rays,
+  .burst-confetti,
+  .burst-twinkle {
     animation: none;
+  }
+  .cat-halo,
+  .key-ripple,
+  .btn-ready-sweep,
+  .burst-rays,
+  .burst-confetti,
+  .burst-twinkle {
+    display: none;
+  }
+  .sheet-tint {
+    transition: none;
   }
   .hero-sweep,
   .spark-dot-halo {
