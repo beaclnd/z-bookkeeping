@@ -342,6 +342,39 @@ a:focus:not(:focus-visible) {
   display: inline-block;
 }
 
+/* ---------- 展开 / 收起：grid 0fr ↔ 1fr 原生过渡 + 内容合成器淡入 ---------- */
+.collapse-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.34s var(--ease-out-expo);
+}
+.collapse-grid[data-open] {
+  grid-template-rows: 1fr;
+}
+.collapse-body {
+  opacity: 0;
+  transform: translate3d(0, -6px, 0);
+  transition:
+    opacity 0.2s ease-out,
+    transform 0.34s var(--ease-out-expo);
+}
+.collapse-grid[data-open] .collapse-body {
+  opacity: 1;
+  transform: none;
+}
+@starting-style {
+  .collapse-grid[data-open] {
+    grid-template-rows: 0fr;
+  }
+  .collapse-grid[data-open] .collapse-body {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+  }
+}
+.theme-knob {
+  transition: transform 0.32s var(--ease-spring);
+}
+
 /* ---------- 底栏液态滑块：宽度 = 一栏，按列序 translate，弹性缓动 ---------- */
 .nav-pill-track {
   position: absolute;
@@ -1028,8 +1061,14 @@ a:focus:not(:focus-visible) {
   }
   .odo-strip,
   .nav-pill-track,
-  .bar-grow {
+  .bar-grow,
+  .theme-knob,
+  .collapse-body {
     transition: none;
+  }
+  /* 保留 1ms 过渡：让 transitionend 照常触发，收起后能卸载内容 */
+  .collapse-grid {
+    transition-duration: 1ms;
   }
 }
 

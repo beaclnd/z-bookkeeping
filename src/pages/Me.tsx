@@ -1,5 +1,4 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { AnimatePresence, m as motion } from 'motion/react';
 import { ChevronRight, Download, Eye, EyeOff, FileUp, KeyRound, LogOut, Moon, Pencil, Plus, Shield, Sparkles, Sun, Tags, Upload, X } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
@@ -68,15 +67,38 @@ function Row({
   );
 }
 
-function Collapse({ open, children }: { open: boolean; children: ReactNode }) {
+/**
+ * 展开 / 收起：原生 CSS grid-template-rows 过渡（0fr ↔ 1fr）取代 motion 的 JS 逐帧 height 动画，
+ * 内容的淡入与轻微下滑只动 opacity / transform（合成器线程）。
+ * 首次展开借 @starting-style 从 0fr 起步；收起过渡结束后才卸载内容，平时不常驻 DOM。
+ */
+function Collapse({
+  open,
+  children,
+  className = '',
+  bodyClassName = 'px-4 pb-4',
+}: {
+  open: boolean;
+  children: ReactNode;
+  className?: string;
+  bodyClassName?: string;
+}) {
+  const [render, setRender] = useState(open);
+  if (open && !render) setRender(true);
+  if (!render) return null;
   return (
-    <AnimatePresence initial={false}>
-      {open && (
-        <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
-          <div className="px-4 pb-4">{children}</div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <div
+      className={`collapse-grid ${className}`}
+      data-open={open || undefined}
+      inert={!open}
+      onTransitionEnd={(e) => {
+        if (e.target === e.currentTarget && e.propertyName === 'grid-template-rows' && !open) setRender(false);
+      }}
+    >
+      <div className="min-h-0 overflow-hidden">
+        <div className={`collapse-body ${bodyClassName}`}>{children}</div>
+      </div>
+    </div>
   );
 }
 
@@ -472,22 +494,15 @@ export default function Me() {
         </Card>
       </div>
 
-      <AnimatePresence>
-        {open === 'profile' && (
-          <motion.form
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            onSubmit={saveProfile}
-            className="glass space-y-3 rounded-3xl p-4"
-          >
-            <input className="glass-input" aria-label="昵称" value={profile.nickname} maxLength={12} onChange={(e) => setProfile({ ...profile, nickname: e.target.value })} placeholder="昵称" />
-            <div className="text-xs text-muted">头像颜色</div>
-            <ColorPicker value={profile.color} onChange={(color) => setProfile({ ...profile, color })} />
-            <button className="btn-primary h-11 w-full">保存</button>
-          </motion.form>
-        )}
-      </AnimatePresence>
+      {/* !mb-0 + 内层 pb-4：收起到 0 高时不残留列表间距，卸载前后零跳动 */}
+      <Collapse open={open === 'profile'} className="!mb-0" bodyClassName="pb-4">
+        <form onSubmit={saveProfile} className="glass space-y-3 rounded-3xl p-4">
+          <input className="glass-input" aria-label="昵称" value={profile.nickname} maxLength={12} onChange={(e) => setProfile({ ...profile, nickname: e.target.value })} placeholder="昵称" />
+          <div className="text-xs text-muted">头像颜色</div>
+          <ColorPicker value={profile.color} onChange={(color) => setProfile({ ...profile, color })} />
+          <button className="btn-primary h-11 w-full">保存</button>
+        </form>
+      </Collapse>
 
       <div className="animate-fade-up">
         <div className="glass divide-y divide-black/5 overflow-hidden rounded-3xl dark:divide-white/5">
@@ -540,7 +555,8 @@ export default function Me() {
             onClick={(e) => toggleTheme(e.detail > 0 ? { x: e.clientX, y: e.clientY } : undefined)}
             right={
               <span aria-hidden="true" className={`flex h-6 w-11 items-center rounded-full p-0.5 transition ${theme === 'dark' ? 'bg-accent' : 'bg-black/15'}`}>
-                <motion.span layout className={`size-5 rounded-full bg-white shadow ${theme === 'dark' ? 'ml-auto' : ''}`} />
+                {/* 旋钮用 transform 过渡（合成器线程），不再做 layout 动画 */}
+                <span className={`theme-knob size-5 rounded-full bg-white shadow ${theme === 'dark' ? 'translate-x-5' : ''}`} />
               </span>
             }
           />
