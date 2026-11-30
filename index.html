@@ -19,6 +19,16 @@
         document.documentElement.dataset.theme = t;
         var m = document.querySelector('meta[name="theme-color"]');
         if (m) m.setAttribute('content', t === 'dark' ? '#090913' : '#f5f3ee');
+        // 无本地会话缓存 → 大概率进入登录页：静态壳同步绘制登录表单的「光织」占位（与真实表单逐像素同位）
+        var cached = false;
+        try { cached = !!localStorage.getItem('zb:v1:session'); } catch (e) {}
+        document.documentElement.dataset.boot = cached ? 'app' : 'auth';
+        // 会话校验提前到 HTML 解析阶段发起，与 JS 下载并行；应用首次 refreshSession 直接复用这次响应
+        try {
+          var s = fetch('/api/auth/session', { credentials: 'same-origin' });
+          s.catch(function () {});
+          window.__zbBoot = { session: s };
+        } catch (e) {}
       })();
     </script>
   </head>
@@ -37,6 +47,18 @@
           <h1 class="brand-title">拾光记账</h1>
           <p class="brand-sub">拾起生活每一束光 · 从容记录每一笔收支</p>
         </div>
+        <!-- 登录表单「光织」占位：仅在无会话缓存时显示（html[data-boot=auth]），几何与真实表单一致；不含文字，不参与 LCP -->
+        <div class="auth-ghost" aria-hidden="true">
+          <div class="ag-card">
+            <span class="ag-seg"><span class="ag-pill"></span><span class="ag-tab"></span><span class="ag-tab"></span></span>
+            <span class="ag-field"><span class="ag-dot"></span><span class="ag-line" style="width: 56%"></span></span>
+            <span class="ag-field"><span class="ag-dot"></span><span class="ag-line" style="width: 38%"></span></span>
+            <span class="ag-btn"><span class="ag-line"></span></span>
+            <span class="ag-sweep"></span>
+          </div>
+          <div class="ag-feats"><span></span><span></span><span></span></div>
+        </div>
+        <script>window.__zbT0 = performance.now();</script>
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>

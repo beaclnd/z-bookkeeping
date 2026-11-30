@@ -774,6 +774,47 @@ a:focus:not(:focus-visible) {
   pointer-events: none;
   animation: login-mote var(--dur, 5s) ease-in-out var(--delay, 0s) infinite;
 }
+/* 登录表单「显影」：占位卡（critical.css 的 .ag-card）作为覆盖层淡出，真实控件在同一张卡里自上而下逐行浮现 */
+@keyframes develop-in {
+  from { opacity: 0; transform: translate3d(0, 6px, 0); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ag-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+.auth-develop > * {
+  animation: develop-in 0.5s var(--ease-out-expo) both;
+}
+.auth-develop > :nth-child(1) { animation-delay: 40ms; }
+.auth-develop > :nth-child(2) { animation-delay: 95ms; }
+.auth-develop > :nth-child(3) { animation-delay: 150ms; }
+.auth-develop > :nth-child(4) { animation-delay: 205ms; }
+.auth-develop > :nth-child(5) { animation-delay: 260ms; }
+.auth-develop-feats > li {
+  animation: develop-in 0.5s var(--ease-out-expo) 240ms both;
+}
+.ag-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  margin-top: 0;
+  z-index: 2;
+  pointer-events: none;
+  animation: ag-out 0.46s cubic-bezier(0.4, 0, 0.2, 1) 30ms both;
+}
+.ag-feats-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 32px 0 0;
+  pointer-events: none;
+  animation: ag-out 0.34s ease 80ms both;
+}
+
 @keyframes login-rise {
   from { opacity: 0; transform: translate3d(0, 16px, 0); }
   to { opacity: 1; transform: none; }
@@ -1071,6 +1112,16 @@ a:focus:not(:focus-visible) {
   .hero-sweep,
   .spark-dot-halo {
     display: none;
+  }
+  .auth-develop > *,
+  .auth-develop-feats > li {
+    animation: none;
+  }
+  /* 保留 1ms：让 animationend 照常触发以卸载占位覆盖层 */
+  .ag-overlay,
+  .ag-feats-overlay {
+    animation-duration: 1ms;
+    animation-delay: 0ms;
   }
   .odo-strip,
   .nav-pill-track,
