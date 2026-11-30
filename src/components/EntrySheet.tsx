@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, m as motion } from 'motion/react';
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Delete, History, Trash2, X } from 'lucide-react';
 import { useStore } from '../store';
@@ -231,6 +231,53 @@ export default function EntrySheet() {
   const closeEntryRef = useRef(closeEntry);
   closeEntryRef.current = closeEntry;
   const dragDismissingRef = useRef(false);
+
+  /**
+   * 手动关闭（下拉松手 / 关闭按钮 / 点遮罩 / Esc）：先在合成器线程（WAAPI）把面板送出屏幕，动画结束后才更新 React 状态。
+   * 关闭会触发全局 state 更新与整页重渲染；放在松手瞬间同步执行，会让面板先卡住几帧再猛地跳走。
+   * 下拉松手时按剩余距离与松手速度计算时长，并让曲线初始斜率等于手指速度，退场与拖动无缝衔接。
+   */
+  const dismiss = useCallback((fromY = 0, velocity = 0) => {
+    const sheet = sheetRef.current;
+    const backdrop = backdropRef.current;
+    if (!sheet || dragDismissingRef.current) return;
+    dragDismissingRef.current = true;
+
+    const sheetH = sheet.offsetHeight || 640;
+    const remaining = Math.max(1, sheetH - fromY);
+    const v0 = Math.max(0, velocity); // px/ms
+    let duration: number;
+    let easing: string;
+    if (v0 > 0.05 || fromY > 0) {
+      const vAvg = Math.max(v0 * 1.15, 1.6);
+      duration = Math.round(Math.min(320, Math.max(170, remaining / vAvg)));
+      // cubic-bezier 初始斜率 = y1 / x1 ≈ 松手速度对应的归一化速度
+      const slope = (v0 * duration) / remaining;
+      const x1 = 0.25;
+      const y1 = Math.min(1, x1 * slope);
+      easing = `cubic-bezier(${x1}, ${y1.toFixed(3)}, 0.55, 1)`;
+    } else {
+      duration = 260;
+      easing = 'cubic-bezier(0.32, 0.72, 0, 1)';
+    }
+
+    sheet.style.transition = 'none';
+    sheet.style.pointerEvents = 'none';
+    sheet.style.transform = 'translate3d(0, 100%, 0)';
+    const anim = sheet.animate([{ transform: `translate3d(0, ${fromY}px, 0)` }, { transform: 'translate3d(0, 100%, 0)' }], {
+      duration,
+      easing,
+    });
+    if (backdrop) {
+      const fromOpacity = backdrop.style.opacity || '1';
+      backdrop.style.transition = 'none';
+      backdrop.style.pointerEvents = 'none';
+      backdrop.style.opacity = '0';
+      backdrop.animate([{ opacity: fromOpacity }, { opacity: 0 }], { duration: Math.round(duration * 0.9), easing: 'linear' });
+    }
+    const done = () => closeEntryRef.current();
+    anim.finished.then(done, done);
+  }, []);
   const exitTimerRef = useRef<number | undefined>(undefined);
   const focusTimerRef = useRef<number | undefined>(undefined);
   const prevFocusedRef = useRef<HTMLElement | null>(null);
@@ -320,7 +367,8 @@ export default function EntrySheet() {
       backdrop.style.opacity = '0';
     }
 
-    const waitMs = dragDismissingRef.current ? 225 : 260;
+    // 手动关闭时面板已在屏幕外（动画结束才会走到这里），立即隐藏
+    const waitMs = dragDismissingRef.current ? 0 : 260;
     exitTimerRef.current = window.setTimeout(() => {
       exitTimerRef.current = undefined;
       dragDismissingRef.current = false;
@@ -346,11 +394,14 @@ export default function EntrySheet() {
       velocity: number;
       active: boolean;
       locked: 'none' | 'v' | 'h';
+      /** 面板当前实际位移（含上拉阻尼） */
+      curY: number;
     };
     let s: DragState | null = null;
 
     const applyDrag = (dy: number) => {
       const y = dy >= 0 ? dy : -(18 * -dy) / (-dy + 80);
+      if (s) s.curY = y;
       sheet.style.transition = 'none';
       sheet.style.transform = `translate3d(0, ${y}px, 0)`;
       if (backdropRef.current && dy >= 0) {
@@ -369,15 +420,8 @@ export default function EntrySheet() {
       const shouldClose = dy > 92 || (cur.velocity > 0.42 && dy > 24);
       if (shouldClose) {
         navigator.vibrate?.(6);
-        dragDismissingRef.current = true;
-        // 直接从当前手指位置与当前遮罩透明度平滑收尾至屏幕外，零重渲染、零闪暗
-        sheet.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)';
-        sheet.style.transform = 'translate3d(0, 100%, 0)';
-        if (backdropRef.current) {
-          backdropRef.current.style.transition = 'opacity 0.2s ease-out';
-          backdropRef.current.style.opacity = '0';
-        }
-        closeEntryRef.current();
+        // 从当前位置、以松手速度无缝接续退场；React 状态在面板离开屏幕后才更新
+        dismiss(Math.max(0, cur.curY), cur.velocity);
       } else {
         sheet.style.transition = 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
         sheet.style.transform = 'translate3d(0, 0, 0)';
@@ -395,7 +439,7 @@ export default function EntrySheet() {
       if (dragDismissingRef.current || e.touches.length !== 1 || isInteractive(e.target)) return;
       const t = e.touches[0];
       const now = performance.now();
-      s = { startY: t.clientY, startX: t.clientX, lastY: t.clientY, lastTime: now, velocity: 0, active: false, locked: 'none' };
+      s = { startY: t.clientY, startX: t.clientX, lastY: t.clientY, lastTime: now, velocity: 0, active: false, locked: 'none', curY: 0 };
     };
 
     const onTouchMove = (e: TouchEvent) => {
@@ -434,8 +478,10 @@ export default function EntrySheet() {
 
     const onMouseDown = (e: MouseEvent) => {
       if (dragDismissingRef.current || e.button !== 0 || isInteractive(e.target)) return;
+      // 阻止原生文本选择 / 拖拽手势：否则浏览器会吞掉后续 mousemove / mouseup，桌面端拖动卡住
+      e.preventDefault();
       const now = performance.now();
-      s = { startY: e.clientY, startX: e.clientX, lastY: e.clientY, lastTime: now, velocity: 0, active: true, locked: 'v' };
+      s = { startY: e.clientY, startX: e.clientX, lastY: e.clientY, lastTime: now, velocity: 0, active: true, locked: 'v', curY: 0 };
 
       const onMouseMove = (ev: MouseEvent) => {
         if (!s) return;
@@ -713,7 +759,7 @@ export default function EntrySheet() {
         flashKey('=');
         submitRef.current();
       }
-      else if (ev.key === 'Escape') closeEntry();
+      else if (ev.key === 'Escape') dismiss();
       else return;
       ev.preventDefault();
     };
@@ -742,7 +788,7 @@ export default function EntrySheet() {
         aria-hidden="true"
         className="fixed inset-x-0 top-0 z-50 h-[100lvh] touch-none bg-black/34"
         style={{ willChange: 'opacity', pointerEvents: entry.open ? 'auto' : 'none' }}
-        onClick={closeEntry}
+        onClick={() => dismiss()}
       />
       <div
         ref={sheetRef}
@@ -781,7 +827,7 @@ export default function EntrySheet() {
               <div className="mb-2.5 flex items-center justify-between gap-3">
                 <button
                   type="button"
-                  onClick={closeEntry}
+                  onClick={() => dismiss()}
                   className="glass-tile grid size-11 place-items-center rounded-full transition-transform active:scale-90"
                   aria-label="关闭"
                 >
