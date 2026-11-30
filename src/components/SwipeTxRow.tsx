@@ -1,9 +1,14 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Trash2 } from 'lucide-react';
 
-const ACTION_WIDTH = 82;
-const OPEN_THRESHOLD = 48;
+const ACTION_WIDTH = 84;
 const MAX_OVERPULL = 36;
+const ACTION_MAX_WIDTH = ACTION_WIDTH + MAX_OVERPULL;
+const OPEN_THRESHOLD = 40;
+const CLOSE_DELTA = 18;
+const TRANSITION_ROW = 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease-out';
+const TRANSITION_ACTION = 'clip-path 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease-out';
+const TRANSITION_ICON = 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)';
 
 interface Props {
   canDelete: boolean;
@@ -14,162 +19,317 @@ interface Props {
   children: ReactNode;
 }
 
+interface DragSession {
+  startX: number;
+  startY: number;
+  base: number;
+  lock: 'none' | 'h' | 'v';
+  startTime: number;
+  lastX: number;
+  lastTime: number;
+  velocity: number;
+  moved: boolean;
+}
+
 /**
- * 稳健防误触的左滑删除列表项：
- * - 明确横向左滑（>48px）停靠露出「删除」按钮，超拉仅柔和阻尼回弹，松手绝不自动删除
- * - 需手动点击「删除」按钮才执行平滑飞出删除，彻底避免误触误删
- * - 更严格的横向手势锁定，与纵向列表滚动隔离，闭合态零透红
+ * 原生级 120fps 左滑删除列表项：
+ * - 非被动 touchmove 在锁定横向后 e.preventDefault()，彻底杜绝 iOS/Android 滚动器中途抢手势导致按钮消失
+ * - 拖动全程通过 ref 直接更新 GPU transform/opacity（零 React 重渲染、零 width 回流）
+ * - 仅停靠露出「删除」按钮，超拉柔和阻尼回弹，必须点击「删除」才执行删除，防误触
  */
 export default function SwipeTxRow({ canDelete, isOpen, onOpenChange, onTap, onDelete, children }: Props) {
-  const [offset, setOffset] = useState(isOpen ? -ACTION_WIDTH : 0);
-  const [dragging, setDragging] = useState(false);
   const [exiting, setExiting] = useState(false);
 
-  const startRef = useRef<{
-    x: number;
-    y: number;
-    base: number;
-    lock: 'none' | 'h' | 'v';
-    t: number;
-  } | null>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const actionRef = useRef<HTMLDivElement>(null);
+  const iconRef = useRef<HTMLSpanElement>(null);
+
+  const offsetRef = useRef(isOpen ? -ACTION_WIDTH : 0);
+  const draggingRef = useRef(false);
+  const exitingRef = useRef(false);
+  const isOpenRef = useRef(isOpen);
+  const canDeleteRef = useRef(canDelete);
+  const onOpenChangeRef = useRef(onOpenChange);
+  const dragRef = useRef<DragSession | null>(null);
   const suppressClickRef = useRef(false);
 
-  useEffect(() => {
-    if (!dragging && !exiting) setOffset(isOpen ? -ACTION_WIDTH : 0);
-  }, [isOpen, dragging, exiting]);
+  isOpenRef.current = isOpen;
+  canDeleteRef.current = canDelete;
+  onOpenChangeRef.current = onOpenChange;
 
-  const triggerDelete = () => {
-    if (exiting) return;
-    navigator.vibrate?.(10);
-    setExiting(true);
-    setDragging(false);
-    // 先水平轻盈滑出，随后由父级 AnimatePresence 平滑收拢高度
-    setOffset(-420);
-    onOpenChange(false);
-    window.setTimeout(() => onDelete(), 120);
-  };
+  const applyVisual = useCallback((x: number, animate: boolean, isExiting = false) => {
+    offsetRef.current = x;
+    const pull = Math.max(0, -x);
+    const opacity = isExiting ? 0 : Math.min(1, pull / 16);
+    const scale = 0.8 + Math.min(1, pull / ACTION_WIDTH) * 0.2;
 
-  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!canDelete || exiting) return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    startRef.current = {
-      x: e.clientX,
-      y: e.clientY,
-      base: isOpen ? -ACTION_WIDTH : 0,
-      lock: 'none',
-      t: performance.now(),
-    };
-  };
-
-  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const s = startRef.current;
-    if (!s || exiting) return;
-    const dx = e.clientX - s.x;
-    const dy = e.clientY - s.y;
-
-    if (s.lock === 'none') {
-      if (Math.hypot(dx, dy) < 12) return;
-      // 要求明显偏向水平才锁定横向滑动，避免斜向滚动列表时误拉出删除栏
-      if (Math.abs(dx) < Math.abs(dy) * 1.35) {
-        s.lock = 'v';
-        return;
-      }
-      s.lock = 'h';
-      setDragging(true);
-      try {
-        e.currentTarget.setPointerCapture(e.pointerId);
-      } catch {
-        /* ignore */
-      }
+    const row = rowRef.current;
+    if (row) {
+      row.style.transition = animate ? TRANSITION_ROW : 'none';
+      row.style.transform = `translate3d(${x}px, 0, 0)`;
+      if (isExiting) row.style.opacity = '0';
     }
 
-    if (s.lock !== 'h') return;
-    let next = s.base + dx;
+    const action = actionRef.current;
+    if (action) {
+      const clipLeft = Math.max(0, ACTION_MAX_WIDTH - pull);
+      action.style.transition = animate ? TRANSITION_ACTION : 'none';
+      action.style.clipPath = isExiting ? 'inset(0 0 0 0)' : `inset(0 0 0 ${clipLeft}px)`;
+      action.style.opacity = String(opacity);
+      action.style.pointerEvents = !isExiting && pull >= ACTION_WIDTH * 0.65 ? 'auto' : 'none';
+    }
+
+    const icon = iconRef.current;
+    if (icon) {
+      icon.style.transition = animate ? TRANSITION_ICON : 'none';
+      icon.style.transform = `scale(${scale})`;
+    }
+  }, []);
+
+  // 同步外部 isOpen 状态（如滑开另一行时，当前行平滑收拢）
+  useEffect(() => {
+    if (!draggingRef.current && !exitingRef.current) {
+      applyVisual(isOpen ? -ACTION_WIDTH : 0, true);
+    }
+  }, [isOpen, applyVisual]);
+
+  // 初始位置（无过渡）
+  useEffect(() => {
+    applyVisual(isOpenRef.current ? -ACTION_WIDTH : 0, false);
+  }, [applyVisual]);
+
+  const computeOffset = (base: number, dx: number) => {
+    let next = base + dx;
     if (next > 0) {
-      next = next * 0.14;
+      next = 0;
     } else if (next < -ACTION_WIDTH) {
       const extra = -(next + ACTION_WIDTH);
-      next = -ACTION_WIDTH - Math.min(MAX_OVERPULL, extra * 0.22);
+      // 柔和渐近阻尼：越拉越稳，绝不自动删除
+      next = -ACTION_WIDTH - (MAX_OVERPULL * extra) / (extra + 90);
     }
-    setOffset(next);
+    return next;
   };
 
-  const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    const s = startRef.current;
-    startRef.current = null;
-    if (!s || s.lock !== 'h' || exiting) return;
+  const settleDrag = useCallback(
+    (s: DragSession, endX: number) => {
+      draggingRef.current = false;
+      if (s.moved) {
+        suppressClickRef.current = true;
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 120);
+      }
 
-    setDragging(false);
-    suppressClickRef.current = true;
-    window.setTimeout(() => {
-      suppressClickRef.current = false;
-    }, 80);
+      const dx = endX - s.startX;
+      const totalDt = Math.max(1, performance.now() - s.startTime);
+      const v = s.velocity !== 0 ? s.velocity : dx / totalDt;
+      const current = offsetRef.current;
 
-    const dx = e.clientX - s.x;
-    const dt = Math.max(1, performance.now() - s.t);
-    const velocity = dx / dt;
-    const rawNext = s.base + dx;
+      let shouldOpen: boolean;
+      if (s.base < 0) {
+        // 已展开态：向右拖出一定距离或轻弹即关闭，否则保持稳固展开
+        shouldOpen = !(dx > CLOSE_DELTA || v > 0.28 || current > -(ACTION_WIDTH - CLOSE_DELTA));
+      } else {
+        // 闭合态：左滑超过阈值，或干脆的向左轻扫即停靠展开
+        shouldOpen = current <= -OPEN_THRESHOLD || (v < -0.35 && dx < -18);
+      }
 
-    // 仅控制展开或收起删除按钮，绝不在松手时直接删除
-    const shouldOpen = rawNext < -OPEN_THRESHOLD || (velocity < -0.55 && dx < -24);
-    setOffset(shouldOpen ? -ACTION_WIDTH : 0);
-    onOpenChange(shouldOpen);
+      applyVisual(shouldOpen ? -ACTION_WIDTH : 0, true);
+      if (shouldOpen !== isOpenRef.current) {
+        onOpenChangeRef.current(shouldOpen);
+      }
+    },
+    [applyVisual],
+  );
+
+  // 原生非被动 touch 事件：锁定水平滑动后立刻 preventDefault()，彻底避免 iOS Safari 中途 cancel
+  useEffect(() => {
+    const el = rowRef.current;
+    if (!el) return;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (!canDeleteRef.current || exitingRef.current) return;
+      if (e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const now = performance.now();
+      dragRef.current = {
+        startX: touch.clientX,
+        startY: touch.clientY,
+        base: offsetRef.current,
+        lock: 'none',
+        startTime: now,
+        lastX: touch.clientX,
+        lastTime: now,
+        velocity: 0,
+        moved: false,
+      };
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const s = dragRef.current;
+      if (!s || exitingRef.current || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const dx = touch.clientX - s.startX;
+      const dy = touch.clientY - s.startY;
+
+      if (s.lock === 'none') {
+        if (Math.hypot(dx, dy) < 8) return;
+        // 闭合态向右滑直接放行（不抢 iOS 边缘右滑返回与纵向滚动）
+        if (s.base === 0 && dx > 0) {
+          s.lock = 'v';
+          return;
+        }
+        // 偏纵向则交给原生列表滚动
+        if (Math.abs(dy) > Math.abs(dx) * 0.9) {
+          s.lock = 'v';
+          return;
+        }
+        s.lock = 'h';
+        s.moved = true;
+        draggingRef.current = true;
+      }
+
+      if (s.lock !== 'h') return;
+      // 关键：锁定水平滑动后阻止默认滚动，防止浏览器中途接管并取消手势
+      if (e.cancelable) e.preventDefault();
+
+      const now = performance.now();
+      const dt = now - s.lastTime;
+      if (dt > 0) {
+        const instV = (touch.clientX - s.lastX) / dt;
+        s.velocity = s.velocity * 0.4 + instV * 0.6;
+        s.lastX = touch.clientX;
+        s.lastTime = now;
+      }
+
+      applyVisual(computeOffset(s.base, dx), false);
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      const s = dragRef.current;
+      dragRef.current = null;
+      if (!s || s.lock !== 'h' || exitingRef.current) return;
+      const endX = e.changedTouches[0]?.clientX ?? s.lastX;
+      settleDrag(s, endX);
+    };
+
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd, { passive: true });
+    el.addEventListener('touchcancel', onTouchEnd, { passive: true });
+
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, [applyVisual, settleDrag]);
+
+  // 桌面端鼠标左键拖拽兼容
+  const onMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!canDelete || exiting || e.button !== 0) return;
+    const now = performance.now();
+    const s: DragSession = {
+      startX: e.clientX,
+      startY: e.clientY,
+      base: offsetRef.current,
+      lock: 'none',
+      startTime: now,
+      lastX: e.clientX,
+      lastTime: now,
+      velocity: 0,
+      moved: false,
+    };
+    dragRef.current = s;
+
+    const onMouseMove = (ev: MouseEvent) => {
+      const dx = ev.clientX - s.startX;
+      const dy = ev.clientY - s.startY;
+      if (s.lock === 'none') {
+        if (Math.hypot(dx, dy) < 8) return;
+        if (s.base === 0 && dx > 0) {
+          s.lock = 'v';
+          return;
+        }
+        if (Math.abs(dy) > Math.abs(dx)) {
+          s.lock = 'v';
+          return;
+        }
+        s.lock = 'h';
+        s.moved = true;
+        draggingRef.current = true;
+      }
+      if (s.lock !== 'h') return;
+      const t = performance.now();
+      const dt = t - s.lastTime;
+      if (dt > 0) {
+        s.velocity = s.velocity * 0.4 + ((ev.clientX - s.lastX) / dt) * 0.6;
+        s.lastX = ev.clientX;
+        s.lastTime = t;
+      }
+      applyVisual(computeOffset(s.base, dx), false);
+    };
+
+    const onMouseUp = (ev: MouseEvent) => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+      const cur = dragRef.current;
+      dragRef.current = null;
+      if (!cur || cur.lock !== 'h' || exitingRef.current) return;
+      settleDrag(cur, ev.clientX);
+    };
+
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
   };
 
-  const cancelDrag = () => {
-    const s = startRef.current;
-    startRef.current = null;
-    if (!s || exiting) return;
-    setDragging(false);
-    setOffset(isOpen ? -ACTION_WIDTH : 0);
+  const triggerDelete = () => {
+    if (exitingRef.current) return;
+    exitingRef.current = true;
+    setExiting(true);
+    navigator.vibrate?.(10);
+    applyVisual(-420, true, true);
+    onOpenChange(false);
+    window.setTimeout(() => onDelete(), 140);
   };
 
   const handleClick = () => {
-    if (suppressClickRef.current || exiting) return;
-    if (isOpen) {
+    if (suppressClickRef.current || exitingRef.current) return;
+    if (isOpenRef.current) {
       onOpenChange(false);
       return;
     }
     onTap();
   };
 
-  const pull = Math.max(0, -offset);
-  const reveal = Math.min(1, pull / 36);
-  const actionWidth = Math.max(ACTION_WIDTH, pull);
-  const iconScale = 0.78 + Math.min(1, pull / ACTION_WIDTH) * 0.22;
-
   return (
     <div className="relative overflow-hidden">
-      {/* 右侧删除动作区：闭合态完全隐藏零透红，需点击确认删除 */}
+      {/* 右侧固定宽度删除动作区：通过 clip-path 精准贴合行右边缘露出，不透底、零 width 回流、零闪烁 */}
       {canDelete && (
         <div
-          className="absolute inset-y-0 right-0 flex items-stretch"
+          ref={actionRef}
+          aria-hidden={!isOpen}
+          className="absolute inset-y-0 right-0 flex w-[120px] items-stretch justify-end bg-gradient-to-br from-[#d62452] to-[#b5183f]"
           style={{
-            width: exiting ? '100%' : actionWidth,
-            opacity: exiting ? 0 : reveal,
-            visibility: reveal > 0.02 || exiting ? 'visible' : 'hidden',
-            transition: dragging
-              ? 'none'
-              : 'width 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease-out',
+            opacity: 0,
+            clipPath: `inset(0 0 0 ${ACTION_MAX_WIDTH}px)`,
+            pointerEvents: 'none',
+            willChange: 'clip-path, opacity',
           }}
         >
           <button
             type="button"
+            tabIndex={isOpen ? 0 : -1}
             disabled={exiting}
             onClick={(e) => {
               e.stopPropagation();
               triggerDelete();
             }}
             aria-label="删除这笔账"
-            className="flex w-full items-center justify-center gap-1 bg-gradient-to-br from-[#d62452] to-[#b5183f] text-xs font-semibold text-white transition-colors duration-150 active:brightness-95"
+            className="flex w-[84px] items-center justify-center text-xs font-semibold text-white active:brightness-95"
           >
-            <span
-              className="flex flex-col items-center gap-0.5"
-              style={{
-                transform: `scale(${iconScale})`,
-                transition: dragging ? 'transform 0.12s ease-out' : 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)',
-              }}
-            >
+            <span ref={iconRef} className="flex flex-col items-center gap-0.5" style={{ willChange: 'transform' }}>
               <Trash2 size={16} aria-hidden="true" />
               <span>删除</span>
             </span>
@@ -179,21 +339,10 @@ export default function SwipeTxRow({ canDelete, isOpen, onOpenChange, onTap, onD
 
       {/* 前景内容行 */}
       <div
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={finishDrag}
-        onPointerCancel={cancelDrag}
+        ref={rowRef}
+        onMouseDown={onMouseDown}
         onClick={handleClick}
-        style={{
-          touchAction: canDelete ? 'pan-y' : 'auto',
-          transform: `translate3d(${offset}px, 0, 0)`,
-          opacity: exiting ? 0 : 1,
-          transition: dragging
-            ? 'none'
-            : exiting
-              ? 'transform 0.22s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.16s ease-out'
-              : 'transform 0.26s cubic-bezier(0.22, 1, 0.36, 1)',
-        }}
+        style={{ touchAction: canDelete ? 'pan-y' : 'auto', willChange: 'transform' }}
         className="relative flex w-full cursor-pointer items-center gap-3 px-3.5 py-3 text-left select-none"
       >
         {children}
