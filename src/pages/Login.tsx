@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { m, AnimatePresence } from 'motion/react';
 import { ArrowRight, CloudOff, Eye, EyeOff, House, KeyRound, LoaderCircle, LockKeyhole, ShieldCheck, Smile, Ticket, UserRound, Users } from 'lucide-react';
 import { api } from '../api';
-import { useStore } from '../store';
+import { clearLogoutIntent, redirectTarget, useStore } from '../store';
 import { Segmented } from '../components/ui';
 import { BrandAnchor } from '../components/Brand';
 
@@ -36,8 +36,13 @@ function Field({ icon, children }: { icon: ReactNode; children: ReactNode }) {
 export default function Login() {
   const [params] = useSearchParams();
   const invite = params.get('invite') ?? '';
-  const { refreshSession, toast } = useStore();
+  const { refreshSession, toast, sessionResolved } = useStore();
   const navigate = useNavigate();
+  const location = useLocation();
+
+  useEffect(() => {
+    clearLogoutIntent();
+  }, []);
   const [mode, setMode] = useState<'login' | 'register'>(invite ? 'register' : 'login');
   const [familyMode, setFamilyMode] = useState<'create' | 'join'>(invite ? 'join' : 'create');
   const [requireCreatePasscode, setRequireCreatePasscode] = useState(false);
@@ -75,7 +80,7 @@ export default function Login() {
         });
       }
       await refreshSession();
-      navigate('/', { replace: true });
+      navigate(redirectTarget(location.state), { replace: true });
     } catch (err) {
       toast((err as Error).message);
     } finally {
@@ -109,174 +114,179 @@ export default function Login() {
         ))}
       />
 
-      <form
-        onSubmit={submit}
-        className="hero-ledger login-rise mt-8 w-full space-y-3 rounded-[30px] p-5"
-        style={{ ['--i' as string]: 0 }}
-      >
-        <Segmented
-          layoutId="auth-mode"
-          surface="tile"
-          ariaLabel="登录或注册"
-          value={mode}
-          onChange={setMode}
-          options={[
-            { value: 'login', label: '登录' },
-            { value: 'register', label: '注册' },
-          ]}
-        />
-
-        <div>
-          <label htmlFor="login-username" className="sr-only">
-            用户名
-          </label>
-          <Field icon={<UserRound size={17} />}>
-            <input
-              id="login-username"
-              className="glass-input"
-              placeholder="用户名（支持中文/字母/数字）"
-              autoComplete="username"
-              maxLength={20}
-              value={form.username}
-              onChange={set('username')}
-              required
+      {/* 首次会话校验完成前只显示品牌（与静态启动壳一致）：凭 Cookie 打开深链接时直达目标页，不闪现登录表单 */}
+      {sessionResolved && (
+        <>
+          <form
+            onSubmit={submit}
+            className="hero-ledger login-rise mt-8 w-full space-y-3 rounded-[30px] p-5"
+            style={{ ['--i' as string]: 0 }}
+          >
+            <Segmented
+              layoutId="auth-mode"
+              surface="tile"
+              ariaLabel="登录或注册"
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: 'login', label: '登录' },
+                { value: 'register', label: '注册' },
+              ]}
             />
-          </Field>
-        </div>
-        <div>
-          <label htmlFor="login-password" className="sr-only">
-            密码
-          </label>
-          <Field icon={<LockKeyhole size={17} />}>
-            <input
-              id="login-password"
-              className="glass-input !pr-12"
-              type={showPwd ? 'text' : 'password'}
-              placeholder="密码（至少 6 位）"
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              value={form.password}
-              onChange={set('password')}
-              required
-            />
-            <button
-              type="button"
-              onClick={() => setShowPwd((v) => !v)}
-              aria-label={showPwd ? '隐藏密码' : '显示密码'}
-              aria-pressed={showPwd}
-              className="absolute top-1/2 right-0.5 grid size-11 -translate-y-1/2 place-items-center rounded-full text-muted transition-colors hover:text-fg"
-            >
-              {showPwd ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
-            </button>
-          </Field>
-        </div>
 
-        <AnimatePresence initial={false}>
-          {mode === 'register' && (
-            <m.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-              className="space-y-3 overflow-hidden"
-            >
-              <div>
-                <label htmlFor="register-nickname" className="sr-only">
-                  昵称
-                </label>
-                <Field icon={<Smile size={17} />}>
-                  <input id="register-nickname" className="glass-input" placeholder="昵称（家人看到的名字）" value={form.nickname} onChange={set('nickname')} required maxLength={12} />
-                </Field>
-              </div>
-              <Segmented
-                layoutId="family-mode"
-                surface="tile"
-                ariaLabel="创建或加入家庭"
-                value={familyMode}
-                onChange={setFamilyMode}
-                options={[
-                  { value: 'create', label: '创建家庭' },
-                  { value: 'join', label: '加入家庭' },
-                ]}
-              />
-              {familyMode === 'create' ? (
-                <>
+            <div>
+              <label htmlFor="login-username" className="sr-only">
+                用户名
+              </label>
+              <Field icon={<UserRound size={17} />}>
+                <input
+                  id="login-username"
+                  className="glass-input"
+                  placeholder="用户名（支持中文/字母/数字）"
+                  autoComplete="username"
+                  maxLength={20}
+                  value={form.username}
+                  onChange={set('username')}
+                  required
+                />
+              </Field>
+            </div>
+            <div>
+              <label htmlFor="login-password" className="sr-only">
+                密码
+              </label>
+              <Field icon={<LockKeyhole size={17} />}>
+                <input
+                  id="login-password"
+                  className="glass-input !pr-12"
+                  type={showPwd ? 'text' : 'password'}
+                  placeholder="密码（至少 6 位）"
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                  value={form.password}
+                  onChange={set('password')}
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPwd((v) => !v)}
+                  aria-label={showPwd ? '隐藏密码' : '显示密码'}
+                  aria-pressed={showPwd}
+                  className="absolute top-1/2 right-0.5 grid size-11 -translate-y-1/2 place-items-center rounded-full text-muted transition-colors hover:text-fg"
+                >
+                  {showPwd ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
+                </button>
+              </Field>
+            </div>
+
+            <AnimatePresence initial={false}>
+              {mode === 'register' && (
+                <m.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+                  className="space-y-3 overflow-hidden"
+                >
                   <div>
-                    <label htmlFor="register-family" className="sr-only">
-                      家庭名称
+                    <label htmlFor="register-nickname" className="sr-only">
+                      昵称
                     </label>
-                    <Field icon={<House size={17} />}>
-                      <input id="register-family" className="glass-input" placeholder="家庭名称，如：温馨小家" value={form.familyName} onChange={set('familyName')} required maxLength={20} />
+                    <Field icon={<Smile size={17} />}>
+                      <input id="register-nickname" className="glass-input" placeholder="昵称（家人看到的名字）" value={form.nickname} onChange={set('nickname')} required maxLength={12} />
                     </Field>
                   </div>
-                  {requireCreatePasscode && (
+                  <Segmented
+                    layoutId="family-mode"
+                    surface="tile"
+                    ariaLabel="创建或加入家庭"
+                    value={familyMode}
+                    onChange={setFamilyMode}
+                    options={[
+                      { value: 'create', label: '创建家庭' },
+                      { value: 'join', label: '加入家庭' },
+                    ]}
+                  />
+                  {familyMode === 'create' ? (
+                    <>
+                      <div>
+                        <label htmlFor="register-family" className="sr-only">
+                          家庭名称
+                        </label>
+                        <Field icon={<House size={17} />}>
+                          <input id="register-family" className="glass-input" placeholder="家庭名称，如：温馨小家" value={form.familyName} onChange={set('familyName')} required maxLength={20} />
+                        </Field>
+                      </div>
+                      {requireCreatePasscode && (
+                        <div>
+                          <label htmlFor="register-passcode" className="sr-only">
+                            建家口令
+                          </label>
+                          <Field icon={<KeyRound size={17} />}>
+                            <input
+                              id="register-passcode"
+                              className="glass-input"
+                              type="password"
+                              placeholder="建家口令（防止陌生人创建家庭）"
+                              value={form.createPasscode}
+                              onChange={set('createPasscode')}
+                              required
+                            />
+                          </Field>
+                        </div>
+                      )}
+                    </>
+                  ) : (
                     <div>
-                      <label htmlFor="register-passcode" className="sr-only">
-                        建家口令
+                      <label htmlFor="register-invite" className="sr-only">
+                        6 位邀请码
                       </label>
-                      <Field icon={<KeyRound size={17} />}>
+                      <Field icon={<Ticket size={17} />}>
                         <input
-                          id="register-passcode"
-                          className="glass-input"
-                          type="password"
-                          placeholder="建家口令（防止陌生人创建家庭）"
-                          value={form.createPasscode}
-                          onChange={set('createPasscode')}
+                          id="register-invite"
+                          className="glass-input uppercase tracking-[0.3em]"
+                          placeholder="6 位邀请码"
+                          value={form.inviteCode}
+                          onChange={set('inviteCode')}
                           required
+                          maxLength={6}
                         />
                       </Field>
                     </div>
                   )}
+                </m.div>
+              )}
+            </AnimatePresence>
+
+            <button type="submit" disabled={busy} className="btn-primary flex h-12 w-full items-center justify-center gap-1.5 text-base">
+              {busy ? (
+                <>
+                  <LoaderCircle size={18} aria-hidden="true" className="animate-spin" />
+                  请稍候…
                 </>
               ) : (
-                <div>
-                  <label htmlFor="register-invite" className="sr-only">
-                    6 位邀请码
-                  </label>
-                  <Field icon={<Ticket size={17} />}>
-                    <input
-                      id="register-invite"
-                      className="glass-input uppercase tracking-[0.3em]"
-                      placeholder="6 位邀请码"
-                      value={form.inviteCode}
-                      onChange={set('inviteCode')}
-                      required
-                      maxLength={6}
-                    />
-                  </Field>
-                </div>
+                <>
+                  {mode === 'login' ? '登录' : '注册并进入'}
+                  <ArrowRight size={18} aria-hidden="true" className="btn-arrow" />
+                </>
               )}
-            </m.div>
-          )}
-        </AnimatePresence>
+            </button>
+          </form>
 
-        <button type="submit" disabled={busy} className="btn-primary flex h-12 w-full items-center justify-center gap-1.5 text-base">
-          {busy ? (
-            <>
-              <LoaderCircle size={18} aria-hidden="true" className="animate-spin" />
-              请稍候…
-            </>
-          ) : (
-            <>
-              {mode === 'login' ? '登录' : '注册并进入'}
-              <ArrowRight size={18} aria-hidden="true" className="btn-arrow" />
-            </>
-          )}
-        </button>
-      </form>
-
-      {/* 产品特性一览：轻量文字 + 图标，延后浮现 */}
-      <ul
-        role="list"
-        className="login-rise mt-auto flex items-center justify-center gap-4 pt-8 pb-4 text-[11px] text-muted"
-        style={{ ['--i' as string]: 3 }}
-      >
-        {FEATURES.map(({ Icon, label }) => (
-          <li key={label} className="flex items-center gap-1">
-            <Icon size={13} aria-hidden="true" className="text-accent" />
-            {label}
-          </li>
-        ))}
-      </ul>
+          {/* 产品特性一览：轻量文字 + 图标，延后浮现 */}
+          <ul
+            role="list"
+            className="login-rise mt-auto flex items-center justify-center gap-4 pt-8 pb-4 text-[11px] text-muted"
+            style={{ ['--i' as string]: 3 }}
+          >
+            {FEATURES.map(({ Icon, label }) => (
+              <li key={label} className="flex items-center gap-1">
+                <Icon size={13} aria-hidden="true" className="text-accent" />
+                {label}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </main>
   );
 }

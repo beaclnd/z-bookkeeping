@@ -26,6 +26,8 @@ type Theme = 'light' | 'dark';
 interface Store {
   session: Session | null;
   loading: boolean;
+  /** 首次会话校验是否已完成（有本地缓存会话时视为已完成） */
+  sessionResolved: boolean;
   refreshSession: () => Promise<void>;
   patchUser: (patch: Partial<User>) => void;
   logout: () => Promise<void>;
@@ -58,6 +60,23 @@ interface Store {
   rememberNote: (categoryId: number, note: string) => void;
 }
 
+/**
+ * 主动退出登录标记：路由守卫据此决定跳转登录页时是否记住来源页面。
+ * 主动退出后重新登录应回到首页，而会话过期 / 冷启动深链接则应回到原页面。
+ */
+let logoutIntent = false;
+export const isLogoutIntent = () => logoutIntent;
+export const clearLogoutIntent = () => {
+  logoutIntent = false;
+};
+
+/** 读取路由 state 中记录的来源页面，返回安全的站内回跳地址 */
+export function redirectTarget(state: unknown) {
+  const from = (state as { from?: { pathname?: string; search?: string; hash?: string } } | null)?.from;
+  if (!from?.pathname || !from.pathname.startsWith('/') || from.pathname.startsWith('/login')) return '/';
+  return `${from.pathname}${from.search ?? ''}${from.hash ?? ''}`;
+}
+
 const Ctx = createContext<Store | null>(null);
 
 export function useStore() {
@@ -69,6 +88,7 @@ export function useStore() {
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(() => readCachedSession());
   const [loading, setLoading] = useState(false);
+  const [sessionResolved, setSessionResolved] = useState(() => Boolean(readCachedSession()));
   const [categories, setCategories] = useState<Category[]>(() => readCachedCategories());
   const [version, setVersion] = useState(0);
   const [month, setMonth] = useState(thisMonth());
@@ -291,6 +311,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       } finally {
         setLoading(false);
+        setSessionResolved(true);
         refreshInFlightRef.current = null;
       }
     })();
@@ -368,9 +389,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const value: Store = {
     session,
     loading,
+    sessionResolved,
     refreshSession,
     patchUser,
     logout: async () => {
+      logoutIntent = true;
       await api('/auth/logout', 'POST').catch(() => {});
       clearUserCaches();
       setSession(null);

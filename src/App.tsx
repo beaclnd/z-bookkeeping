@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
-import { useStore } from './store';
+import { isLogoutIntent, redirectTarget, useStore } from './store';
 import Background from './components/Background';
 import { Skeleton } from './components/ui';
 import Login from './pages/Login';
@@ -93,7 +93,8 @@ function Protected() {
     };
   }, []);
 
-  if (!session) return <Navigate to="/login" replace />;
+  // 记住来源页面（含查询参数），登录或会话校验通过后回到这里；主动退出登录除外
+  if (!session) return <Navigate to="/login" replace state={isLogoutIntent() ? undefined : { from: location }} />;
   return (
     <>
       <main className="mx-auto min-h-lvh max-w-md px-4 pt-safe pb-nav-safe">
@@ -113,7 +114,8 @@ function Protected() {
 
 function PublicOnly({ children }: { children: React.ReactNode }) {
   const { session } = useStore();
-  if (session) return <Navigate to="/" replace />;
+  const location = useLocation();
+  if (session) return <Navigate to={redirectTarget(location.state)} replace />;
   return <>{children}</>;
 }
 
