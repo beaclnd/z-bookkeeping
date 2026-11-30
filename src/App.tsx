@@ -63,6 +63,8 @@ function Protected() {
         })
         .catch(() => {});
       loadSaveBurst().catch(() => {});
+      // 明细页也要预取：从统计 / 家庭等深链接冷启动时，首次切回明细不再等待网络加载分包
+      loadHome().catch(() => {});
       loadFamily().catch(() => {});
       loadMe().catch(() => {});
       if (!isConstrained) loadStats().catch(() => {});
@@ -104,10 +106,12 @@ function Protected() {
           </div>
         </Suspense>
       </main>
+      {/* 底栏与记账面板必须各自独立的 Suspense 边界：面板懒加载首次挂载时会挂起一次，
+          若共用边界，React 会把已显示的底栏一并隐藏为 fallback，造成「底栏消失再出现」 */}
       <Suspense fallback={null}>
         <BottomNav />
-        {(sheetMounted || entry.open) && <EntrySheet />}
       </Suspense>
+      <Suspense fallback={null}>{(sheetMounted || entry.open) && <EntrySheet />}</Suspense>
     </>
   );
 }

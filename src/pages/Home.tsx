@@ -20,9 +20,13 @@ import {
 } from '../components/ui';
 import { Sparkline } from '../components/charts';
 import SwipeTxRow from '../components/SwipeTxRow';
+import MonthSwipe from '../components/MonthSwipe';
 import type { Transaction, TransactionsResponse } from '../types';
 
 type DisplayTx = (Transaction & { pending?: false }) | (PendingTx & { id: string; pending: true });
+
+/** 入场时参与交错动画的日分组数量（约一屏） */
+const ANIMATED_GROUPS = 4;
 
 const EMPTY_PAGE: TransactionsResponse = { items: [], totals: { expense: 0, income: 0 }, hiddenMembers: [] };
 
@@ -56,12 +60,17 @@ export default function Home() {
   const [openSwipeId, setOpenSwipeId] = useState<string | null>(null);
   const [monthPickerOpen, setMonthPickerOpen] = useState(false);
   const inFlightDeletes = useRef(0);
+  const firstLoad = useRef(true);
 
   useEffect(() => {
     let alive = true;
-    setOpenSwipeId(null);
-    const cached = readCachedTransactions(month, memberFilter);
-    setTxPage(cached);
+    // 首次挂载时 state 已由缓存初始化，不重复解析与重渲染（入场动画期间少一次整表渲染与布局测量）
+    const cached = firstLoad.current ? txPage : readCachedTransactions(month, memberFilter);
+    if (!firstLoad.current) {
+      setOpenSwipeId(null);
+      setTxPage(cached);
+    }
+    firstLoad.current = false;
 
     if (!online) {
       if (!cached) setTxPage(EMPTY_PAGE);
@@ -71,7 +80,9 @@ export default function Home() {
     api<TransactionsResponse>(`/transactions?month=${month}&userId=${memberFilter}`)
       .then((r) => {
         if (!alive) return;
-        setTxPage(r);
+        const raw = JSON.stringify(r);
+        // 与当前数据一致时保留原引用：React 跳过重渲染，入场动画不被整表刷新打断
+        setTxPage((prev) => (prev && JSON.stringify(prev) === raw ? prev : r));
         cacheTransactions(month, memberFilter, r);
       })
       .catch((e) => {
@@ -82,6 +93,7 @@ export default function Home() {
     return () => {
       alive = false;
     };
+    // txPage 仅在首轮读取，不作为依赖
   }, [month, memberFilter, version, online, toast]);
 
   const familyPending = useMemo(
@@ -276,110 +288,111 @@ export default function Home() {
         </div>
       ) : (
         <div className="animate-fade-up">
-          <Card variant="hero" className="!p-5">
-            <LightArcWatermark />
-            <span key={`sweep-${month}-${memberFilter}`} aria-hidden="true" className="hero-sweep" />
-            <div className="relative flex items-center justify-between gap-2">
-              <span className="eyebrow">{monthPrefix}支出</span>
-              {!isCurMonth ? (
-                <button
-                  type="button"
-                  onClick={() => setMonth(thisMonth())}
-                  className="-my-2.5 -mr-1.5 flex min-h-11 items-center rounded-full px-3 text-xs font-semibold text-accent transition-opacity active:opacity-70"
-                >
-                  回到本月
-                </button>
-              ) : (
-                merged.length > 0 && <span className="num text-xs font-medium text-muted">共 {merged.length} 笔</span>
-              )}
-            </div>
-
-            <div className="num relative mt-2.5 flex items-start text-[42px] leading-none font-extrabold tracking-tight">
-              <span className="mt-1 mr-1.5 text-lg font-semibold opacity-60">¥</span>
-              <RollingMoney value={expense} prefix="¥" splitDecimals />
-            </div>
-
-            {/* 本月节奏曲线：每日支出起伏，端点光点标记今天。
-                始终占位固定高度（无数据时为平直基线），数据到达时不推挤下方内容，CLS = 0 */}
-            <div className="relative mt-3 -mb-1" key={`spark-${month}-${memberFilter}-${txPage === null ? 'wait' : rhythm.any ? 'on' : 'flat'}`}>
-              <Sparkline values={rhythm.values} totalDays={rhythm.total} />
-            </div>
-
-            {/* 三项核心指标：极简发丝竖线分隔，通透克制 */}
-            <div className="hairline-divider relative mt-5 grid grid-cols-3 divide-x divide-black/[0.07] border-t pt-3.5 dark:divide-white/[0.09]">
-              <div className="pr-2.5">
-                <div className="text-[11px] text-muted">{monthPrefix}收入</div>
-                <div className="num mt-1 truncate text-[15px] font-bold text-income">
-                  <AnimatedMoney value={income} />
-                </div>
-              </div>
-              <div className="px-2.5">
-                <div className="text-[11px] text-muted">{monthPrefix}结余</div>
-                <div className="num mt-1 truncate text-[15px] font-bold">
-                  <AnimatedMoney value={income - expense} />
-                </div>
-              </div>
-              <div className="pl-2.5">
-                <div className="text-[11px] text-muted">日均支出</div>
-                <div className="num mt-1 truncate text-[15px] font-bold">
-                  <AnimatedMoney value={dailyAvg} />
-                </div>
-              </div>
-            </div>
-
-            {/* 预算进度条 */}
-            {showBudget && (
-              <div className="hairline-divider relative mt-4 border-t pt-3.5">
-                <div className="mb-2 flex items-center justify-between text-xs">
-                  <span className="text-muted">
-                    预算 ¥{money(budget, { decimals: false })} ·{' '}
-                    <strong className={pct > 1 ? 'text-expense' : 'text-fg'}>{Math.round(pct * 100)}%</strong>
-                  </span>
-                  <span className={`num ${pct > 1 ? 'font-semibold text-expense' : 'text-muted'}`}>
-                    {pct > 1 ? `超支 ¥${money(expense - budget)}` : `剩余 ¥${money(budget - expense)}`}
-                  </span>
-                </div>
-                <div className="relative">
-                  <div className="h-2 overflow-hidden rounded-full bg-[var(--viz-track)]">
-                    <motion.div
-                      key={`budget-${month}`}
-                      initial={{ scaleX: 0 }}
-                      animate={{ scaleX: Math.min(pct, 1) }}
-                      transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
-                      style={{ transformOrigin: 'left' }}
-                      className={`bar-sheen relative h-full w-full overflow-hidden rounded-full ${
-                        pct > 1
-                          ? 'bg-expense'
-                          : pct > 0.8
-                            ? 'bg-gradient-to-r from-amber-500 to-orange-500'
-                            : 'bg-gradient-to-r from-[#5639cf] via-[#a62dc4] to-[#e0527d]'
-                      }`}
-                    />
-                  </div>
-                  {/* 时间进度标尺：此刻按天数均摊“应该”花到的位置 */}
-                  {isCurMonth && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute -top-1 -bottom-1 w-[3px] -translate-x-1/2 rounded-full bg-fg/70 ring-2 ring-[var(--base)] transition-[left] duration-700"
-                      style={{ left: `${Math.min(timePct, 1) * 100}%` }}
-                    />
-                  )}
-                </div>
-                {isCurMonth && (
-                  <div className="mt-1.5 flex items-center justify-between text-[11px] text-muted">
-                    <span className="num">时间进度 {Math.round(timePct * 100)}%</span>
-                    <span
-                      className={`font-medium ${
-                        pct > 1 ? 'text-expense' : paceAhead > 0.05 ? 'text-amber-700 dark:text-amber-300' : 'text-income'
-                      }`}
-                    >
-                      {pct > 1 ? '已超出预算' : paceAhead > 0.05 ? `花费偏快 ${Math.round(paceAhead * 100)}%` : '节奏从容'}
-                    </span>
-                  </div>
+          {/* 左右滑动卡片切换上下月份 */}
+          <MonthSwipe month={month} onChange={setMonth}>
+            <Card variant="hero" className="!p-5">
+              <LightArcWatermark />
+              <span key={`sweep-${month}-${memberFilter}`} aria-hidden="true" className="hero-sweep" />
+              <div className="relative flex items-center justify-between gap-2">
+                <span className="eyebrow">{monthPrefix}支出</span>
+                {!isCurMonth ? (
+                  <button
+                    type="button"
+                    onClick={() => setMonth(thisMonth())}
+                    className="-my-2.5 -mr-1.5 flex min-h-11 items-center rounded-full px-3 text-xs font-semibold text-accent transition-opacity active:opacity-70"
+                  >
+                    回到本月
+                  </button>
+                ) : (
+                  merged.length > 0 && <span className="num text-xs font-medium text-muted">共 {merged.length} 笔</span>
                 )}
               </div>
-            )}
-          </Card>
+
+              <div className="num relative mt-2.5 flex items-start text-[42px] leading-none font-extrabold tracking-tight">
+                <span className="mt-1 mr-1.5 text-lg font-semibold opacity-60">¥</span>
+                <RollingMoney value={expense} prefix="¥" splitDecimals />
+              </div>
+
+              {/* 本月节奏曲线：每日支出起伏，端点光点标记今天。
+                  始终占位固定高度（无数据时为平直基线），数据到达时不推挤下方内容，CLS = 0 */}
+              <div className="relative mt-3 -mb-1" key={`spark-${month}-${memberFilter}-${txPage === null ? 'wait' : rhythm.any ? 'on' : 'flat'}`}>
+                <Sparkline values={rhythm.values} totalDays={rhythm.total} />
+              </div>
+
+              {/* 三项核心指标：极简发丝竖线分隔，通透克制 */}
+              <div className="hairline-divider relative mt-5 grid grid-cols-3 divide-x divide-black/[0.07] border-t pt-3.5 dark:divide-white/[0.09]">
+                <div className="pr-2.5">
+                  <div className="text-[11px] text-muted">{monthPrefix}收入</div>
+                  <div className="num mt-1 truncate text-[15px] font-bold text-income">
+                    <AnimatedMoney value={income} />
+                  </div>
+                </div>
+                <div className="px-2.5">
+                  <div className="text-[11px] text-muted">{monthPrefix}结余</div>
+                  <div className="num mt-1 truncate text-[15px] font-bold">
+                    <AnimatedMoney value={income - expense} />
+                  </div>
+                </div>
+                <div className="pl-2.5">
+                  <div className="text-[11px] text-muted">日均支出</div>
+                  <div className="num mt-1 truncate text-[15px] font-bold">
+                    <AnimatedMoney value={dailyAvg} />
+                  </div>
+                </div>
+              </div>
+
+              {/* 预算进度条 */}
+              {showBudget && (
+                <div className="hairline-divider relative mt-4 border-t pt-3.5">
+                  <div className="mb-2 flex items-center justify-between text-xs">
+                    <span className="text-muted">
+                      预算 ¥{money(budget, { decimals: false })} ·{' '}
+                      <strong className={pct > 1 ? 'text-expense' : 'text-fg'}>{Math.round(pct * 100)}%</strong>
+                    </span>
+                    <span className={`num ${pct > 1 ? 'font-semibold text-expense' : 'text-muted'}`}>
+                      {pct > 1 ? `超支 ¥${money(expense - budget)}` : `剩余 ¥${money(budget - expense)}`}
+                    </span>
+                  </div>
+                  <div className="relative">
+                    <div className="h-2 overflow-hidden rounded-full bg-[var(--viz-track)]">
+                      {/* 纯 CSS 合成器动画：入场从 0 生长到当前比例，数值变化时平滑过渡（不走 JS 逐帧驱动） */}
+                      <div
+                        key={`budget-${month}`}
+                        style={{ transform: `scaleX(${Math.min(pct, 1)})` }}
+                        className={`bar-grow bar-sheen relative h-full w-full origin-left overflow-hidden rounded-full ${
+                          pct > 1
+                            ? 'bg-expense'
+                            : pct > 0.8
+                              ? 'bg-gradient-to-r from-amber-500 to-orange-500'
+                              : 'bg-gradient-to-r from-[#5639cf] via-[#a62dc4] to-[#e0527d]'
+                        }`}
+                      />
+                    </div>
+                    {/* 时间进度标尺：此刻按天数均摊“应该”花到的位置 */}
+                    {isCurMonth && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -top-1 -bottom-1 w-[3px] -translate-x-1/2 rounded-full bg-fg/70 ring-2 ring-[var(--base)] transition-[left] duration-700"
+                        style={{ left: `${Math.min(timePct, 1) * 100}%` }}
+                      />
+                    )}
+                  </div>
+                  {isCurMonth && (
+                    <div className="mt-1.5 flex items-center justify-between text-[11px] text-muted">
+                      <span className="num">时间进度 {Math.round(timePct * 100)}%</span>
+                      <span
+                        className={`font-medium ${
+                          pct > 1 ? 'text-expense' : paceAhead > 0.05 ? 'text-amber-700 dark:text-amber-300' : 'text-income'
+                        }`}
+                      >
+                        {pct > 1 ? '已超出预算' : paceAhead > 0.05 ? `花费偏快 ${Math.round(paceAhead * 100)}%` : '节奏从容'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </Card>
+          </MonthSwipe>
         </div>
       )}
 
@@ -454,11 +467,13 @@ export default function Home() {
                   height: { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
                   layout: { duration: 0.26, ease: [0.22, 1, 0.36, 1] },
                 }}
-                className="overflow-hidden"
+                className={`overflow-hidden ${groupIdx >= ANIMATED_GROUPS ? 'cv-auto' : ''}`}
               >
+                {/* 仅首屏几组交错浮现；其余直接呈现并由 content-visibility 跳过屏外渲染，
+                    避免二十余张毛玻璃卡片同时做入场动画、逐帧重算背景模糊 */}
                 <div
-                  className="space-y-1.5 animate-fade-up"
-                  style={{ ['--i' as string]: Math.min(groupIdx, 9) + 1 }}
+                  className={`space-y-1.5 ${groupIdx < ANIMATED_GROUPS ? 'animate-fade-up' : ''}`}
+                  style={groupIdx < ANIMATED_GROUPS ? { ['--i' as string]: groupIdx + 1 } : undefined}
                 >
                 <div className="flex items-baseline justify-between px-1.5 text-xs text-muted">
                   <span className="font-medium">{dayLabel(date)}</span>

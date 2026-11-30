@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { m } from 'motion/react';
 import { ArrowUp, ChartPie, Plus, ReceiptText, UserRound, Users, type LucideIcon } from 'lucide-react';
 import { useStore } from '../store';
 
@@ -46,15 +45,6 @@ function Tab({ to, label, Icon }: { to: string; label: string; Icon: LucideIcon 
       }}
       className="relative flex h-12 flex-col items-center justify-center gap-0.5 rounded-2xl select-none"
     >
-      {/* 液态滑块：共享 layoutId，在 Tab 间以弹簧滑动 */}
-      {isActive && (
-        <m.span
-          aria-hidden="true"
-          layoutId="nav-active-pill"
-          transition={{ type: 'spring', stiffness: 520, damping: 38, mass: 0.9 }}
-          className="pointer-events-none absolute inset-x-1.5 inset-y-0.5 rounded-[18px] bg-accent/12 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] dark:bg-white/12 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]"
-        />
-      )}
       <Icon
         size={19}
         aria-hidden="true"
@@ -72,9 +62,17 @@ function Tab({ to, label, Icon }: { to: string; label: string; Icon: LucideIcon 
   );
 }
 
+/** 各 Tab 在 5 栏网格中的列序（第 3 栏为记账按钮） */
+const TAB_COLUMNS: [string, number][] = [
+  ['/stats', 1],
+  ['/family', 3],
+  ['/me', 4],
+];
+
 export default function BottomNav() {
   const { openEntry, closeEntry, entry } = useStore();
   const location = useLocation();
+  const activeCol = TAB_COLUMNS.find(([p]) => location.pathname.startsWith(p))?.[1] ?? 0;
   const [showTop, setShowTop] = useState(false);
 
   // 监听纵向滚动（passive + rAF 节流）：向下滑动超过 320px 显示「回到顶部」快捷按钮，回到上方自动隐藏
@@ -133,7 +131,12 @@ export default function BottomNav() {
         className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-4 pb-safe"
         style={{ transform: 'translate3d(0, 0, 0)', WebkitTransform: 'translate3d(0, 0, 0)', isolation: 'isolate' }}
       >
-        <div className="glass-strong pointer-events-auto mx-auto grid h-[64px] max-w-md grid-cols-5 items-center rounded-[30px] px-1.5 shadow-[0_14px_38px_-10px_rgba(45,32,110,0.26)] dark:shadow-[0_16px_42px_-10px_rgba(0,0,0,0.68)]">
+        <div className="glass-strong pointer-events-auto relative mx-auto grid h-[64px] max-w-md grid-cols-5 items-center rounded-[30px] px-1.5 shadow-[0_14px_38px_-10px_rgba(45,32,110,0.26)] dark:shadow-[0_16px_42px_-10px_rgba(0,0,0,0.68)]">
+          {/* 液态滑块：单个元素按列序平移，CSS 弹性缓动走合成器线程——
+              切页瞬间主线程正忙于挂载新页面时也不会掉帧，且无需逐帧测量布局 */}
+          <span aria-hidden="true" className="nav-pill-track" style={{ transform: `translate3d(${activeCol * 100}%, 0, 0)` }}>
+            <span className="absolute inset-x-1.5 inset-y-0.5 rounded-[18px] bg-accent/12 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] dark:bg-white/12 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]" />
+          </span>
           <Tab to="/" label="明细" Icon={ReceiptText} />
           <Tab to="/stats" label="统计" Icon={ChartPie} />
           <div className="flex justify-center">

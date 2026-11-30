@@ -284,6 +284,12 @@ a:focus:not(:focus-visible) {
 .stagger-children > .animate-fade-up:nth-child(5) { --i: 4; }
 .stagger-children > .animate-fade-up:nth-child(n + 6) { --i: 5; }
 
+/* 屏外内容跳过渲染（长列表），滚动接近时再绘制；auto 记住真实高度，避免滚动条跳动 */
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
+}
+
 /* ---------- 骨架屏：translateX 流光替代 pulse 闪烁（纯合成器） ---------- */
 .skeleton {
   position: relative;
@@ -336,6 +342,17 @@ a:focus:not(:focus-visible) {
   display: inline-block;
 }
 
+/* ---------- 底栏液态滑块：宽度 = 一栏，按列序 translate，弹性缓动 ---------- */
+.nav-pill-track {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 6px;
+  width: calc((100% - 12px) / 5);
+  pointer-events: none;
+  transition: transform 0.46s cubic-bezier(0.3, 1.32, 0.5, 1);
+}
+
 /* ---------- 底栏图标切换轻弹 ---------- */
 @keyframes nav-pop {
   0% { transform: scale(1); }
@@ -365,6 +382,15 @@ a:focus:not(:focus-visible) {
   background: linear-gradient(90deg, transparent, rgba(220, 205, 255, 0.12), transparent);
 }
 
+/* ---------- 预算条：入场生长（from 关键帧 → 内联 scaleX）+ 数值变化平滑过渡 ---------- */
+@keyframes bar-grow {
+  from { transform: scaleX(0); }
+}
+.bar-grow {
+  animation: bar-grow 0.9s var(--ease-out-expo) backwards;
+  transition: transform 0.6s var(--ease-out-expo);
+}
+
 /* ---------- 预算条一次性流光 ---------- */
 @keyframes bar-sheen {
   0% { transform: translate3d(-100%, 0, 0); }
@@ -380,14 +406,20 @@ a:focus:not(:focus-visible) {
 }
 
 /* ---------- 节奏曲线：描线绘制 + 端点光点脉冲（仅 3 次，不常驻合成） ---------- */
-@keyframes spark-draw {
-  from { stroke-dashoffset: 1; }
-  to { stroke-dashoffset: 0; }
+/* 擦除揭示：外框与内容等距反向平移，曲线静止、可见区域从左向右展开（纯 transform，合成器线程） */
+@keyframes spark-wipe {
+  from { transform: translate3d(-100%, 0, 0); }
+  to { transform: none; }
 }
-.spark-line {
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: spark-draw 1.1s var(--ease-out-expo) 0.15s forwards;
+@keyframes spark-wipe-inner {
+  from { transform: translate3d(100%, 0, 0); }
+  to { transform: none; }
+}
+.spark-wipe {
+  animation: spark-wipe 1.1s var(--ease-out-expo) 0.15s both;
+}
+.spark-wipe-inner {
+  animation: spark-wipe-inner 1.1s var(--ease-out-expo) 0.15s both;
 }
 @keyframes spark-fill-in {
   from { opacity: 0; }
@@ -401,8 +433,6 @@ a:focus:not(:focus-visible) {
   100% { transform: scale(3.2); opacity: 0; }
 }
 .spark-dot-halo {
-  transform-box: fill-box;
-  transform-origin: center;
   animation: spark-pulse 1.6s var(--ease-out-quint) 1.1s 3 both;
 }
 @keyframes spark-dot-in {
@@ -410,8 +440,6 @@ a:focus:not(:focus-visible) {
   to { transform: scale(1); }
 }
 .spark-dot {
-  transform-box: fill-box;
-  transform-origin: center;
   animation: spark-dot-in 0.45s var(--ease-spring) 1.05s both;
 }
 
@@ -433,6 +461,15 @@ a:focus:not(:focus-visible) {
 }
 .animate-center-swap {
   animation: center-swap 0.36s var(--ease-out-expo) both;
+}
+
+/* ---------- 数字落位：骨架占位 → 真实数值的轻淡入（不改变布局） ---------- */
+@keyframes num-in {
+  from { opacity: 0; transform: translate3d(0, 0.18em, 0); }
+  to { opacity: 1; transform: none; }
+}
+.animate-num-in {
+  animation: num-in 0.42s var(--ease-out-expo) both;
 }
 
 /* ---------- 日历热力：对角线波浪点亮 ---------- */
@@ -935,14 +972,18 @@ a:focus:not(:focus-visible) {
   .burst-float,
   .skeleton::after,
   .animate-nav-pop,
+  .nav-pill-track,
   .hero-sweep,
   .bar-sheen::after,
-  .spark-line,
+  .bar-grow,
+  .spark-wipe,
+  .spark-wipe-inner,
   .spark-fill,
   .spark-dot,
   .spark-dot-halo,
   .donut-seg,
   .animate-center-swap,
+  .animate-num-in,
   .heat-cell,
   .bar-rise,
   .sheet-opening .sheet-stagger,
@@ -988,10 +1029,9 @@ a:focus:not(:focus-visible) {
   .spark-dot-halo {
     display: none;
   }
-  .spark-line {
-    stroke-dashoffset: 0;
-  }
-  .odo-strip {
+  .odo-strip,
+  .nav-pill-track,
+  .bar-grow {
     transition: none;
   }
 }

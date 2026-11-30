@@ -66,55 +66,69 @@ export function Sparkline({
 
   if (!last) return <div style={{ height: H }} />;
 
+  const defs = (
+    <defs>
+      <linearGradient id={`sl-${uid}`} x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" style={{ stopColor: a }} />
+        <stop offset="100%" style={{ stopColor: b }} />
+      </linearGradient>
+      <linearGradient id={`sf-${uid}`} x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" style={{ stopColor: b, stopOpacity: 0.26 }} />
+        <stop offset="100%" style={{ stopColor: a, stopOpacity: 0 }} />
+      </linearGradient>
+    </defs>
+  );
+
+  // 所有入场动效都放在 HTML 层上做 transform / opacity（纯合成器线程）：
+  // SVG 子元素无法独立合成，stroke-dashoffset 描线与 SVG 内的缩放 / 透明度动画会逐帧在主线程重绘。
+  // 描线改为「擦除揭示」：外层裁切框从左向右移入，内层等距反向移动保持曲线静止，视觉上即从左向右绘出。
   return (
     <div className="relative" style={{ height: H }}>
-      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="absolute inset-0 size-full overflow-visible" aria-hidden="true">
-        <defs>
-          <linearGradient id={`sl-${uid}`} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" style={{ stopColor: a }} />
-            <stop offset="100%" style={{ stopColor: b }} />
-          </linearGradient>
-          <linearGradient id={`sf-${uid}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" style={{ stopColor: b, stopOpacity: 0.26 }} />
-            <stop offset="100%" style={{ stopColor: a, stopOpacity: 0 }} />
-          </linearGradient>
-        </defs>
-        {last[0] < W - 1 && (
-          <line
-            x1={last[0]}
-            y1={baseY}
-            x2={W}
-            y2={baseY}
-            stroke="var(--viz-grid)"
-            strokeWidth={1.2}
-            strokeDasharray="2 5"
-            strokeLinecap="round"
-            vectorEffect="non-scaling-stroke"
-          />
-        )}
-        <path d={area} fill={`url(#sf-${uid})`} className="spark-fill" />
-        <path
-          d={line}
-          fill="none"
-          stroke={`url(#sl-${uid})`}
-          strokeWidth={2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          pathLength={1}
-          vectorEffect="non-scaling-stroke"
-          className="spark-line"
-        />
-      </svg>
-      {/* 端点光点用 HTML 绘制，避免 preserveAspectRatio="none" 把圆拉成椭圆 */}
+      <div aria-hidden="true" className="spark-wipe absolute -inset-[3px] overflow-hidden">
+        <div className="spark-wipe-inner absolute inset-0">
+          <div className="spark-fill absolute inset-[3px]">
+            <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="size-full">
+              {defs}
+              <path d={area} fill={`url(#sf-${uid})`} />
+            </svg>
+          </div>
+          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="absolute inset-[3px] size-[calc(100%-6px)] overflow-visible">
+            {last[0] < W - 1 && (
+              <line
+                x1={last[0]}
+                y1={baseY}
+                x2={W}
+                y2={baseY}
+                stroke="var(--viz-grid)"
+                strokeWidth={1.2}
+                strokeDasharray="2 5"
+                strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
+              />
+            )}
+            <path
+              d={line}
+              fill="none"
+              stroke={`url(#sl-${uid})`}
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+            />
+          </svg>
+        </div>
+      </div>
+      {/* 端点光点用 HTML 绘制：既避免 preserveAspectRatio="none" 把圆拉成椭圆，脉冲也可走合成器 */}
       <span
         aria-hidden="true"
         className="absolute"
         style={{ left: `${(last[0] / W) * 100}%`, top: `${(last[1] / H) * 100}%`, width: 0, height: 0 }}
       >
-        <svg width="18" height="18" viewBox="0 0 18 18" className="absolute -top-[9px] -left-[9px] overflow-visible">
-          <circle cx="9" cy="9" r="3.5" fill={b} className="spark-dot-halo" />
-          <circle cx="9" cy="9" r="3.5" fill={b} stroke="var(--base)" strokeWidth="1.6" className="spark-dot" />
-        </svg>
+        <span className="spark-dot-halo absolute -top-[3.5px] -left-[3.5px] size-[7px] rounded-full" style={{ background: b }} />
+        <span
+          className="spark-dot absolute -top-[3.5px] -left-[3.5px] size-[7px] rounded-full"
+          style={{ background: b, boxShadow: '0 0 0 1.6px var(--base)' }}
+        />
       </span>
     </div>
   );

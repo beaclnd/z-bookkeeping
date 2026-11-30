@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { m } from 'motion/react';
 import { Check, Copy, Link2, Pencil, RefreshCw } from 'lucide-react';
 import { useStore } from '../store';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { money, thisMonth } from '../lib/format';
+import { cacheStats, readCachedStats } from '../lib/offline';
 import { Avatar, Card, LightArcWatermark, PageTitle } from '../components/ui';
 import type { Stats } from '../types';
 
@@ -50,22 +51,50 @@ function Ring({ pct, size = 148, stroke = 14 }: { pct: number; size?: number; st
   );
 }
 
+/** 数字占位：骨架流光条嵌在文字行内，行高仍由原文字决定——数据到达前后卡片高度完全一致 */
+function NumSlot({ ready, width, children }: { ready: boolean; width: string; children: ReactNode }) {
+  if (!ready) {
+    return (
+      <span
+        aria-hidden="true"
+        className="skeleton inline-block h-[0.78em] rounded-md bg-black/[0.06] align-[-0.06em] dark:bg-white/[0.08]"
+        style={{ width }}
+      />
+    );
+  }
+  return <span className="animate-num-in inline-block">{children}</span>;
+}
+
 export default function Family() {
-  const { session, refreshSession, toast, version } = useStore();
-  const [stats, setStats] = useState<Stats | null>(null);
+  const { session, refreshSession, toast, version, online } = useStore();
+  const month = thisMonth();
+  // 与统计页共用「全家 · 本月支出」缓存：再次进入时首帧即为上次数值，不再从 0 跳变
+  const [stats, setStats] = useState<Stats | null>(() => readCachedStats(month, 'expense', 0));
   const [editingBudget, setEditingBudget] = useState(false);
   const [budgetInput, setBudgetInput] = useState('');
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState('');
 
   useEffect(() => {
-    api<Stats>(`/stats?month=${thisMonth()}&type=expense`)
-      .then(setStats)
-      .catch((e) => toast(e.message));
-  }, [version, toast]);
+    if (!online) return;
+    let alive = true;
+    api<Stats>(`/stats?month=${month}&type=expense&userId=0`)
+      .then((r) => {
+        if (!alive) return;
+        setStats(r);
+        cacheStats(month, 'expense', 0, r);
+      })
+      .catch((e) => {
+        if (alive && !(e instanceof ApiError && e.status === 0)) toast(e.message);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [month, version, online, toast]);
 
   if (!session) return null;
   const { family, members, user } = session;
+  const ready = stats !== null;
   const expense = stats?.expense ?? 0;
   const budget = family.monthlyBudget;
   const pct = budget ? expense / budget : 0;
@@ -155,7 +184,15 @@ export default function Family() {
               <Ring pct={pct} />
               <div className="absolute inset-0 grid place-items-center text-center">
                 <div>
-                  <div className="num text-2xl font-bold">{budget ? `${Math.round(pct * 100)}%` : '—'}</div>
+                  <div className="num text-2xl font-bold">
+                    {budget ? (
+                      <NumSlot ready={ready} width="2.2em">
+                        {Math.round(pct * 100)}%
+                      </NumSlot>
+                    ) : (
+                      '—'
+                    )}
+                  </div>
                   <div className="text-[11px] text-muted">预算已用</div>
                 </div>
               </div>
@@ -163,7 +200,11 @@ export default function Family() {
             <div className="min-w-0 flex-1 space-y-2 text-sm">
               <div>
                 <div className="text-xs text-muted">本月全家支出</div>
-                <div className="num text-lg font-semibold">¥{money(expense)}</div>
+                <div className="num text-lg font-semibold">
+                  <NumSlot ready={ready} width="5.5em">
+                    ¥{money(expense)}
+                  </NumSlot>
+                </div>
               </div>
               {editingBudget ? (
                 <form
@@ -216,22 +257,32 @@ export default function Family() {
               return (
                 <li key={m.id} className="flex items-center gap-3">
                   <Avatar name={m.nickname} color={m.color} size={40} />
-                  <div className="flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5 font-medium">
-                      {m.nickname}
-                      {m.id === user.id && <span className="rounded-full bg-accent/15 px-1.5 text-[10px] text-accent">我</span>}
-                      {m.role === 'owner' && <span className="rounded-full bg-amber-500/15 px-1.5 text-[10px] text-amber-800 dark:text-amber-300">创建者</span>}
-                      {m.visibility === 'total' && (
-                        <span className="rounded-full bg-slate-500/15 px-1.5 text-[10px] text-muted">🔒 仅公开总额</span>
+                  {/* 固定两行结构：名字行与标签行都不换行，右侧金额宽度变化不会把标签挤到第三行 */}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 font-medium">
+                      <span className="truncate">{m.nickname}</span>
+                      {m.id === user.id && <span className="shrink-0 rounded-full bg-accent/15 px-1.5 text-[10px] text-accent">我</span>}
+                    </div>
+                    <div className="mt-0.5 flex h-4 items-center gap-1.5 overflow-hidden text-[10px] whitespace-nowrap">
+                      {m.role === 'owner' && (
+                        <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 text-amber-800 dark:text-amber-300">创建者</span>
                       )}
-                      {m.visibility === 'private' && (
-                        <span className="rounded-full bg-violet-500/15 px-1.5 text-[10px] text-accent">🛡️ 完全私密</span>
+                      {m.visibility === 'total' && <span className="shrink-0 rounded-full bg-slate-500/15 px-1.5 text-muted">🔒 仅公开总额</span>}
+                      {m.visibility === 'private' && <span className="shrink-0 rounded-full bg-violet-500/15 px-1.5 text-accent">🛡️ 完全私密</span>}
+                      {m.role !== 'owner' && m.visibility === 'details' && <span className="text-xs text-muted">家庭成员</span>}
+                    </div>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <div className={`num font-semibold ${isOtherPrivate ? 'text-sm text-muted' : ''}`}>
+                      {isOtherPrivate ? (
+                        '已隐藏'
+                      ) : (
+                        <NumSlot ready={ready} width="4.5em">
+                          ¥{money(t)}
+                        </NumSlot>
                       )}
                     </div>
-                    <div className="text-xs text-muted">本月支出</div>
-                  </div>
-                  <div className={`num font-semibold ${isOtherPrivate ? 'text-xs text-muted' : ''}`}>
-                    {isOtherPrivate ? '已隐藏' : `¥${money(t)}`}
+                    <div className="mt-0.5 text-[11px] leading-4 text-muted">本月支出</div>
                   </div>
                 </li>
               );
