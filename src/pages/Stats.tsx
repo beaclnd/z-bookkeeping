@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, m as motion } from 'motion/react';
-import { ArrowDownWideNarrow, CalendarRange, ChevronLeft, ChevronRight, Clock, Flame, Shield, Trophy } from 'lucide-react';
-import { Area, AreaChart, Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts';
+import { ArrowDownWideNarrow, CalendarDays, CalendarRange, ChartColumn, ChevronLeft, ChevronRight, Clock, Flame, Shield, Trophy } from 'lucide-react';
+import { Area, AreaChart, Bar, BarChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useStore } from '../store';
 import { api, ApiError } from '../api';
 import {
@@ -12,41 +12,25 @@ import {
   readCachedStats,
   readCachedTransactions,
 } from '../lib/offline';
-import { compactMoney, dayLabel, daysInMonth, money, monthLabel, shiftMonth, shortDay, thisMonth } from '../lib/format';
+import { compactMoney, dayLabel, daysInMonth, money, monthLabel, shiftMonth, shortDay, thisMonth, today } from '../lib/format';
 import {
   AnimatedMoney,
   Avatar,
   Card,
+  CategoryGlyph,
   Empty,
   LightArcWatermark,
   MemberChips,
   MonthSwitcher,
   PageTitle,
+  RollingMoney,
   Segmented,
   Skeleton,
   YearSwitcher,
 } from '../components/ui';
+import { CalendarHeatmap, ChartTip as Tip, Donut, RiseBar } from '../components/charts';
 import SwipeTxRow from '../components/SwipeTxRow';
 import type { AnnualStats, Stats as StatsData, Transaction, TransactionsResponse, TxType } from '../types';
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function Tip({ active, payload, label, unit }: any) {
-  if (!active || !payload?.length) return null;
-  return (
-    <div className="glass glass-strong rounded-xl px-3 py-2 text-xs">
-      <div className="mb-0.5 text-muted">
-        {label}
-        {unit}
-      </div>
-      {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-      {payload.map((p: any) => (
-        <div key={p.dataKey ?? p.name} className="num font-semibold" style={{ color: p.payload?.color ?? p.color }}>
-          {p.name}：¥{Number(p.value).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}
-        </div>
-      ))}
-    </div>
-  );
-}
 
 function RankBadge({ rank }: { rank: number }) {
   if (rank === 1) {
@@ -187,23 +171,14 @@ function CategoryDetailView({
         <Card variant="hero" className="!p-5">
           <LightArcWatermark />
           <div className="relative flex items-center gap-3.5">
-            <span
-              aria-hidden="true"
-              className="grid size-13 shrink-0 place-items-center rounded-[18px] text-2xl ring-1 ring-inset ring-white/60 dark:ring-white/15"
-              style={{
-                background: catColor + '26',
-                boxShadow: `0 10px 24px -8px ${catColor}70`,
-              }}
-            >
-              {catIcon}
-            </span>
+            <CategoryGlyph icon={catIcon} color={catColor} size={52} radius={18} />
             <div className="min-w-0 flex-1">
               <div className="eyebrow">
                 {catName} · {sorted.length} 笔{share !== null ? ` · 占当月 ${share.toFixed(1)}%` : ''}
               </div>
-              <div className={`num mt-1 text-[34px] leading-none font-extrabold tracking-tight ${isIncome ? 'text-income' : ''}`}>
-                <span className="mr-1 align-top text-base font-semibold opacity-65">¥</span>
-                <AnimatedMoney value={catTotal} splitDecimals />
+              <div className={`num mt-1 flex items-start text-[34px] leading-none font-extrabold tracking-tight ${isIncome ? 'text-income' : ''}`}>
+                <span className="mt-0.5 mr-1 text-base font-semibold opacity-65">¥</span>
+                <RollingMoney value={catTotal} prefix="¥" splitDecimals />
               </div>
             </div>
           </div>
@@ -281,13 +256,7 @@ function CategoryDetailView({
                     }}
                     onDelete={() => handleDelete(t)}
                   >
-                    <span
-                      aria-hidden="true"
-                      className="grid size-10 shrink-0 place-items-center rounded-[15px] text-lg ring-1 ring-inset ring-white/55 dark:ring-white/10"
-                      style={{ background: t.categoryColor + '22' }}
-                    >
-                      {t.categoryIcon}
-                    </span>
+                    <CategoryGlyph icon={t.categoryIcon} color={t.categoryColor} />
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[15px] font-semibold">{noteText || t.categoryName}</div>
                       <div className="mt-0.5 truncate text-xs text-muted">
@@ -380,10 +349,11 @@ function AnnualView({
     () =>
       allMonths.map((m) => ({
         m: `${m.num}月`,
+        cur: m.month === curMonth,
         支出: m.expense / 100,
         收入: m.income / 100,
       })),
-    [allMonths],
+    [allMonths, curMonth],
   );
 
   if (!annual) {
@@ -420,9 +390,9 @@ function AnnualView({
             </span>
           </div>
 
-          <div className={`num relative mt-2.5 text-[40px] leading-none font-extrabold tracking-tight ${!isExp ? 'text-income' : ''}`}>
-            <span className="mr-1.5 align-top text-lg font-semibold opacity-60">¥</span>
-            <AnimatedMoney value={primaryTotal} splitDecimals />
+          <div className={`num relative mt-2.5 flex items-start text-[40px] leading-none font-extrabold tracking-tight ${!isExp ? 'text-income' : ''}`}>
+            <span className="mt-1 mr-1.5 text-lg font-semibold opacity-60">¥</span>
+            <RollingMoney value={primaryTotal} prefix="¥" splitDecimals />
           </div>
 
           <div className="hairline-divider relative mt-5 grid grid-cols-3 divide-x divide-black/[0.07] border-t pt-3.5 dark:divide-white/[0.09]">
@@ -467,7 +437,7 @@ function AnnualView({
             )}
           </div>
 
-          <div className="h-44">
+          <div className="h-44" key={`${year}-${type}-${memberFilter}`}>
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData} margin={{ top: 6, right: 0, left: 0, bottom: 0 }} barGap={2}>
                 <defs>
@@ -482,8 +452,22 @@ function AnnualView({
                 </defs>
                 <XAxis dataKey="m" tickLine={false} axisLine={false} interval={0} tick={{ fill: axis, fontSize: 10 }} />
                 <Tooltip content={<Tip />} cursor={{ fill: 'rgba(139,92,246,0.08)', radius: 6 }} />
-                <Bar dataKey="支出" fill="url(#annExpG)" radius={[4, 4, 1, 1]} maxBarSize={10} isAnimationActive={false} />
-                <Bar dataKey="收入" fill="url(#annIncG)" radius={[4, 4, 1, 1]} maxBarSize={10} isAnimationActive={false} />
+                <Bar
+                  dataKey="支出"
+                  fill="url(#annExpG)"
+                  maxBarSize={10}
+                  isAnimationActive={false}
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                  shape={(p: any) => <RiseBar {...p} glow={p.payload?.cur ? 'rgba(214,51,138,0.5)' : undefined} />}
+                />
+                <Bar
+                  dataKey="收入"
+                  fill="url(#annIncG)"
+                  maxBarSize={10}
+                  isAnimationActive={false}
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                  shape={(p: any) => <RiseBar {...p} glow={p.payload?.cur ? 'rgba(16,185,129,0.5)' : undefined} />}
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -616,12 +600,7 @@ function AnnualView({
                         className="-mx-2 flex min-h-[58px] w-[calc(100%+1rem)] items-center gap-2.5 rounded-2xl px-2 py-2 text-left transition-colors hover:bg-black/[0.025] active:scale-[0.99] dark:hover:bg-white/[0.04]"
                       >
                         <RankBadge rank={idx + 1} />
-                        <span
-                          aria-hidden="true"
-                          className="glass-tile grid size-9 shrink-0 place-items-center rounded-[13px] text-base"
-                        >
-                          {d.topCategoryIcon || '✨'}
-                        </span>
+                        <CategoryGlyph icon={d.topCategoryIcon || '✨'} color="#8b5cf6" size={36} radius={13} />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 text-[14px] font-semibold">
                             <span className="truncate">{dayLabel(d.date)}</span>
@@ -672,6 +651,14 @@ export default function Stats() {
   const [year, setYear] = useState<number>(() => Number(month.slice(0, 4)) || new Date().getFullYear());
   const [type, setType] = useState<TxType>(paramType ?? 'expense');
   const [showAllRanks, setShowAllRanks] = useState(false);
+  const [activeCat, setActiveCat] = useState<number | null>(null);
+  const [dailyView, setDailyView] = useState<'heat' | 'bar'>(() => {
+    try {
+      return localStorage.getItem('zb-daily-view') === 'bar' ? 'bar' : 'heat';
+    } catch {
+      return 'heat';
+    }
+  });
   const [data, setData] = useState<StatsData | null>(() => readCachedStats(month, paramType ?? 'expense', memberFilter));
 
   useEffect(() => {
@@ -684,7 +671,17 @@ export default function Stats() {
 
   useEffect(() => {
     setShowAllRanks(false);
+    setActiveCat(null);
   }, [month, type, memberFilter]);
+
+  const switchDailyView = (v: 'heat' | 'bar') => {
+    setDailyView(v);
+    try {
+      localStorage.setItem('zb-daily-view', v);
+    } catch {
+      /* 隐私模式下忽略 */
+    }
+  };
 
   useEffect(() => {
     if (scope === 'year' && selectedCatId === 0) return;
@@ -712,14 +709,21 @@ export default function Stats() {
   const isExp = type === 'expense';
   const label = isExp ? '支出' : '收入';
 
+  const todayStr = today();
+  const dailyMap = useMemo(() => new Map((data?.daily ?? []).map((d) => [d.date, d.total])), [data]);
   const daily = useMemo(() => {
-    if (!data) return [];
-    const map = new Map(data.daily.map((d) => [d.date, d.total]));
     return Array.from({ length: daysInMonth(month) }, (_, i) => {
-      const day = String(i + 1).padStart(2, '0');
-      return { day: i + 1, [label]: (map.get(`${month}-${day}`) ?? 0) / 100 };
+      const date = `${month}-${String(i + 1).padStart(2, '0')}`;
+      return { day: i + 1, isToday: date === todayStr, [label]: (dailyMap.get(date) ?? 0) / 100 };
     });
-  }, [data, month, label]);
+  }, [dailyMap, month, label, todayStr]);
+  const dailyAvg = useMemo(() => {
+    const elapsed = month < todayStr.slice(0, 7) ? daysInMonth(month) : month === todayStr.slice(0, 7) ? Number(todayStr.slice(8)) : 0;
+    if (!elapsed) return 0;
+    let sum = 0;
+    for (const v of dailyMap.values()) sum += v;
+    return sum / elapsed / 100;
+  }, [dailyMap, month, todayStr]);
 
   const trend = useMemo(() => {
     if (!data) return [];
@@ -751,7 +755,6 @@ export default function Stats() {
     );
   }
 
-  const pie = data?.byCategory.map((c) => ({ name: c.name, value: c.total / 100, color: c.color })) ?? [];
   const memberTotal = data?.byMember.reduce((s, m) => s + m.total, 0) ?? 0;
   const topTransactions = data?.topTransactions ?? [];
   const visibleRanks = showAllRanks ? topTransactions : topTransactions.slice(0, 5);
@@ -774,7 +777,7 @@ export default function Stats() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="stagger-children space-y-4">
       <PageTitle
         title="统计"
         subtitle={scope === 'year' ? '年度总览' : '收支洞察'}
@@ -847,48 +850,23 @@ export default function Stats() {
           <div className="animate-fade-up">
             <Card variant="hero" className="!p-5">
               <LightArcWatermark />
-              <div className="relative h-56">
-                {pie.length ? (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={pie}
-                        dataKey="value"
-                        nameKey="name"
-                        innerRadius="68%"
-                        outerRadius="92%"
-                        paddingAngle={2.5}
-                        cornerRadius={7}
-                        stroke="none"
-                        animationDuration={850}
-                        animationEasing="ease-out"
-                      >
-                        {pie.map((p) => (
-                          <Cell key={p.name} fill={p.color} />
-                        ))}
-                      </Pie>
-                      <Tooltip content={<Tip />} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <div className="absolute inset-0 m-auto size-46 rounded-full border-[16px] border-black/[0.045] dark:border-white/[0.08]" />
-                )}
-                <div className="pointer-events-none absolute inset-0 grid place-items-center text-center">
-                  <div>
-                    <div className="eyebrow">总{label}</div>
-                    <div className="num mt-0.5 text-[26px] leading-none font-bold">
-                      <span className="mr-0.5 text-sm font-semibold opacity-65">¥</span>
-                      <AnimatedMoney value={total} splitDecimals />
-                    </div>
-                  </div>
-                </div>
+              <div className="relative py-1">
+                <Donut
+                  key={`${month}-${type}-${memberFilter}`}
+                  data={data.byCategory}
+                  total={total}
+                  label={label}
+                  activeId={activeCat}
+                  onActiveChange={setActiveCat}
+                  onOpen={openCategory}
+                />
               </div>
 
               {data.byCategory.length === 0 ? (
-                <div className="pt-2 text-center text-xs text-muted">本月暂无{label}记录</div>
+                <div className="pt-3 text-center text-xs text-muted">本月暂无{label}记录</div>
               ) : (
                 <>
-                  <div className="mb-1 flex items-center justify-between text-[11px] text-muted">
+                  <div className="mt-3 mb-1 flex items-center justify-between text-[11px] text-muted">
                     <span>分类构成</span>
                     <span>点击分类查看明细</span>
                   </div>
@@ -897,13 +875,7 @@ export default function Stats() {
                       const pct = total ? c.total / total : 0;
                       const rowContent = (
                         <>
-                          <span
-                            aria-hidden="true"
-                            className="grid size-9 shrink-0 place-items-center rounded-xl text-base ring-1 ring-inset ring-white/50 dark:ring-white/10"
-                            style={{ background: c.color + '26' }}
-                          >
-                            {c.icon}
-                          </span>
+                          <CategoryGlyph icon={c.icon} color={c.color} size={36} radius={12} />
                           <div className="min-w-0 flex-1">
                             <div className="flex items-baseline justify-between gap-2 text-sm">
                               <span className="truncate font-medium">
@@ -917,12 +889,12 @@ export default function Stats() {
                                 {!c.hidden && <ChevronRight size={15} aria-hidden="true" className="text-muted" />}
                               </span>
                             </div>
-                            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-black/5 dark:bg-white/10">
+                            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--viz-track)]">
                               <motion.div
                                 initial={{ scaleX: 0 }}
                                 animate={{ scaleX: pct }}
-                                transition={{ duration: 0.5, delay: Math.min(i * 0.04, 0.25), ease: [0.22, 1, 0.36, 1] }}
-                                style={{ transformOrigin: 'left', background: c.color }}
+                                transition={{ duration: 0.7, delay: Math.min(i * 0.045, 0.3), ease: [0.16, 1, 0.3, 1] }}
+                                style={{ transformOrigin: 'left', background: `linear-gradient(90deg, ${c.color}b3, ${c.color})` }}
                                 className="h-full w-full rounded-full"
                               />
                             </div>
@@ -930,15 +902,27 @@ export default function Stats() {
                         </>
                       );
 
+                      const isActive = activeCat === c.id;
+                      const dimmed = activeCat !== null && !isActive;
                       return (
-                        <li key={c.id}>
+                        <li
+                          key={c.id}
+                          className="transition-opacity duration-300"
+                          style={{ opacity: dimmed ? 0.5 : 1 }}
+                          onPointerEnter={(e) => e.pointerType === 'mouse' && setActiveCat(c.id)}
+                          onPointerLeave={(e) => e.pointerType === 'mouse' && setActiveCat(null)}
+                        >
                           {c.hidden ? (
                             <div className="flex min-h-[52px] items-center gap-3 px-1.5 py-1.5">{rowContent}</div>
                           ) : (
                             <button
                               type="button"
                               onClick={() => openCategory(c.id)}
-                              className="-mx-2 flex min-h-[52px] w-[calc(100%+1rem)] items-center gap-3 rounded-2xl px-2 py-1.5 text-left transition-all hover:bg-black/[0.03] active:scale-[0.99] dark:hover:bg-white/[0.05]"
+                              onFocus={() => setActiveCat(c.id)}
+                              onBlur={() => setActiveCat(null)}
+                              className={`-mx-2 flex min-h-[52px] w-[calc(100%+1rem)] items-center gap-3 rounded-2xl px-2 py-1.5 text-left transition-all hover:bg-black/[0.03] active:scale-[0.99] dark:hover:bg-white/[0.05] ${
+                                isActive ? 'bg-black/[0.035] dark:bg-white/[0.06]' : ''
+                              }`}
                             >
                               {rowContent}
                             </button>
@@ -993,13 +977,7 @@ export default function Stats() {
                             className="-mx-2 flex min-h-[56px] w-[calc(100%+1rem)] items-center gap-2.5 rounded-2xl px-2 py-2 text-left transition-colors hover:bg-black/[0.025] active:scale-[0.99] dark:hover:bg-white/[0.04]"
                           >
                             <RankBadge rank={idx + 1} />
-                            <span
-                              aria-hidden="true"
-                              className="grid size-9 shrink-0 place-items-center rounded-[13px] text-base ring-1 ring-inset ring-white/50 dark:ring-white/10"
-                              style={{ background: t.categoryColor + '22' }}
-                            >
-                              {t.categoryIcon}
-                            </span>
+                            <CategoryGlyph icon={t.categoryIcon} color={t.categoryColor} size={36} radius={13} />
                             <div className="min-w-0 flex-1">
                               <div className="truncate text-[14px] font-semibold">{noteText || t.categoryName}</div>
                               <div className="mt-0.5 truncate text-xs text-muted">
@@ -1031,20 +1009,57 @@ export default function Stats() {
 
           <div className="animate-fade-up">
             <Card>
-              <div className="mb-2 flex items-baseline justify-between gap-2">
-                <h2 className="font-semibold">每日{label}</h2>
-                {data.hasHiddenDetails && !viewingTotalsOnlyMember && (
-                  <span className="text-[11px] text-muted">仅含已公开明细的成员</span>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h2 className="font-semibold">每日{label}</h2>
+                  {data.hasHiddenDetails && !viewingTotalsOnlyMember && (
+                    <div className="mt-0.5 text-[11px] text-muted">仅含已公开明细的成员</div>
+                  )}
+                </div>
+                {!viewingTotalsOnlyMember && (
+                  <div role="tablist" aria-label="每日视图" className="glass-tile -my-1 flex shrink-0 rounded-full p-0.5">
+                    {(
+                      [
+                        { v: 'heat', label: '日历', Icon: CalendarDays },
+                        { v: 'bar', label: '柱状', Icon: ChartColumn },
+                      ] as const
+                    ).map(({ v, label: tabLabel, Icon }) => {
+                      const on = dailyView === v;
+                      return (
+                        <button
+                          key={v}
+                          type="button"
+                          role="tab"
+                          aria-selected={on}
+                          onClick={() => switchDailyView(v)}
+                          className="relative flex min-h-9 items-center gap-1 rounded-full px-3 text-xs font-medium"
+                        >
+                          {on && (
+                            <motion.span
+                              aria-hidden="true"
+                              layoutId="daily-view-pill"
+                              transition={{ type: 'spring', stiffness: 480, damping: 36 }}
+                              className="absolute inset-0 rounded-full bg-white/95 shadow-[0_2px_8px_-2px_rgba(45,32,110,0.18)] dark:bg-white/16"
+                            />
+                          )}
+                          <Icon size={13} aria-hidden="true" className={`relative ${on ? 'text-accent' : 'text-muted'}`} />
+                          <span className={`relative ${on ? 'font-semibold text-fg' : 'text-muted'}`}>{tabLabel}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
               {viewingTotalsOnlyMember ? (
                 <div className="py-8 text-center text-xs text-muted">
                   🔒 {filteredMember?.nickname} 已开启「仅公开总额」，每日明细已隐藏
                 </div>
+              ) : dailyView === 'heat' ? (
+                <CalendarHeatmap month={month} values={dailyMap} today={todayStr} tone={type} />
               ) : (
-                <div className="h-40">
+                <div className="h-44" key={`${month}-${type}-${memberFilter}`}>
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={daily} margin={{ top: 6, right: 0, left: 0, bottom: 0 }}>
+                    <BarChart data={daily} margin={{ top: 8, right: dailyAvg > 0 ? 30 : 0, left: 0, bottom: 0 }}>
                       <defs>
                         <linearGradient id="barG" x1="0" y1="0" x2="0" y2="1">
                           <stop offset="0%" stopColor={isExp ? '#a78bfa' : '#34d399'} />
@@ -1052,8 +1067,31 @@ export default function Stats() {
                         </linearGradient>
                       </defs>
                       <XAxis dataKey="day" tickLine={false} axisLine={false} interval={4} tick={{ fill: axis, fontSize: 11 }} />
+                      <YAxis hide domain={[0, 'dataMax']} />
                       <Tooltip content={<Tip unit="日" />} cursor={{ fill: 'rgba(139,92,246,0.08)', radius: 6 }} />
-                      <Bar dataKey={label} fill="url(#barG)" radius={[6, 6, 2, 2]} maxBarSize={14} isAnimationActive={false} />
+                      {dailyAvg > 0 && (
+                        <ReferenceLine
+                          y={dailyAvg}
+                          stroke={axis}
+                          strokeDasharray="3 4"
+                          strokeOpacity={0.7}
+                          label={{ value: `均${compactMoney(Math.round(dailyAvg * 100))}`, position: 'right', fill: axis, fontSize: 10 }}
+                        />
+                      )}
+                      <Bar
+                        dataKey={label}
+                        fill="url(#barG)"
+                        maxBarSize={14}
+                        isAnimationActive={false}
+                        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                        shape={(p: any) => (
+                          <RiseBar
+                            {...p}
+                            dim={dailyAvg > 0 && (p.value ?? 0) < dailyAvg * 0.6 && !p.payload?.isToday}
+                            glow={p.payload?.isToday ? (isExp ? 'rgba(214,51,138,0.55)' : 'rgba(16,185,129,0.55)') : undefined}
+                          />
+                        )}
+                      />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -1081,12 +1119,12 @@ export default function Stats() {
                             </span>
                           </div>
                           {!isOtherPrivate && (
-                            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-black/5 dark:bg-white/10">
+                            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[var(--viz-track)]">
                               <motion.div
                                 initial={{ scaleX: 0 }}
                                 animate={{ scaleX: pct }}
-                                transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-                                style={{ transformOrigin: 'left', background: m.color }}
+                                transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
+                                style={{ transformOrigin: 'left', background: `linear-gradient(90deg, ${m.color}b3, ${m.color})` }}
                                 className="h-full w-full rounded-full"
                               />
                             </div>
@@ -1103,9 +1141,9 @@ export default function Stats() {
           <div className="animate-fade-up">
             <Card>
               <h2 className="mb-2 font-semibold">近 6 个月趋势</h2>
-              <div className="h-44">
+              <div className="h-44" key={`trend-${month}-${memberFilter}`}>
                 <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={trend} margin={{ top: 6, right: 6, left: 6, bottom: 0 }}>
+                  <AreaChart data={trend} margin={{ top: 10, right: 10, left: 10, bottom: 0 }}>
                     <defs>
                       <linearGradient id="expG" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="0%" stopColor="#ec4899" stopOpacity={0.45} />
@@ -1117,9 +1155,32 @@ export default function Stats() {
                       </linearGradient>
                     </defs>
                     <XAxis dataKey="m" tickLine={false} axisLine={false} tick={{ fill: axis, fontSize: 11 }} />
-                    <Tooltip content={<Tip />} />
-                    <Area type="monotone" dataKey="支出" stroke="#ec4899" strokeWidth={2.5} fill="url(#expG)" isAnimationActive={false} />
-                    <Area type="monotone" dataKey="收入" stroke="#10b981" strokeWidth={2.5} fill="url(#incG)" isAnimationActive={false} />
+                    <Tooltip content={<Tip />} cursor={{ stroke: axis, strokeDasharray: '3 4' }} />
+                    {(['支出', '收入'] as const).map((k) => {
+                      const color = k === '支出' ? '#ec4899' : '#10b981';
+                      return (
+                        <Area
+                          key={k}
+                          type="monotone"
+                          dataKey={k}
+                          stroke={color}
+                          strokeWidth={2.5}
+                          strokeLinecap="round"
+                          fill={k === '支出' ? 'url(#expG)' : 'url(#incG)'}
+                          animationDuration={1100}
+                          animationEasing="ease-out"
+                          activeDot={{ r: 5, stroke: 'var(--base)', strokeWidth: 2, fill: color }}
+                          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                          dot={(p: any) =>
+                            p.index === trend.length - 1 ? (
+                              <circle key={`${k}-end`} cx={p.cx} cy={p.cy} r={4} fill={color} stroke="var(--base)" strokeWidth={2} className="spark-dot" />
+                            ) : (
+                              <g key={`${k}-${p.index}`} />
+                            )
+                          }
+                        />
+                      );
+                    })}
                   </AreaChart>
                 </ResponsiveContainer>
               </div>

@@ -6,7 +6,19 @@ import { useStore } from '../store';
 import { api, ApiError } from '../api';
 import { cacheTransactions, readCachedTransactions, type PendingTx } from '../lib/offline';
 import { dayLabel, daysInMonth, money, shiftMonth, thisMonth, today } from '../lib/format';
-import { AnimatedMoney, Avatar, Card, Empty, LightArcWatermark, MemberChips, MonthPickerModal, Skeleton } from '../components/ui';
+import {
+  AnimatedMoney,
+  Avatar,
+  Card,
+  CategoryGlyph,
+  Empty,
+  LightArcWatermark,
+  MemberChips,
+  MonthPickerModal,
+  RollingMoney,
+  Skeleton,
+} from '../components/ui';
+import { Sparkline } from '../components/charts';
 import SwipeTxRow from '../components/SwipeTxRow';
 import type { Transaction, TransactionsResponse } from '../types';
 
@@ -102,6 +114,24 @@ export default function Home() {
     };
   }, [txPage, visiblePending]);
 
+  // 当月每日支出节奏（用于总览卡节奏曲线）：本月截至今天，历史月份为整月
+  const rhythm = useMemo(() => {
+    const isCur = month === thisMonth();
+    const total = daysInMonth(month);
+    const upto = isCur ? Number(today().slice(8)) : total;
+    const values = Array.from({ length: upto }, () => 0);
+    let any = false;
+    for (const t of merged) {
+      if (t.type !== 'expense' || !t.date.startsWith(month)) continue;
+      const d = Number(t.date.slice(8)) - 1;
+      if (d >= 0 && d < upto) {
+        values[d] += t.amount;
+        any = true;
+      }
+    }
+    return { values, total, any };
+  }, [merged, month]);
+
   const groups = useMemo(() => {
     const map = new Map<string, DisplayTx[]>();
     const sorted = [...merged].sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? 1 : -1));
@@ -115,6 +145,8 @@ export default function Home() {
   const showBudget = memberFilter === 0 && budget > 0;
   const pct = budget ? expense / budget : 0;
   const elapsedDays = month === thisMonth() ? Number(today().slice(8)) : daysInMonth(month);
+  const timePct = elapsedDays / daysInMonth(month);
+  const paceAhead = pct - timePct;
   const dailyAvg = Math.round(expense / Math.max(elapsedDays, 1));
 
   const filteredMember = memberFilter > 0 ? memberById(memberFilter) : undefined;
@@ -246,6 +278,7 @@ export default function Home() {
         <div className="animate-fade-up">
           <Card variant="hero" className="!p-5">
             <LightArcWatermark />
+            <span key={`sweep-${month}-${memberFilter}`} aria-hidden="true" className="hero-sweep" />
             <div className="relative flex items-center justify-between gap-2">
               <span className="eyebrow">{monthPrefix}支出</span>
               {!isCurMonth ? (
@@ -261,10 +294,17 @@ export default function Home() {
               )}
             </div>
 
-            <div className="num relative mt-2.5 text-[42px] leading-none font-extrabold tracking-tight">
-              <span className="mr-1.5 align-top text-lg font-semibold opacity-60">¥</span>
-              <AnimatedMoney value={expense} splitDecimals />
+            <div className="num relative mt-2.5 flex items-start text-[42px] leading-none font-extrabold tracking-tight">
+              <span className="mt-1 mr-1.5 text-lg font-semibold opacity-60">¥</span>
+              <RollingMoney value={expense} prefix="¥" splitDecimals />
             </div>
+
+            {/* 本月节奏曲线：每日支出起伏，端点光点标记今天 */}
+            {rhythm.any && (
+              <div className="relative mt-3 -mb-1" key={`spark-${month}-${memberFilter}`}>
+                <Sparkline values={rhythm.values} totalDays={rhythm.total} />
+              </div>
+            )}
 
             {/* 三项核心指标：极简发丝竖线分隔，通透克制 */}
             <div className="hairline-divider relative mt-5 grid grid-cols-3 divide-x divide-black/[0.07] border-t pt-3.5 dark:divide-white/[0.09]">
@@ -300,21 +340,44 @@ export default function Home() {
                     {pct > 1 ? `超支 ¥${money(expense - budget)}` : `剩余 ¥${money(budget - expense)}`}
                   </span>
                 </div>
-                <div className="h-2 overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/[0.09]">
-                  <motion.div
-                    initial={{ scaleX: 0 }}
-                    animate={{ scaleX: Math.min(pct, 1) }}
-                    transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
-                    style={{ transformOrigin: 'left' }}
-                    className={`h-full w-full rounded-full ${
-                      pct > 1
-                        ? 'bg-expense'
-                        : pct > 0.8
-                          ? 'bg-gradient-to-r from-amber-500 to-orange-500'
-                          : 'bg-gradient-to-r from-[#5639cf] via-[#a62dc4] to-[#e0527d]'
-                    }`}
-                  />
+                <div className="relative">
+                  <div className="h-2 overflow-hidden rounded-full bg-[var(--viz-track)]">
+                    <motion.div
+                      key={`budget-${month}`}
+                      initial={{ scaleX: 0 }}
+                      animate={{ scaleX: Math.min(pct, 1) }}
+                      transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
+                      style={{ transformOrigin: 'left' }}
+                      className={`bar-sheen relative h-full w-full overflow-hidden rounded-full ${
+                        pct > 1
+                          ? 'bg-expense'
+                          : pct > 0.8
+                            ? 'bg-gradient-to-r from-amber-500 to-orange-500'
+                            : 'bg-gradient-to-r from-[#5639cf] via-[#a62dc4] to-[#e0527d]'
+                      }`}
+                    />
+                  </div>
+                  {/* 时间进度标尺：此刻按天数均摊“应该”花到的位置 */}
+                  {isCurMonth && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -top-1 -bottom-1 w-[3px] -translate-x-1/2 rounded-full bg-fg/70 ring-2 ring-[var(--base)] transition-[left] duration-700"
+                      style={{ left: `${Math.min(timePct, 1) * 100}%` }}
+                    />
+                  )}
                 </div>
+                {isCurMonth && (
+                  <div className="mt-1.5 flex items-center justify-between text-[11px] text-muted">
+                    <span className="num">时间进度 {Math.round(timePct * 100)}%</span>
+                    <span
+                      className={`font-medium ${
+                        pct > 1 ? 'text-expense' : paceAhead > 0.05 ? 'text-amber-700 dark:text-amber-300' : 'text-income'
+                      }`}
+                    >
+                      {pct > 1 ? '已超出预算' : paceAhead > 0.05 ? `花费偏快 ${Math.round(paceAhead * 100)}%` : '节奏从容'}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
           </Card>
@@ -377,7 +440,7 @@ export default function Home() {
         </Empty>
       ) : (
         <AnimatePresence initial={false}>
-          {groups.map(([date, list]) => {
+          {groups.map(([date, list], groupIdx) => {
             const dayOut = list.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
             const dayIn = list.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
             return (
@@ -392,8 +455,12 @@ export default function Home() {
                   height: { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
                   layout: { duration: 0.26, ease: [0.22, 1, 0.36, 1] },
                 }}
-                className="space-y-1.5 overflow-hidden"
+                className="overflow-hidden"
               >
+                <div
+                  className="space-y-1.5 animate-fade-up"
+                  style={{ ['--i' as string]: Math.min(groupIdx, 9) + 1 }}
+                >
                 <div className="flex items-baseline justify-between px-1.5 text-xs text-muted">
                   <span className="font-medium">{dayLabel(date)}</span>
                   <span className="num">
@@ -478,12 +545,7 @@ export default function Home() {
                             }}
                             onDelete={handleDelete}
                           >
-                            <span
-                              className="grid size-10 shrink-0 place-items-center rounded-[15px] text-lg ring-1 ring-inset ring-white/55 dark:ring-white/10"
-                              style={{ background: t.categoryColor + '22' }}
-                            >
-                              {t.categoryIcon}
-                            </span>
+                            <CategoryGlyph icon={t.categoryIcon} color={t.categoryColor} />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5 text-[15px] font-semibold">
                                 <span className="truncate">{t.note.trim() || t.categoryName}</span>
@@ -507,6 +569,7 @@ export default function Home() {
                       );
                     })}
                   </AnimatePresence>
+                </div>
                 </div>
               </motion.section>
             );

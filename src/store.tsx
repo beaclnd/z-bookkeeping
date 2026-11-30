@@ -1,4 +1,5 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { AnimatePresence, m as motion } from 'motion/react';
 import { api, ApiError } from './api';
 import { thisMonth } from './lib/format';
@@ -40,7 +41,8 @@ interface Store {
   setMemberFilter: (id: number) => void;
   memberById: (id: number) => Member | undefined;
   theme: Theme;
-  toggleTheme: () => void;
+  /** origin：触发点（视口坐标），用于圆形揭幕主题切换 */
+  toggleTheme: (origin?: { x: number; y: number }) => void;
   toast: (text: string) => void;
   celebrate: (payload: Omit<BurstPayload, 'id'>) => void;
   entry: { open: boolean; tx?: Transaction };
@@ -331,6 +333,36 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#090913' : '#f5f3ee');
   }, [theme]);
 
+  // 主题切换：支持 View Transitions API 时从点击处以圆形揭幕扩散；否则（或减少动态效果时）直接切换
+  const toggleTheme = useCallback(
+    (origin?: { x: number; y: number }) => {
+      const next: Theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      const doc = document as Document & {
+        startViewTransition?: (cb: () => void) => { ready: Promise<void> };
+      };
+      if (!doc.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        setTheme(next);
+        return;
+      }
+      const x = origin?.x ?? window.innerWidth / 2;
+      const y = origin?.y ?? window.innerHeight / 2;
+      const r = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+      const vt = doc.startViewTransition(() => {
+        document.documentElement.dataset.theme = next;
+        flushSync(() => setTheme(next));
+      });
+      vt.ready
+        .then(() => {
+          document.documentElement.animate(
+            { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
+            { duration: 620, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', pseudoElement: '::view-transition-new(root)' },
+          );
+        })
+        .catch(() => {});
+    },
+    [],
+  );
+
   const memberMap = useMemo(() => new Map(session?.members.map((m) => [m.id, m]) ?? []), [session]);
 
   const value: Store = {
@@ -357,7 +389,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setMemberFilter,
     memberById: (id) => memberMap.get(id),
     theme,
-    toggleTheme: () => setTheme((t) => (t === 'dark' ? 'light' : 'dark')),
+    toggleTheme,
     toast,
     celebrate,
     entry,

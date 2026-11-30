@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { m } from 'motion/react';
 import { ArrowUp, ChartPie, Plus, ReceiptText, UserRound, Users, type LucideIcon } from 'lucide-react';
 import { useStore } from '../store';
 
@@ -45,19 +46,20 @@ function Tab({ to, label, Icon }: { to: string; label: string; Icon: LucideIcon 
       }}
       className="relative flex h-12 flex-col items-center justify-center gap-0.5 rounded-2xl select-none"
     >
-      <span
-        aria-hidden="true"
-        className={`pointer-events-none absolute inset-x-1.5 inset-y-0.5 rounded-[18px] transition-all duration-200 ${
-          isActive
-            ? 'bg-accent/12 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] dark:bg-white/12 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-            : 'bg-transparent'
-        }`}
-      />
+      {/* 液态滑块：共享 layoutId，在 Tab 间以弹簧滑动 */}
+      {isActive && (
+        <m.span
+          aria-hidden="true"
+          layoutId="nav-active-pill"
+          transition={{ type: 'spring', stiffness: 520, damping: 38, mass: 0.9 }}
+          className="pointer-events-none absolute inset-x-1.5 inset-y-0.5 rounded-[18px] bg-accent/12 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] dark:bg-white/12 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]"
+        />
+      )}
       <Icon
         size={19}
         aria-hidden="true"
         strokeWidth={isActive ? 2.3 : 1.7}
-        className={`pointer-events-none relative transition-colors duration-150 ${isActive ? 'text-accent' : 'text-muted'}`}
+        className={`pointer-events-none relative transition-colors duration-150 ${isActive ? 'animate-nav-pop text-accent' : 'text-muted'}`}
       />
       <span
         className={`pointer-events-none relative text-[10px] leading-tight transition-colors duration-150 ${

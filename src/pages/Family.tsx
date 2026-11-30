@@ -20,8 +20,20 @@ function Ring({ pct, size = 148, stroke = 14 }: { pct: number; size?: number; st
           <stop offset="100%" stopColor={over ? '#fb923c' : '#e87954'} />
         </linearGradient>
       </defs>
-      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="currentColor" strokeOpacity={0.1} strokeWidth={stroke} />
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="currentColor" strokeOpacity={0.08} strokeWidth={stroke} />
+      {/* 内圈精密刻度：表盘质感 */}
+      <circle
+        cx={size / 2}
+        cy={size / 2}
+        r={r - stroke / 2 - 6}
+        fill="none"
+        stroke="currentColor"
+        strokeOpacity={0.18}
+        strokeWidth={3}
+        strokeDasharray={`1 ${((2 * Math.PI * (r - stroke / 2 - 6)) / 60 - 1).toFixed(3)}`}
+      />
       <m.circle
+        style={{ filter: `drop-shadow(0 3px 8px ${over ? 'rgba(225,29,72,0.45)' : 'rgba(130,60,210,0.4)'})` }}
         cx={size / 2}
         cy={size / 2}
         r={r}
@@ -32,7 +44,7 @@ function Ring({ pct, size = 148, stroke = 14 }: { pct: number; size?: number; st
         strokeDasharray={c}
         initial={{ strokeDashoffset: c }}
         animate={{ strokeDashoffset: c * (1 - Math.min(pct, 1)) }}
-        transition={{ duration: 0.85, ease: [0.22, 1, 0.36, 1] }}
+        transition={{ duration: 1.1, ease: [0.16, 1, 0.3, 1] }}
       />
     </svg>
   );
@@ -90,7 +102,7 @@ export default function Family() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="stagger-children space-y-4">
       <PageTitle title="家庭" subtitle="共享账本" />
 
       <div className="animate-fade-up">

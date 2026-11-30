@@ -42,7 +42,7 @@ function Row({
   label: string;
   desc?: string;
   right?: ReactNode;
-  onClick?: () => void;
+  onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void;
   role?: string;
   ariaChecked?: boolean;
   ariaExpanded?: boolean;
@@ -446,7 +446,7 @@ export default function Me() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="stagger-children space-y-4">
       <PageTitle title="我的" subtitle="偏好与隐私" />
 
       <div className="animate-fade-up">
@@ -537,7 +537,7 @@ export default function Me() {
             label="深色模式"
             role="switch"
             ariaChecked={theme === 'dark'}
-            onClick={toggleTheme}
+            onClick={(e) => toggleTheme(e.detail > 0 ? { x: e.clientX, y: e.clientY } : undefined)}
             right={
               <span aria-hidden="true" className={`flex h-6 w-11 items-center rounded-full p-0.5 transition ${theme === 'dark' ? 'bg-accent' : 'bg-black/15'}`}>
                 <motion.span layout className={`size-5 rounded-full bg-white shadow ${theme === 'dark' ? 'ml-auto' : ''}`} />

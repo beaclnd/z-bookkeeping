@@ -105,6 +105,115 @@ export function AnimatedMoney({
   );
 }
 
+const DIGITS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+
+/**
+ * 金额翻牌滚轮：每位数字是一条 0–9 竖向光带，仅通过 CSS transform 滚动到目标位（零 JS 逐帧、零重排）。
+ * - 首次挂载从 0 滚入，此后只滚动发生变化的位
+ * - 按「距个位的位置」作为 key，位数增减时其余列保持稳定
+ * - 读屏器读取完整金额，滚轮列对辅助技术隐藏
+ */
+export function RollingMoney({
+  value,
+  decimals = true,
+  splitDecimals = false,
+  prefix = '',
+}: {
+  value: number;
+  decimals?: boolean;
+  splitDecimals?: boolean;
+  prefix?: string;
+}) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    // 双 rAF 确保首帧以 0 位绘制后再滚入；后台标签页 rAF 不触发时以定时器兜底，避免金额停留在 0
+    let id = requestAnimationFrame(() => {
+      id = requestAnimationFrame(() => setArmed(true));
+    });
+    const fallback = window.setTimeout(() => setArmed(true), 160);
+    return () => {
+      cancelAnimationFrame(id);
+      window.clearTimeout(fallback);
+    };
+  }, []);
+
+  const formatted = money(value, { decimals });
+  const chars = [...formatted];
+  const dot = splitDecimals && decimals ? formatted.lastIndexOf('.') : -1;
+  const digitCount = chars.filter((c) => c >= '0' && c <= '9').length;
+  let digitRank = 0;
+
+  return (
+    <span role="img" aria-label={`${prefix}${formatted}`} className="odo">
+      {chars.map((ch, i) => {
+        const fromRight = chars.length - i;
+        const small = dot >= 0 && i >= dot;
+        const style = small ? { fontSize: '0.58em', opacity: 0.65 } : undefined;
+        if (ch < '0' || ch > '9') {
+          return (
+            <span key={`s${fromRight}`} aria-hidden="true" className="odo-sym" style={style}>
+              {ch}
+            </span>
+          );
+        }
+        const d = Number(ch);
+        const rank = digitRank++;
+        return (
+          <span key={`d${fromRight}`} aria-hidden="true" className="odo-col" style={style}>
+            <span
+              className="odo-strip"
+              style={{
+                transform: `translate3d(0, ${-(armed ? d : 0) * 10}%, 0)`,
+                ['--d' as string]: digitCount - 1 - rank,
+              }}
+            >
+              {DIGITS.map((n) => (
+                <span key={n}>{n}</span>
+              ))}
+            </span>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+/** 釉面分类图标块：类别色渐变底 + 顶部高光 + 细内描边 */
+export function CategoryGlyph({
+  icon,
+  color,
+  size = 40,
+  radius = 15,
+  className = '',
+}: {
+  icon: string;
+  color: string;
+  size?: number;
+  radius?: number;
+  className?: string;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`relative grid shrink-0 place-items-center overflow-hidden ring-1 ring-inset ring-white/60 dark:ring-white/12 ${className}`}
+      style={{
+        width: size,
+        height: size,
+        borderRadius: radius,
+        fontSize: size * 0.46,
+        background: `linear-gradient(150deg, ${color}38 0%, ${color}1a 62%, ${color}10 100%)`,
+        boxShadow: `0 6px 14px -8px ${color}88, inset 0 1px 0 rgba(255,255,255,0.5)`,
+      }}
+    >
+      <span
+        className="pointer-events-none absolute inset-x-0 top-0 h-1/2"
+        style={{ background: 'linear-gradient(180deg, rgba(255,255,255,0.32), rgba(255,255,255,0))' }}
+      />
+      <span className="relative leading-none">{icon}</span>
+    </span>
+  );
+}
+
 export function Segmented<T extends string>({
   value,
   options,
@@ -592,7 +701,7 @@ export function Empty({
 }
 
 export function Skeleton({ className = '' }: { className?: string }) {
-  return <div className={`glass-tile animate-pulse rounded-[28px] ${className}`} />;
+  return <div aria-hidden="true" className={`glass-tile skeleton rounded-[28px] ${className}`} />;
 }
 
 export function PageTitle({ title, subtitle, right }: { title: string; subtitle?: string; right?: ReactNode }) {
