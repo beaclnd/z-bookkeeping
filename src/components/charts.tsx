@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type CSSProperties } from 'react';
+import { useId, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { money } from '../lib/format';
 import { RollingMoney } from './ui';
@@ -134,6 +134,30 @@ export function Sparkline({
   );
 }
 
+/**
+ * 图表入场「擦除揭示」：外框从左移入、内容等距反向移动保持静止，可见区域由左向右展开。
+ * 只动画 HTML 层的 transform（合成器线程），取代 Recharts 的 JS 逐帧动画与 SVG 内的
+ * stroke-dashoffset / 缩放动画（SVG 子元素无法独立合成，会在主线程逐帧重绘）。
+ * 动画结束即撤掉裁切，Tooltip 等溢出内容不受影响。
+ */
+export function WipeReveal({ className = '', children }: { className?: string; children: ReactNode }) {
+  const [done, setDone] = useState(false);
+  return (
+    <div className={`relative ${className}`}>
+      <div
+        className={`absolute -inset-1 ${done ? '' : 'wipe overflow-hidden'}`}
+        onAnimationEnd={(e) => {
+          if (e.target === e.currentTarget) setDone(true);
+        }}
+      >
+        <div className={`absolute inset-0 p-1 ${done ? '' : 'wipe-inner'}`}>
+          <div className="size-full">{children}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export interface DonutDatum {
   id: number;
   name: string;
@@ -198,15 +222,16 @@ export function Donut({
 
   return (
     <div className="relative mx-auto aspect-square w-full max-w-[236px]">
+      {/* 整环旋入：动画落在最外层 <svg> 盒上（可独立合成），不逐段描线 */}
       <svg
         viewBox={`0 0 ${S} ${S}`}
-        className="size-full overflow-visible"
+        className="donut-swirl size-full overflow-visible"
         role="img"
         aria-label={`${label}分类构成环图`}
         onClick={() => onActiveChange(null)}
       >
         <circle cx={S / 2} cy={S / 2} r={R} fill="none" stroke="var(--viz-track)" strokeWidth={BASE_W} />
-        {segs.map(({ d, i, start, end }) => {
+        {segs.map(({ d, start, end }) => {
           const isActive = d.id === activeId;
           const w = isActive ? ACTIVE_W : BASE_W;
           return (
@@ -217,13 +242,9 @@ export function Donut({
               stroke={d.color}
               strokeWidth={w}
               strokeLinecap="round"
-              pathLength={1}
-              strokeDasharray="1 1"
               className="donut-seg cursor-pointer"
               style={
                 {
-                  '--i': i,
-                  '--len': 1,
                   opacity: activeId === null || isActive ? 1 : 0.28,
                   filter: isActive ? `drop-shadow(0 4px 10px ${d.color}80)` : undefined,
                 } as CSSProperties
@@ -395,7 +416,7 @@ export function CalendarHeatmap({
   );
 }
 
-/** Recharts 自定义柱形：圆角顶 + 自下而上交错升起；强调柱（今天 / 当前月）发光 */
+/** Recharts 自定义柱形：圆角顶；强调柱（今天 / 当前月）发光。入场由外层 WipeReveal 从左到右依次揭示 */
 export function RiseBar(props: {
   x?: number;
   y?: number;
@@ -406,7 +427,7 @@ export function RiseBar(props: {
   glow?: string;
   dim?: boolean;
 }) {
-  const { x = 0, y = 0, width = 0, height = 0, index = 0, fill, glow, dim } = props;
+  const { x = 0, y = 0, width = 0, height = 0, fill, glow, dim } = props;
   if (height <= 0 || width <= 0) return null;
   const r = Math.min(width / 2, 6, height);
   const d = `M${x},${y + height}V${y + r}Q${x},${y} ${x + r},${y}H${x + width - r}Q${x + width},${y} ${x + width},${y + r}V${y + height}Z`;
@@ -414,10 +435,8 @@ export function RiseBar(props: {
     <path
       d={d}
       fill={fill}
-      className="bar-rise"
       style={
         {
-          '--i': index,
           opacity: dim ? 0.55 : 1,
           filter: glow ? `drop-shadow(0 4px 8px ${glow})` : undefined,
         } as CSSProperties

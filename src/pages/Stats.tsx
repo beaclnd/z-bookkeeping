@@ -28,9 +28,15 @@ import {
   Skeleton,
   YearSwitcher,
 } from '../components/ui';
-import { CalendarHeatmap, ChartTip as Tip, Donut, RiseBar } from '../components/charts';
+import { CalendarHeatmap, ChartTip as Tip, Donut, RiseBar, WipeReveal } from '../components/charts';
 import SwipeTxRow from '../components/SwipeTxRow';
 import type { AnnualStats, Stats as StatsData, Transaction, TransactionsResponse, TxType } from '../types';
+
+/** 数据未变化时保留原引用：React 跳过整页（含图表）重渲染，入场动画不被打断 */
+function keepIfSame<T>(next: T) {
+  const raw = JSON.stringify(next);
+  return (prev: T | null) => (prev !== null && JSON.stringify(prev) === raw ? prev : next);
+}
 
 function RankBadge({ rank }: { rank: number }) {
   if (rank === 1) {
@@ -308,13 +314,13 @@ function AnnualView({
   useEffect(() => {
     let alive = true;
     const cached = readCachedAnnualStats(year, type, memberFilter);
-    if (cached) setAnnual(cached);
+    if (cached) setAnnual(keepIfSame(cached));
     if (!online) return;
 
     api<AnnualStats>(`/stats/annual?year=${year}&type=${type}&userId=${memberFilter}`)
       .then((r) => {
         if (!alive) return;
-        setAnnual(r);
+        setAnnual(keepIfSame(r));
         cacheAnnualStats(year, type, memberFilter, r);
       })
       .catch((e) => {
@@ -437,7 +443,7 @@ function AnnualView({
             )}
           </div>
 
-          <div className="h-44" key={`${year}-${type}-${memberFilter}`}>
+          <WipeReveal className="h-44" key={`${year}-${type}-${memberFilter}`}>
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData} margin={{ top: 6, right: 0, left: 0, bottom: 0 }} barGap={2}>
                 <defs>
@@ -470,7 +476,7 @@ function AnnualView({
                 />
               </BarChart>
             </ResponsiveContainer>
-          </div>
+          </WipeReveal>
 
           <div className="mb-3 flex items-center justify-center gap-4 text-xs text-muted">
             <span className="flex items-center gap-1">
@@ -687,13 +693,13 @@ export default function Stats() {
     if (scope === 'year' && selectedCatId === 0) return;
     let alive = true;
     const cached = readCachedStats(month, type, memberFilter);
-    if (cached) setData(cached);
+    if (cached) setData(keepIfSame(cached));
     if (!online) return;
 
     api<StatsData>(`/stats?month=${month}&type=${type}&userId=${memberFilter}`)
       .then((r) => {
         if (!alive) return;
-        setData(r);
+        setData(keepIfSame(r));
         cacheStats(month, type, memberFilter, r);
       })
       .catch((e) => {
@@ -890,12 +896,14 @@ export default function Stats() {
                               </span>
                             </div>
                             <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--viz-track)]">
-                              <motion.div
-                                initial={{ scaleX: 0 }}
-                                animate={{ scaleX: pct }}
-                                transition={{ duration: 0.7, delay: Math.min(i * 0.045, 0.3), ease: [0.16, 1, 0.3, 1] }}
-                                style={{ transformOrigin: 'left', background: `linear-gradient(90deg, ${c.color}b3, ${c.color})` }}
-                                className="h-full w-full rounded-full"
+                              {/* CSS 合成器动画（入场生长 + 数值变化过渡），不走 JS 逐帧驱动 */}
+                              <div
+                                style={{
+                                  transform: `scaleX(${pct})`,
+                                  animationDelay: `${Math.min(i * 45, 300)}ms`,
+                                  background: `linear-gradient(90deg, ${c.color}b3, ${c.color})`,
+                                }}
+                                className="bar-grow h-full w-full origin-left rounded-full"
                               />
                             </div>
                           </div>
@@ -1057,7 +1065,7 @@ export default function Stats() {
               ) : dailyView === 'heat' ? (
                 <CalendarHeatmap month={month} values={dailyMap} today={todayStr} tone={type} />
               ) : (
-                <div className="h-44" key={`${month}-${type}-${memberFilter}`}>
+                <WipeReveal className="h-44" key={`${month}-${type}-${memberFilter}`}>
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={daily} margin={{ top: 8, right: dailyAvg > 0 ? 30 : 0, left: 0, bottom: 0 }}>
                       <defs>
@@ -1094,7 +1102,7 @@ export default function Stats() {
                       />
                     </BarChart>
                   </ResponsiveContainer>
-                </div>
+                </WipeReveal>
               )}
             </Card>
           </div>
@@ -1141,7 +1149,7 @@ export default function Stats() {
           <div className="animate-fade-up">
             <Card>
               <h2 className="mb-2 font-semibold">近 6 个月趋势</h2>
-              <div className="h-44" key={`trend-${month}-${memberFilter}`}>
+              <WipeReveal className="h-44" key={`trend-${month}-${memberFilter}`}>
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart data={trend} margin={{ top: 10, right: 10, left: 10, bottom: 0 }}>
                     <defs>
@@ -1167,13 +1175,12 @@ export default function Stats() {
                           strokeWidth={2.5}
                           strokeLinecap="round"
                           fill={k === '支出' ? 'url(#expG)' : 'url(#incG)'}
-                          animationDuration={1100}
-                          animationEasing="ease-out"
+                          isAnimationActive={false}
                           activeDot={{ r: 5, stroke: 'var(--base)', strokeWidth: 2, fill: color }}
                           // eslint-disable-next-line @typescript-eslint/no-explicit-any
                           dot={(p: any) =>
                             p.index === trend.length - 1 ? (
-                              <circle key={`${k}-end`} cx={p.cx} cy={p.cy} r={4} fill={color} stroke="var(--base)" strokeWidth={2} className="spark-dot" />
+                              <circle key={`${k}-end`} cx={p.cx} cy={p.cy} r={4} fill={color} stroke="var(--base)" strokeWidth={2} />
                             ) : (
                               <g key={`${k}-${p.index}`} />
                             )
@@ -1183,7 +1190,7 @@ export default function Stats() {
                     })}
                   </AreaChart>
                 </ResponsiveContainer>
-              </div>
+              </WipeReveal>
               <div className="mt-1 flex justify-center gap-4 text-xs text-muted">
                 <span className="flex items-center gap-1">
                   <i className="size-2 rounded-full bg-pink-500" />

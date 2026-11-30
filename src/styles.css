@@ -406,7 +406,14 @@ a:focus:not(:focus-visible) {
 }
 
 /* ---------- 节奏曲线：描线绘制 + 端点光点脉冲（仅 3 次，不常驻合成） ---------- */
-/* 擦除揭示：外框与内容等距反向平移，曲线静止、可见区域从左向右展开（纯 transform，合成器线程） */
+/* 擦除揭示：外框与内容等距反向平移，曲线静止、可见区域从左向右展开（纯 transform，合成器线程）。
+   .wipe / .wipe-inner 供统计图表（WipeReveal）复用 */
+.wipe {
+  animation: spark-wipe 1s var(--ease-out-expo) 0.12s both;
+}
+.wipe-inner {
+  animation: spark-wipe-inner 1s var(--ease-out-expo) 0.12s both;
+}
 @keyframes spark-wipe {
   from { transform: translate3d(-100%, 0, 0); }
   to { transform: none; }
@@ -445,14 +452,15 @@ a:focus:not(:focus-visible) {
 
 /* ---------- 交互环图：弧段依次绘出 + 选中外扩 ---------- */
 /* fill-mode: backwards —— 结束后回落到内联 opacity（选中时其余弧段需要渐隐） */
-@keyframes donut-draw {
-  from { stroke-dashoffset: var(--len); opacity: 0; }
-  8% { opacity: 1; }
-  to { stroke-dashoffset: 0; }
+/* 整环旋入（最外层 svg 盒的 transform / opacity，合成器线程）；弧段本身只保留交互过渡 */
+@keyframes donut-swirl {
+  from { opacity: 0; transform: rotate(-110deg) scale(0.8); }
+  to { opacity: 1; transform: none; }
+}
+.donut-swirl {
+  animation: donut-swirl 0.95s var(--ease-out-expo) both;
 }
 .donut-seg {
-  animation: donut-draw 0.9s var(--ease-out-expo) backwards;
-  animation-delay: calc(var(--i, 0) * 45ms);
   transition: stroke-width 0.32s var(--ease-out-expo), opacity 0.32s ease;
 }
 @keyframes center-swap {
@@ -480,18 +488,6 @@ a:focus:not(:focus-visible) {
 .heat-cell {
   animation: heat-pop 0.5s var(--ease-spring) both;
   animation-delay: calc(var(--w, 0) * 26ms);
-}
-
-/* ---------- 柱状图：自下而上依次升起 ---------- */
-@keyframes bar-rise {
-  from { transform: scaleY(0); }
-  to { transform: scaleY(1); }
-}
-.bar-rise {
-  transform-box: fill-box;
-  transform-origin: 50% 100%;
-  animation: bar-rise 0.7s var(--ease-out-expo) both;
-  animation-delay: calc(var(--i, 0) * 16ms);
 }
 
 /* ---------- 主题切换圆形揭幕（View Transitions API） ---------- */
@@ -981,11 +977,12 @@ a:focus:not(:focus-visible) {
   .spark-fill,
   .spark-dot,
   .spark-dot-halo,
-  .donut-seg,
+  .donut-swirl,
+  .wipe,
+  .wipe-inner,
   .animate-center-swap,
   .animate-num-in,
   .heat-cell,
-  .bar-rise,
   .sheet-opening .sheet-stagger,
   .sheet-opening .key-wave,
   .cat-halo,
