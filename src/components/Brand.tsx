@@ -1,18 +1,33 @@
 import type { ReactNode } from 'react';
 
-/** ¥ 光币品牌徽标（与 index.html 静态启动壳中的 SVG 保持一致） */
+/**
+ * 「掬光」品牌字形：¥ 的双臂承接一颗四芒星光（与 scripts/gen-icons.mjs 的应用图标、index.html 静态启动壳一致）。
+ * 底色由 .brand-mark 的 CSS 渐变提供，这里只绘制字形与星光。
+ */
 export function BrandCoin() {
   return (
-    <svg viewBox="0 0 64 64" aria-hidden="true">
-      <circle cx="32" cy="32" r="22" fill="rgba(255,255,255,0.15)" stroke="rgba(255,255,255,0.82)" strokeWidth="2.2" />
-      <path
-        d="M23 20 L32 32 L41 20 M32 32 L32 45 M24 35 L40 35 M24 41 L40 41"
-        fill="none"
-        stroke="#fff"
-        strokeWidth="3.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+    <svg viewBox="0 0 512 512" aria-hidden="true">
+      <defs>
+        <radialGradient id="bm-glow" cx="256" cy="172" r="130" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#ffe7a8" stopOpacity=".95" />
+          <stop offset=".4" stopColor="#ffb35c" stopOpacity=".34" />
+          <stop offset="1" stopColor="#ffb35c" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id="bm-star" cx="256" cy="172" r="62" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#fff" />
+          <stop offset=".35" stopColor="#fff3d1" />
+          <stop offset="1" stopColor="#ffc25a" />
+        </radialGradient>
+      </defs>
+      <g transform="translate(20.48 20.48) scale(.92)">
+        <circle cx="256" cy="172" r="130" fill="url(#bm-glow)" />
+        <g fill="none" stroke="#fff" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M146 138 L256 278 L366 138" strokeWidth="44" />
+          <path d="M256 278 V398" strokeWidth="44" />
+          <path d="M180 306 H332 M180 362 H332" strokeWidth="34" />
+        </g>
+        <path d="M256 112 C261 156 266 166 308 172 C266 178 261 188 256 232 C251 188 246 178 204 172 C246 166 251 156 256 112Z" fill="url(#bm-star)" />
+      </g>
     </svg>
   );
 }

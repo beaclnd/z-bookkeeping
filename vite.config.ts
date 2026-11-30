@@ -51,13 +51,14 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'script-defer',
-      includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
+      // 清单图标与 iOS 主屏图标交给系统在安装时获取，不进入 Service Worker 预缓存
+      includeManifestIcons: false,
       manifest: {
         name: '拾光记账',
         short_name: '拾光记账',
         description: '简洁优雅的家庭共享记账应用',
         lang: 'zh-CN',
-        theme_color: '#7c5cff',
+        theme_color: '#5a35d8',
         background_color: '#0c0b1d',
         display: 'standalone',
         start_url: '/',
@@ -73,6 +74,8 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         navigateFallbackDenylist: [/^\/api/],
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        // 应用图标只在安装 / 添加到主屏幕时由系统获取，无需随 Service Worker 预缓存（高保真渐变 PNG 约 0.5MB）
+        globIgnores: ['**/icon-*.png', '**/apple-touch-icon.png'],
       },
     }),
   ],
