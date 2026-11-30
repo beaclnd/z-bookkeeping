@@ -23,7 +23,11 @@ import SwipeTxRow from '../components/SwipeTxRow';
 import MonthSwipe from '../components/MonthSwipe';
 import type { Transaction, TransactionsResponse } from '../types';
 
-type DisplayTx = (Transaction & { pending?: false }) | (PendingTx & { id: string; pending: true });
+/** pending：离线待同步；optimistic：在线已提交、等待写库确认的乐观副本（外观与已同步条目一致） */
+type DisplayTx = (Transaction & { pending?: false }) | (PendingTx & { id: string; pending: true; optimistic?: boolean });
+
+/** 行 key 统一用 clientId（离线 / 乐观 / 已同步三态共用），状态切换时同一行原地更新、不重放进出场 */
+const rowKeyOf = (t: DisplayTx) => (t.pending ? t.clientId : (t.clientId ?? String(t.id)));
 
 /** 入场时参与交错动画的日分组数量（约一屏） */
 const ANIMATED_GROUPS = 4;
@@ -55,6 +59,8 @@ export default function Home() {
     pendingTxs,
     removePendingTx,
     syncPending,
+    optimisticTxs,
+    dropOptimisticTx,
   } = useStore();
   const [txPage, setTxPage] = useState<TransactionsResponse | null>(() => readCachedTransactions(month, memberFilter));
   const [openSwipeId, setOpenSwipeId] = useState<string | null>(null);
@@ -84,6 +90,8 @@ export default function Home() {
         // 与当前数据一致时保留原引用：React 跳过重渲染，入场动画不被整表刷新打断
         setTxPage((prev) => (prev && JSON.stringify(prev) === raw ? prev : r));
         cacheTransactions(month, memberFilter, r);
+        // 真实条目已到：清理对应的乐观副本
+        for (const it of r.items) if (it.clientId) dropOptimisticTx(it.clientId);
       })
       .catch((e) => {
         if (!alive) return;
@@ -94,7 +102,7 @@ export default function Home() {
       alive = false;
     };
     // txPage 仅在首轮读取，不作为依赖
-  }, [month, memberFilter, version, online, toast]);
+  }, [month, memberFilter, version, online, toast, dropOptimisticTx]);
 
   const familyPending = useMemo(
     () => (session ? pendingTxs.filter((p) => p.familyId === session.family.id) : []),
@@ -111,20 +119,36 @@ export default function Home() {
     [familyPending, month, memberFilter],
   );
 
+  const visibleOptimistic = useMemo<DisplayTx[]>(() => {
+    if (!session || optimisticTxs.length === 0) return [];
+    const syncedIds = new Set((txPage?.items ?? []).map((t) => t.clientId).filter(Boolean));
+    return optimisticTxs
+      .filter(
+        (p) =>
+          p.familyId === session.family.id &&
+          p.date.startsWith(month) &&
+          (memberFilter === 0 || p.userId === memberFilter) &&
+          !syncedIds.has(p.clientId),
+      )
+      .slice()
+      .reverse()
+      .map((p) => ({ ...p, id: `opt:${p.clientId}`, pending: true as const, optimistic: true }));
+  }, [optimisticTxs, session, month, memberFilter, txPage]);
+
   const merged = useMemo<DisplayTx[]>(() => {
     const synced: DisplayTx[] = (txPage?.items ?? []).map((t) => ({ ...t, pending: false as const }));
-    return [...visiblePending, ...synced];
-  }, [visiblePending, txPage]);
+    return [...visibleOptimistic, ...visiblePending, ...synced];
+  }, [visibleOptimistic, visiblePending, txPage]);
 
   const { expense, income } = useMemo(() => {
     let pendingExp = 0;
     let pendingInc = 0;
-    for (const p of visiblePending) p.type === 'expense' ? (pendingExp += p.amount) : (pendingInc += p.amount);
+    for (const p of [...visiblePending, ...visibleOptimistic]) p.type === 'expense' ? (pendingExp += p.amount) : (pendingInc += p.amount);
     return {
       expense: (txPage?.totals.expense ?? 0) + pendingExp,
       income: (txPage?.totals.income ?? 0) + pendingInc,
     };
-  }, [txPage, visiblePending]);
+  }, [txPage, visiblePending, visibleOptimistic]);
 
   // 当月每日支出节奏（用于总览卡节奏曲线）：本月截至今天，历史月份为整月
   const rhythm = useMemo(() => {
@@ -488,8 +512,9 @@ export default function Home() {
                     {list.map((t) => {
                       const m = memberById(t.userId);
                       const mine = t.userId === user.id;
-                      const rowKey = String(t.id);
-                      const canDelete = Boolean(t.pending || mine);
+                      const rowKey = rowKeyOf(t);
+                      const optimistic = Boolean(t.pending && t.optimistic);
+                      const canDelete = !optimistic && Boolean(t.pending || mine);
 
                       const handleDelete = () => {
                         if (t.pending) {
@@ -550,6 +575,10 @@ export default function Home() {
                             isOpen={openSwipeId === rowKey}
                             onOpenChange={(open) => setOpenSwipeId(open ? rowKey : openSwipeId === rowKey ? null : openSwipeId)}
                             onTap={() => {
+                              if (optimistic) {
+                                toast('正在保存，稍候即可编辑');
+                                return;
+                              }
                               if (t.pending) {
                                 toast('左滑可删除这笔待同步账目');
                                 return;
@@ -563,7 +592,7 @@ export default function Home() {
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-1.5 text-[15px] font-semibold">
                                 <span className="truncate">{t.note.trim() || t.categoryName}</span>
-                                {t.pending && (
+                                {t.pending && !optimistic && (
                                   <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-300">
                                     待同步
                                   </span>

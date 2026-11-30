@@ -50,6 +50,8 @@ export interface Transaction {
   categoryName: string;
   categoryIcon: string;
   categoryColor: string;
+  /** 客户端生成的幂等 ID（明细列表返回），用于乐观条目与服务端条目无缝交接 */
+  clientId?: string | null;
 }
 
 export interface HiddenMemberSummary {

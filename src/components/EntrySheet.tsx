@@ -207,7 +207,7 @@ function DatePickerPanel({
 }
 
 export default function EntrySheet() {
-  const { entry, closeEntry, categories, toast, celebrate, bump, session, online, enqueueTx, noteHistory, rememberNote } =
+  const { entry, closeEntry, categories, toast, celebrate, bump, session, online, enqueueTx, addOptimisticTx, dropOptimisticTx, noteHistory, rememberNote } =
     useStore();
   const editing = entry.tx;
   const [type, setType] = useState<TxType>('expense');
@@ -626,23 +626,24 @@ export default function EntrySheet() {
       return;
     }
 
+    if (!session) return;
     const clientId = genClientId();
+    const draft = {
+      clientId,
+      familyId: session.family.id,
+      userId: session.user.id,
+      type,
+      amount: cents,
+      categoryId,
+      categoryName: selected.name,
+      categoryIcon: selected.icon,
+      categoryColor: selected.color,
+      note: cleanNote,
+      date,
+      createdAt: Date.now(),
+    };
     const saveOffline = () => {
-      if (!session) return;
-      enqueueTx({
-        clientId,
-        familyId: session.family.id,
-        userId: session.user.id,
-        type,
-        amount: cents,
-        categoryId,
-        categoryName: selected.name,
-        categoryIcon: selected.icon,
-        categoryColor: selected.color,
-        note: cleanNote,
-        date,
-        createdAt: Date.now(),
-      });
+      enqueueTx(draft);
       rememberNote(categoryId, cleanNote);
       celebrate({ icon: selected.icon, name: selected.name, color: selected.color, type, amount: cents, offline: true, from });
       closeEntry();
@@ -653,31 +654,23 @@ export default function EntrySheet() {
       return;
     }
 
-    // 0ms 乐观收起面板并立即绽放庆祝动效，后台静默入库（弱网失败自动降级本地离线队列）
+    // 0ms 乐观收起面板并立即绽放庆祝动效；新条目同时以乐观副本插入明细列表（不必等写库 + 刷新两次往返），
+    // 后台静默入库，列表刷新拿到真实条目（同 clientId）后无缝接替；弱网失败自动降级本地离线队列
     rememberNote(categoryId, cleanNote);
+    addOptimisticTx(draft);
     celebrate({ icon: selected.icon, name: selected.name, color: selected.color, type, amount: cents, from });
     closeEntry();
 
     api('/transactions', 'POST', { type, amount: cents, categoryId, note: cleanNote, date, clientId })
-      .then(() => bump())
+      .then(() => {
+        bump();
+        // 明细页刷新后会主动清理；兜底清理（例如当时不在明细页、或记在其他月份）
+        window.setTimeout(() => dropOptimisticTx(clientId), 60_000);
+      })
       .catch((e) => {
+        dropOptimisticTx(clientId);
         if (e instanceof ApiError && e.status === 0) {
-          if (session) {
-            enqueueTx({
-              clientId,
-              familyId: session.family.id,
-              userId: session.user.id,
-              type,
-              amount: cents,
-              categoryId,
-              categoryName: selected.name,
-              categoryIcon: selected.icon,
-              categoryColor: selected.color,
-              note: cleanNote,
-              date,
-              createdAt: Date.now(),
-            });
-          }
+          enqueueTx(draft);
           toast('网络波动，已暂存本地，稍后自动同步 ☁️');
         } else {
           toast((e as Error).message || '保存失败，请重试');

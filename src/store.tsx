@@ -55,6 +55,10 @@ interface Store {
   pendingTxs: PendingTx[];
   enqueueTx: (tx: PendingTx) => void;
   removePendingTx: (clientId: string) => void;
+  /** 在线记账的乐观条目：保存瞬间即出现在明细里，列表刷新包含真实条目后由其无缝接替 */
+  optimisticTxs: PendingTx[];
+  addOptimisticTx: (tx: PendingTx) => void;
+  dropOptimisticTx: (clientId: string) => void;
   syncPending: (opts?: { silent?: boolean }) => Promise<void>;
   noteHistory: NoteHistoryMap;
   rememberNote: (categoryId: number, note: string) => void;
@@ -101,6 +105,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [online, setOnline] = useState<boolean>(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
   const [syncing, setSyncing] = useState(false);
   const [pendingTxs, setPendingTxs] = useState<PendingTx[]>(() => readPendingTxs());
+  const [optimisticTxs, setOptimisticTxs] = useState<PendingTx[]>([]);
   const [noteHistory, setNoteHistory] = useState<NoteHistoryMap>(() => readCachedNoteHistory());
 
   const timer = useRef<number | undefined>(undefined);
@@ -197,6 +202,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [bump],
   );
 
+  const addOptimisticTx = useCallback((tx: PendingTx) => setOptimisticTxs((prev) => [...prev, tx]), []);
+  const dropOptimisticTx = useCallback((clientId: string) => {
+    setOptimisticTxs((prev) => (prev.some((t) => t.clientId === clientId) ? prev.filter((t) => t.clientId !== clientId) : prev));
+  }, []);
+
   const removePendingTx = useCallback(
     (clientId: string) => {
       setPendingTxs((prev) => {
@@ -225,6 +235,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       let synced = 0;
       let dropped = 0;
       const doneIds = new Set<string>();
+      const syncedIds = new Set<string>();
 
       try {
         for (const item of mine) {
@@ -238,6 +249,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               clientId: item.clientId,
             });
             doneIds.add(item.clientId);
+            syncedIds.add(item.clientId);
             synced++;
           } catch (err) {
             if (err instanceof ApiError && (err.status === 0 || err.status >= 500 || err.status === 429)) {
@@ -257,6 +269,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const remaining = readPendingTxs().filter((p) => !doneIds.has(p.clientId));
           writePendingTxs(remaining);
           setPendingTxs(remaining);
+          // 已入库的条目转为乐观副本继续显示，直到列表刷新拿到真实条目，避免同步瞬间整行消失再出现
+          const handoff = mine.filter((p) => syncedIds.has(p.clientId));
+          if (handoff.length) {
+            setOptimisticTxs((prev) => [...prev, ...handoff]);
+            window.setTimeout(() => handoff.forEach((p) => dropOptimisticTx(p.clientId)), 60_000);
+          }
           bump();
         }
         syncingRef.current = false;
@@ -269,7 +287,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         toast(`有 ${dropped} 笔离线账目因分类变动未能同步`);
       }
     },
-    [bump, toast],
+    [bump, toast, dropOptimisticTx],
   );
 
   const refreshSession = useCallback(async () => {
@@ -399,6 +417,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setSession(null);
       sessionRef.current = null;
       setPendingTxs([]);
+      setOptimisticTxs([]);
       setNoteHistory({});
       setMemberFilter(0);
     },
@@ -423,6 +442,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     pendingTxs,
     enqueueTx,
     removePendingTx,
+    optimisticTxs,
+    addOptimisticTx,
+    dropOptimisticTx,
     syncPending,
     noteHistory,
     rememberNote,

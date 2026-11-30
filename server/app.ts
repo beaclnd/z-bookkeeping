@@ -490,7 +490,7 @@ app.get('/transactions', async (c) => {
     db
       .prepare(
         `SELECT t.id, t.type, t.amount, t.note, t.occurred_on AS date, t.user_id AS userId, t.category_id AS categoryId,
-                c.name AS categoryName, c.icon AS categoryIcon, c.color AS categoryColor
+                c.name AS categoryName, c.icon AS categoryIcon, c.color AS categoryColor, t.client_id AS clientId
          FROM transactions t
          JOIN categories c ON c.id = t.category_id
          JOIN users u ON u.id = t.user_id
