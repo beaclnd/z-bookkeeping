@@ -24,6 +24,7 @@ import {
   PageTitle,
   Segmented,
   Skeleton,
+  YearSwitcher,
 } from '../components/ui';
 import SwipeTxRow from '../components/SwipeTxRow';
 import type { AnnualStats, Stats as StatsData, Transaction, TransactionsResponse, TxType } from '../types';
@@ -70,32 +71,6 @@ function RankBadge({ rank }: { rank: number }) {
     );
   }
   return <span className="num grid size-6 shrink-0 place-items-center text-xs font-semibold text-muted">{rank}</span>;
-}
-
-function YearSwitcher({ year, onChange }: { year: number; onChange: (y: number) => void }) {
-  const maxYear = new Date().getFullYear();
-  return (
-    <div className="glass inline-flex items-center rounded-full p-0.5">
-      <button
-        type="button"
-        onClick={() => onChange(year - 1)}
-        className="grid size-11 place-items-center rounded-full text-muted transition-all hover:text-fg active:scale-90"
-        aria-label="上一年"
-      >
-        <ChevronLeft size={16} aria-hidden="true" />
-      </button>
-      <span className="num min-w-[4.6rem] text-center text-sm font-semibold">{year}年</span>
-      <button
-        type="button"
-        disabled={year >= maxYear}
-        onClick={() => onChange(year + 1)}
-        className="grid size-11 place-items-center rounded-full text-muted transition-all hover:text-fg active:scale-90 disabled:opacity-30"
-        aria-label="下一年"
-      >
-        <ChevronRight size={16} aria-hidden="true" />
-      </button>
-    </div>
-  );
 }
 
 /** 类别下钻明细列表视图（支持月度/成员筛选、按时间/金额排序、点选编辑与左滑删除） */

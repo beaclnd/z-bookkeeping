@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, m as motion } from 'motion/react';
-import { CalendarDays, ChevronLeft, ChevronRight, CloudOff, Lock, RefreshCw, Shield } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, CloudOff, Lock, RefreshCw, Shield } from 'lucide-react';
 import { useStore } from '../store';
 import { api, ApiError } from '../api';
 import { cacheTransactions, readCachedTransactions, type PendingTx } from '../lib/offline';
 import { dayLabel, daysInMonth, money, shiftMonth, thisMonth, today } from '../lib/format';
-import { AnimatedMoney, Avatar, Card, Empty, LightArcWatermark, MemberChips, Skeleton } from '../components/ui';
+import { AnimatedMoney, Avatar, Card, Empty, LightArcWatermark, MemberChips, MonthPickerModal, Skeleton } from '../components/ui';
 import SwipeTxRow from '../components/SwipeTxRow';
 import type { Transaction, TransactionsResponse } from '../types';
 
@@ -42,6 +42,7 @@ export default function Home() {
   } = useStore();
   const [txPage, setTxPage] = useState<TransactionsResponse | null>(() => readCachedTransactions(month, memberFilter));
   const [openSwipeId, setOpenSwipeId] = useState<string | null>(null);
+  const [monthPickerOpen, setMonthPickerOpen] = useState(false);
   const inFlightDeletes = useRef(0);
 
   useEffect(() => {
@@ -161,7 +162,13 @@ export default function Home() {
           <ChevronLeft size={18} aria-hidden="true" />
         </button>
 
-        <div className="flex min-w-0 items-center justify-center gap-2 px-2">
+        <button
+          type="button"
+          onClick={() => setMonthPickerOpen(true)}
+          aria-haspopup="dialog"
+          aria-expanded={monthPickerOpen}
+          className="flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-[16px] px-3 transition-colors hover:bg-black/[0.03] active:scale-[0.98] dark:hover:bg-white/[0.05]"
+        >
           <CalendarDays size={16} aria-hidden="true" className="shrink-0 text-accent" />
           <div className="flex items-baseline gap-1">
             <span className="num text-xs font-medium text-muted">{yearNum}年</span>
@@ -174,7 +181,8 @@ export default function Home() {
               历史账单
             </span>
           )}
-        </div>
+          <ChevronDown size={14} aria-hidden="true" className="shrink-0 text-muted" />
+        </button>
 
         <button
           type="button"
@@ -186,6 +194,7 @@ export default function Home() {
           <ChevronRight size={18} aria-hidden="true" />
         </button>
       </div>
+      <MonthPickerModal open={monthPickerOpen} value={month} onSelect={setMonth} onClose={() => setMonthPickerOpen(false)} />
 
       <MemberChips />
 

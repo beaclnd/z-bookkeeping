@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, m as motion, useDragControls } from 'motion/react';
+import { AnimatePresence, m as motion } from 'motion/react';
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Delete, History, Trash2, X } from 'lucide-react';
 import { useStore } from '../store';
 import { api, ApiError } from '../api';
@@ -196,7 +196,150 @@ export default function EntrySheet() {
   const [noteFocused, setNoteFocused] = useState(false);
   const noteInputRef = useRef<HTMLInputElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
-  const drag = useDragControls();
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const dragWrapRef = useRef<HTMLDivElement>(null);
+  const dragAreaRef = useRef<HTMLDivElement>(null);
+  const closeEntryRef = useRef(closeEntry);
+  closeEntryRef.current = closeEntry;
+
+  // 顶部拖拽区原生 120fps 1:1 跟手下拉关闭（非被动 touchmove + 鼠标兼容，零 React 重渲染）
+  useEffect(() => {
+    if (!entry.open) return;
+    const area = dragAreaRef.current;
+    const wrap = dragWrapRef.current;
+    if (!area || !wrap) return;
+
+    // 每次打开复位内部拖拽位移
+    wrap.style.transition = 'none';
+    wrap.style.transform = 'translate3d(0, 0, 0)';
+
+    type DragState = {
+      startY: number;
+      startX: number;
+      lastY: number;
+      lastTime: number;
+      velocity: number;
+      active: boolean;
+      locked: 'none' | 'v' | 'h';
+    };
+    let s: DragState | null = null;
+
+    const applyDrag = (dy: number) => {
+      const y = dy >= 0 ? dy : -(18 * -dy) / (-dy + 80);
+      wrap.style.transition = 'none';
+      wrap.style.transform = `translate3d(0, ${y}px, 0)`;
+      if (backdropRef.current && dy >= 0) {
+        backdropRef.current.style.transition = 'none';
+        backdropRef.current.style.opacity = String(Math.max(0.08, 1 - dy / 420));
+      }
+    };
+
+    const finishDrag = (endY: number) => {
+      if (!s) return;
+      const cur = s;
+      s = null;
+      if (!cur.active) return;
+
+      const dy = endY - cur.startY;
+      const shouldClose = dy > 92 || (cur.velocity > 0.42 && dy > 24);
+      if (shouldClose) {
+        navigator.vibrate?.(6);
+        closeEntryRef.current();
+      } else {
+        wrap.style.transition = 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
+        wrap.style.transform = 'translate3d(0, 0, 0)';
+        if (backdropRef.current) {
+          backdropRef.current.style.transition = 'opacity 0.24s ease-out';
+          backdropRef.current.style.opacity = '1';
+        }
+      }
+    };
+
+    const isInteractive = (target: EventTarget | null) =>
+      target instanceof Element && Boolean(target.closest('button, a, input, [role="tab"]'));
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1 || isInteractive(e.target)) return;
+      const t = e.touches[0];
+      const now = performance.now();
+      s = { startY: t.clientY, startX: t.clientX, lastY: t.clientY, lastTime: now, velocity: 0, active: false, locked: 'none' };
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!s || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dy = t.clientY - s.startY;
+      const dx = t.clientX - s.startX;
+
+      if (s.locked === 'none') {
+        if (Math.hypot(dx, dy) < 5) return;
+        if (Math.abs(dx) > Math.abs(dy) * 1.2) {
+          s.locked = 'h';
+          return;
+        }
+        s.locked = 'v';
+        s.active = true;
+      }
+      if (s.locked !== 'v') return;
+      if (e.cancelable) e.preventDefault();
+
+      const now = performance.now();
+      const dt = now - s.lastTime;
+      if (dt > 0) {
+        s.velocity = s.velocity * 0.35 + ((t.clientY - s.lastY) / dt) * 0.65;
+        s.lastY = t.clientY;
+        s.lastTime = now;
+      }
+      applyDrag(dy);
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (!s) return;
+      const endY = e.changedTouches[0]?.clientY ?? s.lastY;
+      finishDrag(endY);
+    };
+
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.button !== 0 || isInteractive(e.target)) return;
+      const now = performance.now();
+      s = { startY: e.clientY, startX: e.clientX, lastY: e.clientY, lastTime: now, velocity: 0, active: true, locked: 'v' };
+
+      const onMouseMove = (ev: MouseEvent) => {
+        if (!s) return;
+        const t = performance.now();
+        const dt = t - s.lastTime;
+        if (dt > 0) {
+          s.velocity = s.velocity * 0.35 + ((ev.clientY - s.lastY) / dt) * 0.65;
+          s.lastY = ev.clientY;
+          s.lastTime = t;
+        }
+        applyDrag(ev.clientY - s.startY);
+      };
+
+      const onMouseUp = (ev: MouseEvent) => {
+        window.removeEventListener('mousemove', onMouseMove);
+        window.removeEventListener('mouseup', onMouseUp);
+        finishDrag(ev.clientY);
+      };
+
+      window.addEventListener('mousemove', onMouseMove);
+      window.addEventListener('mouseup', onMouseUp);
+    };
+
+    area.addEventListener('touchstart', onTouchStart, { passive: true });
+    area.addEventListener('touchmove', onTouchMove, { passive: false });
+    area.addEventListener('touchend', onTouchEnd, { passive: true });
+    area.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    area.addEventListener('mousedown', onMouseDown);
+
+    return () => {
+      area.removeEventListener('touchstart', onTouchStart);
+      area.removeEventListener('touchmove', onTouchMove);
+      area.removeEventListener('touchend', onTouchEnd);
+      area.removeEventListener('touchcancel', onTouchEnd);
+      area.removeEventListener('mousedown', onMouseDown);
+    };
+  }, [entry.open]);
 
   useEffect(() => {
     if (!entry.open) return;
@@ -410,41 +553,40 @@ export default function EntrySheet() {
   return (
     <AnimatePresence>
       {entry.open && (
-        <>
-          <motion.div
-            key="backdrop"
-            className="fixed inset-0 z-50 touch-none bg-black/32"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            onClick={closeEntry}
-          />
-          <motion.div
-            key="sheet"
-            ref={sheetRef}
-            role="dialog"
-            aria-modal="true"
-            aria-label={editing ? '编辑账目' : '记一笔'}
-            tabIndex={-1}
-            className="fixed inset-x-0 bottom-0 z-[55] mx-auto max-w-md outline-none"
-            initial={{ y: '100%' }}
-            animate={{ y: 0 }}
-            exit={{ y: '100%' }}
-            transition={{ type: 'spring', damping: 34, stiffness: 360, mass: 0.85 }}
-            drag="y"
-            dragListener={false}
-            dragControls={drag}
-            dragConstraints={{ top: 0, bottom: 0 }}
-            dragElastic={{ top: 0, bottom: 0.5 }}
-            onDragEnd={(_, info) => {
-              if (info.offset.y > 110 || info.velocity.y > 550) closeEntry();
-            }}
+        <motion.div
+          key="entry-backdrop"
+          ref={backdropRef}
+          className="fixed inset-0 z-50 touch-none bg-black/34"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1, transition: { duration: 0.24, ease: [0.32, 0.72, 0, 1] } }}
+          exit={{ opacity: 0, transition: { duration: 0.22, ease: [0.32, 0.72, 0, 1] } }}
+          onClick={closeEntry}
+        />
+      )}
+      {entry.open && (
+        <motion.div
+          key="entry-sheet"
+          ref={sheetRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label={editing ? '编辑账目' : '记一笔'}
+          tabIndex={-1}
+          className="fixed inset-x-0 bottom-0 z-[55] mx-auto max-w-md outline-none"
+          style={{ willChange: 'transform' }}
+          initial={{ y: '100%' }}
+          animate={{ y: 0, transition: { duration: 0.34, ease: [0.32, 0.72, 0, 1] } }}
+          exit={{ y: '100%', transition: { duration: 0.25, ease: [0.32, 0.72, 0, 1] } }}
+        >
+          <div
+            ref={dragWrapRef}
+            style={{ willChange: 'transform' }}
+            className="glass-strong rounded-t-[32px] border-t border-white/85 px-4 pt-1 pb-safe shadow-[0_-16px_46px_-12px_rgba(32,24,78,0.28)] dark:border-white/16 dark:shadow-[0_-18px_50px_-10px_rgba(0,0,0,0.72)]"
           >
-            <div className="glass-strong rounded-t-[32px] border-t border-white/85 px-4 pt-1 pb-safe shadow-[0_-16px_46px_-12px_rgba(32,24,78,0.28)] dark:border-white/16 dark:shadow-[0_-18px_50px_-10px_rgba(0,0,0,0.72)]">
+            {/* 顶部拖拽与顶栏区：整片顶部区域均支持 120fps 1:1 下拉关闭，按钮点击互不干扰 */}
+            <div ref={dragAreaRef} className="cursor-grab touch-none active:cursor-grabbing">
               {/* 顶部拖拽指示条 */}
-              <div aria-hidden="true" className="flex cursor-grab touch-none justify-center py-2" onPointerDown={(e) => drag.start(e)}>
-                <div className="h-1 w-9 rounded-full bg-current opacity-20" />
+              <div aria-hidden="true" className="flex justify-center pt-2.5 pb-2">
+                <div className="h-1.5 w-11 rounded-full bg-current opacity-22" />
               </div>
 
               {/* 顶栏 */}
@@ -483,6 +625,7 @@ export default function EntrySheet() {
                   <div className="size-11" />
                 )}
               </div>
+            </div>
 
               {/* 分类图标网格（独立纵向滚动容器，iOS 丝滑滑动不穿透底层页面） */}
               {!noteFocused && (
@@ -701,7 +844,6 @@ export default function EntrySheet() {
               </AnimatePresence>
             </div>
           </motion.div>
-        </>
       )}
     </AnimatePresence>
   );

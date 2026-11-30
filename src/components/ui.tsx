@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { m } from 'motion/react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { AnimatePresence, m } from 'motion/react';
+import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useStore } from '../store';
 import { money, monthLabel, shiftMonth, thisMonth } from '../lib/format';
 
@@ -148,32 +149,354 @@ export function Segmented<T extends string>({
   );
 }
 
+/** 快捷月份日历选择弹窗（Portal 挂至 body，避免被毛玻璃容器裁切） */
+export function MonthPickerModal({
+  open,
+  value,
+  onSelect,
+  onClose,
+}: {
+  open: boolean;
+  value: string;
+  onSelect: (month: string) => void;
+  onClose: () => void;
+}) {
+  const curMonth = thisMonth();
+  const maxYear = Number(curMonth.slice(0, 4));
+  const [viewYear, setViewYear] = useState(() => Number(value.slice(0, 4)) || maxYear);
+
+  useEffect(() => {
+    if (open) setViewYear(Number(value.slice(0, 4)) || maxYear);
+  }, [open, value, maxYear]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <AnimatePresence>
+      {open && (
+        <m.div
+          key="month-picker-overlay"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/34 px-5"
+          onClick={onClose}
+        >
+          <m.div
+            role="dialog"
+            aria-modal="true"
+            aria-label="选择月份"
+            initial={{ opacity: 0, scale: 0.92, y: 14 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.94, y: 10 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            onClick={(e) => e.stopPropagation()}
+            className="hero-ledger w-full max-w-xs rounded-[30px] p-5"
+          >
+            <div className="mb-4 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => setViewYear((y) => y - 1)}
+                aria-label="上一年"
+                className="glass-tile grid size-11 place-items-center rounded-full text-muted transition-all hover:text-fg active:scale-90"
+              >
+                <ChevronLeft size={18} aria-hidden="true" />
+              </button>
+              <div className="font-editorial num text-xl font-bold tracking-tight">{viewYear}年</div>
+              <button
+                type="button"
+                disabled={viewYear >= maxYear}
+                onClick={() => setViewYear((y) => y + 1)}
+                aria-label="下一年"
+                className="glass-tile grid size-11 place-items-center rounded-full text-muted transition-all hover:text-fg active:scale-90 disabled:opacity-30"
+              >
+                <ChevronRight size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {Array.from({ length: 12 }, (_, idx) => {
+                const mNum = idx + 1;
+                const mStr = `${viewYear}-${String(mNum).padStart(2, '0')}`;
+                const disabled = mStr > curMonth;
+                const active = mStr === value;
+                const isTodayMonth = mStr === curMonth;
+                return (
+                  <button
+                    key={mStr}
+                    type="button"
+                    disabled={disabled}
+                    aria-pressed={active}
+                    onClick={() => {
+                      onSelect(mStr);
+                      onClose();
+                    }}
+                    className={`num relative flex min-h-11 items-center justify-center rounded-2xl text-sm font-semibold transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-30 ${
+                      active
+                        ? 'btn-primary'
+                        : isTodayMonth
+                          ? 'glass-tile text-accent ring-1.5 ring-accent/45'
+                          : 'glass-tile text-fg hover:brightness-105'
+                    }`}
+                  >
+                    {mNum}月
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="hairline-divider mt-4 flex items-center justify-between gap-2 border-t pt-3">
+              <button
+                type="button"
+                onClick={() => {
+                  onSelect(curMonth);
+                  onClose();
+                }}
+                className="flex min-h-11 items-center rounded-full px-3 text-xs font-semibold text-accent transition-opacity active:opacity-70"
+              >
+                回到本月
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="glass-tile flex min-h-11 items-center rounded-full px-4 text-xs font-medium text-muted transition-colors hover:text-fg"
+              >
+                取消
+              </button>
+            </div>
+          </m.div>
+        </m.div>
+      )}
+    </AnimatePresence>,
+    document.body,
+  );
+}
+
+/** 快捷年份选择弹窗（3×3 年份网格，支持翻页与回到今年） */
+export function YearPickerModal({
+  open,
+  value,
+  onSelect,
+  onClose,
+}: {
+  open: boolean;
+  value: number;
+  onSelect: (year: number) => void;
+  onClose: () => void;
+}) {
+  const maxYear = new Date().getFullYear();
+  const [pageEnd, setPageEnd] = useState(() => Math.min(maxYear, Math.max(value, maxYear)));
+
+  useEffect(() => {
+    if (open) {
+      const offset = Math.floor(Math.max(0, maxYear - value) / 9);
+      setPageEnd(maxYear - offset * 9);
+    }
+  }, [open, value, maxYear]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  if (typeof document === 'undefined') return null;
+  const startYear = pageEnd - 8;
+
+  return createPortal(
+    <AnimatePresence>
+      {open && (
+        <m.div
+          key="year-picker-overlay"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/34 px-5"
+          onClick={onClose}
+        >
+          <m.div
+            role="dialog"
+            aria-modal="true"
+            aria-label="选择年份"
+            initial={{ opacity: 0, scale: 0.92, y: 14 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.94, y: 10 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            onClick={(e) => e.stopPropagation()}
+            className="hero-ledger w-full max-w-xs rounded-[30px] p-5"
+          >
+            <div className="mb-4 flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => setPageEnd((y) => Math.max(2008, y - 9))}
+                aria-label="更早年份"
+                className="glass-tile grid size-11 place-items-center rounded-full text-muted transition-all hover:text-fg active:scale-90"
+              >
+                <ChevronLeft size={18} aria-hidden="true" />
+              </button>
+              <div className="font-editorial num text-base font-bold tracking-tight">
+                {startYear} – {pageEnd}
+              </div>
+              <button
+                type="button"
+                disabled={pageEnd >= maxYear}
+                onClick={() => setPageEnd((y) => Math.min(maxYear, y + 9))}
+                aria-label="较近年份"
+                className="glass-tile grid size-11 place-items-center rounded-full text-muted transition-all hover:text-fg active:scale-90 disabled:opacity-30"
+              >
+                <ChevronRight size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {Array.from({ length: 9 }, (_, idx) => {
+                const y = startYear + idx;
+                const disabled = y > maxYear;
+                const active = y === value;
+                const isCurYear = y === maxYear;
+                return (
+                  <button
+                    key={y}
+                    type="button"
+                    disabled={disabled}
+                    aria-pressed={active}
+                    onClick={() => {
+                      onSelect(y);
+                      onClose();
+                    }}
+                    className={`num flex min-h-11 items-center justify-center rounded-2xl text-sm font-semibold transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-30 ${
+                      active
+                        ? 'btn-primary'
+                        : isCurYear
+                          ? 'glass-tile text-accent ring-1.5 ring-accent/45'
+                          : 'glass-tile text-fg hover:brightness-105'
+                    }`}
+                  >
+                    {y}年
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="hairline-divider mt-4 flex items-center justify-between gap-2 border-t pt-3">
+              <button
+                type="button"
+                onClick={() => {
+                  onSelect(maxYear);
+                  onClose();
+                }}
+                className="flex min-h-11 items-center rounded-full px-3 text-xs font-semibold text-accent transition-opacity active:opacity-70"
+              >
+                回到今年
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="glass-tile flex min-h-11 items-center rounded-full px-4 text-xs font-medium text-muted transition-colors hover:text-fg"
+              >
+                取消
+              </button>
+            </div>
+          </m.div>
+        </m.div>
+      )}
+    </AnimatePresence>,
+    document.body,
+  );
+}
+
 export function MonthSwitcher({ compact = false }: { compact?: boolean }) {
   const { month, setMonth } = useStore();
+  const [open, setOpen] = useState(false);
   const atLatest = month >= thisMonth();
   return (
-    <div className={`${compact ? 'glass-tile' : 'glass'} inline-flex items-center rounded-full p-0.5`}>
-      <button
-        type="button"
-        onClick={() => setMonth(shiftMonth(month, -1))}
-        className="grid size-11 place-items-center rounded-full text-muted transition-all hover:text-fg active:scale-90"
-        aria-label="上个月"
-      >
-        <ChevronLeft size={16} aria-hidden="true" />
-      </button>
-      <span className={`num text-center font-semibold ${compact ? 'min-w-[4.7rem] text-xs' : 'min-w-[5.3rem] text-sm'}`}>
-        {monthLabel(month)}
-      </span>
-      <button
-        type="button"
-        disabled={atLatest}
-        onClick={() => setMonth(shiftMonth(month, 1))}
-        className="grid size-11 place-items-center rounded-full text-muted transition-all hover:text-fg active:scale-90 disabled:opacity-30"
-        aria-label="下个月"
-      >
-        <ChevronRight size={16} aria-hidden="true" />
-      </button>
-    </div>
+    <>
+      <div className={`${compact ? 'glass-tile' : 'glass'} inline-flex items-center rounded-full p-0.5`}>
+        <button
+          type="button"
+          onClick={() => setMonth(shiftMonth(month, -1))}
+          className="grid size-11 place-items-center rounded-full text-muted transition-all hover:text-fg active:scale-90"
+          aria-label="上个月"
+        >
+          <ChevronLeft size={16} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          className={`num inline-flex min-h-11 items-center justify-center gap-0.5 rounded-full px-2 font-semibold transition-opacity active:opacity-70 ${
+            compact ? 'text-xs' : 'text-sm'
+          }`}
+        >
+          <span>{monthLabel(month)}</span>
+          <ChevronDown size={13} aria-hidden="true" className="text-muted" />
+        </button>
+        <button
+          type="button"
+          disabled={atLatest}
+          onClick={() => setMonth(shiftMonth(month, 1))}
+          className="grid size-11 place-items-center rounded-full text-muted transition-all hover:text-fg active:scale-90 disabled:opacity-30"
+          aria-label="下个月"
+        >
+          <ChevronRight size={16} aria-hidden="true" />
+        </button>
+      </div>
+      <MonthPickerModal open={open} value={month} onSelect={setMonth} onClose={() => setOpen(false)} />
+    </>
+  );
+}
+
+export function YearSwitcher({ year, onChange }: { year: number; onChange: (y: number) => void }) {
+  const [open, setOpen] = useState(false);
+  const maxYear = new Date().getFullYear();
+  return (
+    <>
+      <div className="glass inline-flex items-center rounded-full p-0.5">
+        <button
+          type="button"
+          onClick={() => onChange(year - 1)}
+          className="grid size-11 place-items-center rounded-full text-muted transition-all hover:text-fg active:scale-90"
+          aria-label="上一年"
+        >
+          <ChevronLeft size={16} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          className="num inline-flex min-h-11 items-center justify-center gap-0.5 rounded-full px-2.5 text-sm font-semibold transition-opacity active:opacity-70"
+        >
+          <span>{year}年</span>
+          <ChevronDown size={13} aria-hidden="true" className="text-muted" />
+        </button>
+        <button
+          type="button"
+          disabled={year >= maxYear}
+          onClick={() => onChange(year + 1)}
+          className="grid size-11 place-items-center rounded-full text-muted transition-all hover:text-fg active:scale-90 disabled:opacity-30"
+          aria-label="下一年"
+        >
+          <ChevronRight size={16} aria-hidden="true" />
+        </button>
+      </div>
+      <YearPickerModal open={open} value={year} onSelect={onChange} onClose={() => setOpen(false)} />
+    </>
   );
 }
 
@@ -236,10 +559,7 @@ export function Empty({
             background: 'radial-gradient(circle, rgba(139,92,246,0.22) 0%, rgba(236,72,153,0.12) 52%, transparent 74%)',
           }}
         />
-        <span
-          aria-hidden="true"
-          className="glass-tile relative grid size-12 place-items-center rounded-2xl"
-        >
+        <span aria-hidden="true" className="glass-tile relative grid size-12 place-items-center rounded-2xl">
           {icon ? (
             <span className="text-xl leading-none">{icon}</span>
           ) : (

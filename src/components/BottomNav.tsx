@@ -71,7 +71,7 @@ function Tab({ to, label, Icon }: { to: string; label: string; Icon: LucideIcon 
 }
 
 export default function BottomNav() {
-  const { openEntry, entry } = useStore();
+  const { openEntry, closeEntry, entry } = useStore();
   return (
     <nav
       aria-label="主导航"
@@ -84,15 +84,21 @@ export default function BottomNav() {
         <div className="flex justify-center">
           <button
             type="button"
-            onClick={() => openEntry()}
-            aria-label="记一笔"
-            className="btn-primary -mt-7 grid size-14 place-items-center rounded-full shadow-[0_14px_30px_-6px_rgba(122,48,198,0.62)] ring-[4.5px] ring-[#f5f3ee]/85 transition-transform duration-200 active:scale-90 dark:ring-[#121024]/90"
+            onClick={() => {
+              navigator.vibrate?.(6);
+              if (entry.open) closeEntry();
+              else openEntry();
+            }}
+            aria-label={entry.open ? '关闭记账面板' : '记一笔'}
+            className="btn-primary -mt-7 grid size-14 place-items-center rounded-full shadow-[0_14px_30px_-6px_rgba(122,48,198,0.62)] ring-[4.5px] ring-[#f5f3ee]/85 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-[1.04] active:scale-[0.88] dark:ring-[#121024]/90"
           >
             <Plus
               size={25}
               aria-hidden="true"
               strokeWidth={2.5}
-              className={`pointer-events-none transition-transform duration-300 ${entry.open ? 'rotate-45' : 'rotate-0'}`}
+              className={`pointer-events-none transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                entry.open ? 'rotate-45 scale-95' : 'rotate-0 scale-100'
+              }`}
             />
           </button>
         </div>
