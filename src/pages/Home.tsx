@@ -14,6 +14,7 @@ import {
   Empty,
   LightArcWatermark,
   MemberChips,
+  MemberScopeBadge,
   MonthPickerModal,
   RollingMoney,
   Skeleton,
@@ -316,7 +317,10 @@ export default function Home() {
               <LightArcWatermark />
               <span key={`sweep-${month}-${memberFilter}`} aria-hidden="true" className="hero-sweep" />
               <div className="relative flex items-center justify-between gap-2">
-                <span className="eyebrow">{monthPrefix}支出</span>
+                <div className="flex items-center gap-2">
+                  <span className="eyebrow">{monthPrefix}支出</span>
+                  <MemberScopeBadge />
+                </div>
                 {!isCurMonth ? (
                   <button
                     type="button"

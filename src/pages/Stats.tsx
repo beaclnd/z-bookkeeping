@@ -21,6 +21,7 @@ import {
   Empty,
   LightArcWatermark,
   MemberChips,
+  MemberScopeBadge,
   MonthSwitcher,
   PageTitle,
   RollingMoney,
@@ -179,8 +180,11 @@ function CategoryDetailView({
           <div className="relative flex items-center gap-3.5">
             <CategoryGlyph icon={catIcon} color={catColor} size={52} radius={18} />
             <div className="min-w-0 flex-1">
-              <div className="eyebrow">
-                {catName} · {sorted.length} 笔{share !== null ? ` · 占当月 ${share.toFixed(1)}%` : ''}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="eyebrow">
+                  {catName} · {sorted.length} 笔{share !== null ? ` · 占当月 ${share.toFixed(1)}%` : ''}
+                </span>
+                <MemberScopeBadge />
               </div>
               <div className={`num mt-1 flex items-start text-[34px] leading-none font-extrabold tracking-tight ${isIncome ? 'text-income' : ''}`}>
                 <span className="mt-0.5 mr-1 text-base font-semibold opacity-65">¥</span>
@@ -388,9 +392,12 @@ function AnnualView({
         <Card variant="hero" className="!p-5">
           <LightArcWatermark />
           <div className="relative flex items-center justify-between gap-2">
-            <span className="eyebrow">
-              {year}年总{label}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="eyebrow">
+                {year}年总{label}
+              </span>
+              <MemberScopeBadge />
+            </div>
             <span className="num text-xs font-medium text-muted">
               {primaryCount} 笔 · {activeMonths.length} 个月有账
             </span>
@@ -856,6 +863,14 @@ export default function Stats() {
           <div className="animate-fade-up">
             <Card variant="hero" className="!p-5">
               <LightArcWatermark />
+              {session.members.length > 1 && (
+                <div className="relative mb-1 flex items-center justify-between gap-2">
+                  <span className="eyebrow">
+                    {monthLabel(month)} · {label}统计
+                  </span>
+                  <MemberScopeBadge />
+                </div>
+              )}
               <div className="relative py-1">
                 <Donut
                   key={`${month}-${type}-${memberFilter}`}

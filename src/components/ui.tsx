@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, m } from 'motion/react';
-import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useStore } from '../store';
 import { money, monthLabel, shiftMonth, thisMonth } from '../lib/format';
 import { introHoldActive } from '../lib/boot';
@@ -620,39 +620,81 @@ export function YearSwitcher({ year, onChange }: { year: number; onChange: (y: n
 
 export function MemberChips() {
   const { session, memberFilter, setMemberFilter } = useStore();
+  const btnRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
+
+  useEffect(() => {
+    const el = btnRefs.current.get(memberFilter);
+    el?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+  }, [memberFilter]);
+
   if (!session || session.members.length < 2) return null;
   const items = [{ id: 0, nickname: '全家', color: '#8b5cf6' }, ...session.members];
   return (
-    <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 py-0.5">
+    <div role="group" aria-label="按成员筛选" className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 py-1.5">
       {items.map((m) => {
         const active = memberFilter === m.id;
         return (
           <button
             key={m.id}
+            ref={(el) => {
+              if (el) btnRefs.current.set(m.id, el);
+              else btnRefs.current.delete(m.id);
+            }}
             type="button"
             aria-pressed={active}
             onClick={() => setMemberFilter(m.id)}
-            className={`flex min-h-11 shrink-0 items-center gap-1.5 rounded-full py-1.5 pr-3.5 pl-1.5 text-xs font-medium transition-all active:scale-95 ${
+            className={`flex min-h-11 shrink-0 items-center gap-1.5 rounded-full py-1.5 pr-3.5 pl-1.5 text-xs transition-all duration-200 active:scale-95 ${
               active
-                ? 'glass-strong font-semibold text-fg ring-1.5 ring-accent/55'
-                : 'glass-tile text-muted hover:text-fg'
+                ? 'member-chip-active font-semibold'
+                : 'glass-tile font-medium text-muted opacity-85 hover:text-fg hover:opacity-100'
             }`}
           >
             {m.id === 0 ? (
               <span
                 aria-hidden="true"
-                className="grid size-6 place-items-center rounded-full bg-gradient-to-br from-[#5639cf] via-[#9c32b8] to-[#cf2c6c] text-[11px] text-white shadow-xs"
+                className={`grid size-6 place-items-center rounded-full text-[11px] text-white ${
+                  active
+                    ? 'bg-white/22 ring-1 ring-white/50'
+                    : 'bg-gradient-to-br from-[#5639cf] via-[#9c32b8] to-[#cf2c6c] shadow-xs'
+                }`}
               >
                 ✦
               </span>
             ) : (
-              <Avatar name={m.nickname} color={m.color} size={24} />
+              <span aria-hidden="true" className={active ? 'rounded-full ring-2 ring-white/85' : undefined}>
+                <Avatar name={m.nickname} color={m.color} size={24} />
+              </span>
             )}
-            {m.id === session.user.id ? '我' : m.nickname}
+            <span>{m.id === session.user.id ? '我' : m.nickname}</span>
+            {active && <Check size={13} strokeWidth={2.75} aria-hidden="true" className="-mr-0.5 opacity-95" />}
           </button>
         );
       })}
     </div>
+  );
+}
+
+/** 当前查看成员范围的轻量标识（仅多成员家庭显示），帮助用户在滚动或切换视图时一眼辨认当前数据归属 */
+export function MemberScopeBadge() {
+  const { session, memberFilter } = useStore();
+  if (!session || session.members.length < 2) return null;
+  const member = memberFilter > 0 ? session.members.find((m) => m.id === memberFilter) : undefined;
+  const label = !member ? '全家' : member.id === session.user.id ? '我' : member.nickname;
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-accent/12 px-2 py-0.5 text-[11px] font-semibold text-accent ring-1 ring-accent/20 dark:bg-accent/18 dark:ring-accent/30">
+      {member ? (
+        <span
+          aria-hidden="true"
+          className="size-2 shrink-0 rounded-full ring-1 ring-black/10 dark:ring-white/25"
+          style={{ backgroundColor: member.color }}
+        />
+      ) : (
+        <span aria-hidden="true" className="text-[10px] leading-none">
+          ✦
+        </span>
+      )}
+      {label}
+    </span>
   );
 }
 
