@@ -72,7 +72,8 @@ export default defineConfig({
         skipWaiting: true,
         clientsClaim: true,
         cleanupOutdatedCaches: true,
-        navigateFallbackDenylist: [/^\/api/],
+        // /.well-known/assetlinks.json 是安卓 TWA 的域名验证文件，不能被单页应用兜底路由接管
+        navigateFallbackDenylist: [/^\/api/, /^\/\.well-known\//],
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         // 应用图标只在安装 / 添加到主屏幕时由系统获取，无需随 Service Worker 预缓存（高保真渐变 PNG 约 0.5MB）
         globIgnores: ['**/icon-*.png', '**/apple-touch-icon.png'],

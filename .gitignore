@@ -11,3 +11,12 @@ dev-dist
 *.jks
 *.keystore
 keystore-password*
+
+# Android（TWA）构建产物与本机配置
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+*.apk
+*.aab
+*.idsig

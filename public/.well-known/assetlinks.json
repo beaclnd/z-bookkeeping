@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.beaclnd.zbookkeeping",
+      "sha256_cert_fingerprints": ["A4:51:BF:D7:E8:C4:60:37:8C:6A:9E:3A:B0:88:35:4F:60:ED:2C:E2:4E:5E:55:02:D0:3D:39:2F:25:F8:C7:93"]
+    }
+  }
+]
