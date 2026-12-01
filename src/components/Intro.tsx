@@ -11,6 +11,28 @@ import { BrandAnchor } from './Brand';
  *   徽标光晕向外倾泻 → 幕布带着发光的下沿自下而上抬起，光带扫过页面 → 问候语飞落到首页标题处与之重合
  * - 轻点任意处跳过停留；全程 WAAPI 合成器动画；结束后写入档位记录并卸载
  */
+/**
+ * 在问候语当前所在位置放一个外观完全一致的克隆体（fixed 定位、无 CSS 动画、独立合成层），供飞行动画使用。
+ * 布局盒以问候语的视觉中心与未缩放尺寸还原，视觉上与原元素逐像素重合。
+ */
+function makeFlyer(g: HTMLElement, host: HTMLElement) {
+  // 以精确的视觉尺寸反推未缩放尺寸（offsetWidth 会取整，造成亚像素跳动）
+  const r = g.getBoundingClientRect();
+  const w = r.width / 0.72;
+  const h = r.height / 0.72;
+  const el = g.cloneNode(true) as HTMLElement;
+  el.removeAttribute('id');
+  el.className = 'brand-greet on intro-flyer';
+  Object.assign(el.style, {
+    left: `${r.left + r.width / 2 - w / 2}px`,
+    top: `${r.top + r.height / 2 - h / 2}px`,
+    width: `${w}px`,
+    height: `${h}px`,
+  });
+  host.appendChild(el);
+  return el;
+}
+
 export default function Intro({ onDone }: { onDone: () => void }) {
   const { session } = useStore();
   const [phase] = useState(bootPhase);
@@ -57,24 +79,28 @@ export default function Intro({ onDone }: { onDone: () => void }) {
 
       // 3) 问候语带头起飞：与光同时出发、比幕布先到（起步快、落地柔），飞落到首页标题处与之重合，稍停后淡出；
       //    文字不一致（非首页 / 其他页面）时随光上浮淡出。幕布晚 delay 才抬起，问候语不会被留在原处
+      //    WebKit（iOS）上，CSS 入场动画结束后再对同一元素启动脚本动画，会在原位留下未重绘的残影。
+      //    因此起飞时用一个从一开始就独立成层的克隆体去飞，原元素同一帧设为 visibility: hidden，强制原位置重绘
       const g = greetRef.current;
       const target = document.querySelector<HTMLElement>('[data-greet-target]');
       const FLY = D * 0.8;
       let greetDone: Promise<unknown> = Promise.resolve();
-      if (g && target && target.textContent?.trim() === g.textContent?.trim()) {
-        const gr = g.getBoundingClientRect();
+      const flyer = g && rootRef.current ? makeFlyer(g, rootRef.current) : null;
+      if (g) g.style.visibility = 'hidden';
+      if (flyer && target && target.textContent?.trim() === flyer.textContent?.trim()) {
+        const fr = flyer.getBoundingClientRect();
         const tr = target.getBoundingClientRect();
-        const s = tr.width / g.offsetWidth;
-        const tx = tr.left + tr.width / 2 - (gr.left + gr.width / 2);
-        const ty = tr.top + tr.height / 2 - (gr.top + gr.height / 2);
-        g.animate([{ transform: 'scale(0.72)' }, { transform: `translate3d(${tx}px, ${ty}px, 0) scale(${s})` }], {
+        const s = tr.width / parseFloat(flyer.style.width);
+        const tx = tr.left + tr.width / 2 - (fr.left + fr.width / 2);
+        const ty = tr.top + tr.height / 2 - (fr.top + fr.height / 2);
+        flyer.animate([{ transform: 'scale(0.72)' }, { transform: `translate3d(${tx}px, ${ty}px, 0) scale(${s})` }], {
           duration: FLY,
           easing: 'cubic-bezier(0.25, 0.8, 0.25, 1)',
           fill: 'forwards',
         });
-        greetDone = g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, delay: FLY + 120, fill: 'forwards' }).finished;
-      } else if (g) {
-        greetDone = g.animate([{ opacity: 1 }, { transform: 'translate3d(0, -48px, 0) scale(0.72)', opacity: 0 }], {
+        greetDone = flyer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, delay: FLY + 120, fill: 'forwards' }).finished;
+      } else if (flyer) {
+        greetDone = flyer.animate([{ transform: 'scale(0.72)', opacity: 1 }, { transform: 'translate3d(0, -48px, 0) scale(0.72)', opacity: 0 }], {
           duration: D * 0.5,
           easing: 'cubic-bezier(0.3, 0.6, 0.4, 1)',
           fill: 'forwards',

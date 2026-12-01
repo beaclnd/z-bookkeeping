@@ -345,6 +345,7 @@ body {
   white-space: nowrap;
   color: var(--fg);
   transform: scale(0.72);
+  will-change: transform, opacity; /* 始终独立成层：避免 WebKit 在动画切换时提升 / 降级图层留下残影 */
 }
 .brand-greet.on {
   display: block;

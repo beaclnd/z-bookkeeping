@@ -808,6 +808,18 @@ a:focus:not(:focus-visible) {
   z-index: 3;
   pointer-events: none;
 }
+/* 飞行克隆体：固定定位、无 CSS 动画、始终独立合成层，只由脚本动画驱动
+   （选择器需高于 critical.css 的 .brand-greet.on，否则会重放入场动画） */
+.brand-greet.on.intro-flyer {
+  position: fixed;
+  z-index: 4;
+  margin: 0;
+  pointer-events: none;
+  animation: none;
+  opacity: 1;
+  transform: scale(0.72);
+  will-change: transform, opacity;
+}
 
 /* 完整 / 精简开场期间：页面自己的入场动画停在首帧，光带扫过时（releaseIntroHold）再播放 */
 .intro-hold main .animate-fade-up,
