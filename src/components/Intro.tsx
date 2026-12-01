@@ -55,9 +55,12 @@ export default function Intro({ onDone }: { onDone: () => void }) {
       // 页面自己的入场动画在光带扫过时开始播放
       window.setTimeout(releaseIntroHold, delay + D * 0.3);
 
-      // 3) 问候语飞落到首页标题（文字一致时），否则随幕布淡出
+      // 3) 问候语带头起飞：与光同时出发、比幕布先到（起步快、落地柔），飞落到首页标题处与之重合，稍停后淡出；
+      //    文字不一致（非首页 / 其他页面）时随光上浮淡出。幕布晚 delay 才抬起，问候语不会被留在原处
       const g = greetRef.current;
       const target = document.querySelector<HTMLElement>('[data-greet-target]');
+      const FLY = D * 0.8;
+      let greetDone: Promise<unknown> = Promise.resolve();
       if (g && target && target.textContent?.trim() === g.textContent?.trim()) {
         const gr = g.getBoundingClientRect();
         const tr = target.getBoundingClientRect();
@@ -65,19 +68,17 @@ export default function Intro({ onDone }: { onDone: () => void }) {
         const tx = tr.left + tr.width / 2 - (gr.left + gr.width / 2);
         const ty = tr.top + tr.height / 2 - (gr.top + gr.height / 2);
         g.animate([{ transform: 'scale(0.72)' }, { transform: `translate3d(${tx}px, ${ty}px, 0) scale(${s})` }], {
-          duration: D * 0.92,
-          delay,
-          easing: 'cubic-bezier(0.65, 0, 0.25, 1)',
+          duration: FLY,
+          easing: 'cubic-bezier(0.25, 0.8, 0.25, 1)',
           fill: 'forwards',
         });
-        g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, delay: delay + D * 0.92, fill: 'forwards' });
+        greetDone = g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, delay: FLY + 120, fill: 'forwards' }).finished;
       } else if (g) {
-        g.animate([{ opacity: 1 }, { transform: 'translate3d(0, -40px, 0) scale(0.72)', opacity: 0 }], {
-          duration: D * 0.6,
-          delay,
-          easing: 'cubic-bezier(0.4, 0, 1, 1)',
+        greetDone = g.animate([{ opacity: 1 }, { transform: 'translate3d(0, -48px, 0) scale(0.72)', opacity: 0 }], {
+          duration: D * 0.5,
+          easing: 'cubic-bezier(0.3, 0.6, 0.4, 1)',
           fill: 'forwards',
-        });
+        }).finished;
       }
 
       const finish = () => {
@@ -85,8 +86,8 @@ export default function Intro({ onDone }: { onDone: () => void }) {
         releaseIntroHold();
         onDone();
       };
-      // 等问候语淡出（飞落终点 + 200ms）后卸载
-      lift.finished.then(() => window.setTimeout(finish, Math.max(0, delay + D * 0.92 + 200 - (delay + D))), finish);
+      // 幕布抬完且问候语淡出后卸载
+      Promise.all([lift.finished, greetDone]).then(finish, finish);
     };
 
     const tryStart = () => {
