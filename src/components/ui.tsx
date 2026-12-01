@@ -646,7 +646,7 @@ export function MemberChips() {
             className={`flex min-h-11 shrink-0 items-center gap-1.5 rounded-full py-1.5 pr-3.5 pl-1.5 text-xs transition-all duration-200 active:scale-95 ${
               active
                 ? 'member-chip-active font-semibold'
-                : 'glass-tile font-medium text-muted opacity-85 hover:text-fg hover:opacity-100'
+                : 'glass-tile font-medium text-muted hover:text-fg'
             }`}
           >
             {m.id === 0 ? (
