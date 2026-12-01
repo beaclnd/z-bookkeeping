@@ -105,3 +105,69 @@ export interface AnnualStats {
   topDays: AnnualTopDay[];
   hasHiddenDetails?: boolean;
 }
+
+export interface UnlockedBadge {
+  badgeId: string;
+  unlockedAt: string;
+}
+
+export interface StreakDayCell {
+  date: string;
+  status: 'tx' | 'no_spend' | 'shield' | 'none';
+}
+
+export interface StreakInfo {
+  current: number;
+  longest: number;
+  todayLit: boolean;
+  todayNoSpend: boolean;
+  todayHasExpense: boolean;
+  shieldsLeft: number;
+  shieldsUsed: number;
+  /** 最近 14 天星火轨迹（按日期升序，末尾为今天） */
+  recentDays: StreakDayCell[];
+}
+
+export interface GamificationData {
+  streak: StreakInfo;
+  badges: UnlockedBadge[];
+  totalLitDays: number;
+}
+
+export interface WrappedPersona {
+  id: string;
+  title: string;
+  badgeIcon: string;
+  tagline: string;
+  accentA: string;
+  accentB: string;
+}
+
+export interface MonthlyWrappedData {
+  month: string;
+  isLivePreview: boolean;
+  scopeLabel: string;
+  expense: number;
+  income: number;
+  txCount: number;
+  litDays: number;
+  noSpendDays: number;
+  prevExpense: number | null;
+  topCategories: { id: number; name: string; icon: string; color: string; total: number; count: number; share: number }[];
+  biggestTx: {
+    amount: number;
+    note: string;
+    date: string;
+    categoryName: string;
+    categoryIcon: string;
+    categoryColor: string;
+  } | null;
+  peakWeekday: { weekday: number; label: string; count: number } | null;
+  peakDay: { date: string; total: number; count: number } | null;
+  familySynergy: {
+    memberCount: number;
+    familyLitDays: number;
+    coLitDays: number;
+  } | null;
+  persona: WrappedPersona;
+}

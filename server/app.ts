@@ -4,6 +4,7 @@ import { sign, verify } from 'hono/jwt';
 import { HTTPException } from 'hono/http-exception';
 import { hashPassword, verifyPassword, randomCode, safeEqual } from './crypto';
 import { DEFAULT_CATEGORIES, MEMBER_COLORS } from './defaults';
+import { buildMonthlyWrapped, resolveToday, shiftDate, syncUserGamification } from './gamification';
 
 type Env = {
   Bindings: {
@@ -98,7 +99,10 @@ function parseTx(b: Record<string, unknown>) {
   const note = typeof b.note === 'string' ? b.note.trim().slice(0, 60) : '';
   const rawClientId = typeof b.clientId === 'string' ? b.clientId.trim() : '';
   const clientId = rawClientId && rawClientId.length <= 64 ? rawClientId : null;
-  return { type, amount, categoryId, date, note, clientId };
+  const rawHour = b.localHour === undefined || b.localHour === null ? NaN : Number(b.localHour);
+  const localHour = Number.isInteger(rawHour) && rawHour >= 0 && rawHour <= 23 ? rawHour : null;
+  const today = typeof b.today === 'string' ? b.today : undefined;
+  return { type, amount, categoryId, date, note, clientId, localHour, today };
 }
 
 async function assertCategory(c: C, id: number, type: string) {
@@ -542,6 +546,7 @@ app.post('/transactions', async (c) => {
   const tx = parseTx(await readJson(c));
   await assertCategory(c, tx.categoryId, tx.type);
   const fid = c.get('fid');
+  const uid = c.get('uid');
   if (tx.clientId) {
     const existing = await c.env.DB.prepare('SELECT id FROM transactions WHERE family_id = ? AND client_id = ?')
       .bind(fid, tx.clientId)
@@ -550,12 +555,31 @@ app.post('/transactions', async (c) => {
   }
   try {
     const row = await c.env.DB.prepare(
-      `INSERT INTO transactions (family_id, user_id, category_id, type, amount, note, occurred_on, client_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      `INSERT INTO transactions (family_id, user_id, category_id, type, amount, note, occurred_on, client_id, local_hour)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
     )
-      .bind(fid, c.get('uid'), tx.categoryId, tx.type, tx.amount, tx.note, tx.date, tx.clientId)
+      .bind(fid, uid, tx.categoryId, tx.type, tx.amount, tx.note, tx.date, tx.clientId, tx.localHour)
       .first<{ id: number }>();
-    return c.json(row);
+
+    if (tx.type === 'expense') {
+      await c.env.DB.prepare('DELETE FROM daily_checkins WHERE user_id = ? AND occurred_on = ?')
+        .bind(uid, tx.date)
+        .run()
+        .catch(() => {});
+    }
+
+    try {
+      const { data: gamification, newlyUnlocked } = await syncUserGamification(
+        c.env.DB,
+        uid,
+        fid,
+        resolveToday(tx.today),
+        row?.id,
+      );
+      return c.json({ id: row?.id, unlockedBadges: newlyUnlocked, gamification });
+    } catch {
+      return c.json(row);
+    }
   } catch (err) {
     if (tx.clientId && String(err).includes('UNIQUE constraint failed')) {
       const existing = await c.env.DB.prepare('SELECT id FROM transactions WHERE family_id = ? AND client_id = ?')
@@ -693,13 +717,26 @@ app.put('/transactions/:id', async (c) => {
   await assertOwnTx(c, id);
   const tx = parseTx(await readJson(c));
   await assertCategory(c, tx.categoryId, tx.type);
+  const uid = c.get('uid');
+  const fid = c.get('fid');
   await c.env.DB.prepare(
     `UPDATE transactions SET category_id = ?, type = ?, amount = ?, note = ?, occurred_on = ?, updated_at = datetime('now')
      WHERE id = ?`,
   )
     .bind(tx.categoryId, tx.type, tx.amount, tx.note, tx.date, id)
     .run();
-  return c.json({ ok: true });
+  if (tx.type === 'expense') {
+    await c.env.DB.prepare('DELETE FROM daily_checkins WHERE user_id = ? AND occurred_on = ?')
+      .bind(uid, tx.date)
+      .run()
+      .catch(() => {});
+  }
+  try {
+    const { data: gamification, newlyUnlocked } = await syncUserGamification(c.env.DB, uid, fid, resolveToday(tx.today), id);
+    return c.json({ ok: true, unlockedBadges: newlyUnlocked, gamification });
+  } catch {
+    return c.json({ ok: true });
+  }
 });
 
 app.delete('/transactions/:id', async (c) => {
@@ -907,6 +944,72 @@ app.get('/stats/annual', async (c) => {
     topDays: topDaysRes.results,
     hasHiddenDetails,
   });
+});
+
+/* ---------------- 趣味激励（星火连签 · 图鉴徽章 · 月末画报） ---------------- */
+
+app.get('/gamification', async (c) => {
+  const todayStr = resolveToday(c.req.query('today'));
+  const { data } = await syncUserGamification(c.env.DB, c.get('uid'), c.get('fid'), todayStr);
+  return c.json(data);
+});
+
+app.post('/gamification/no-spend', async (c) => {
+  const b = await readJson(c);
+  const todayStr = resolveToday(typeof b.today === 'string' ? b.today : undefined);
+  const date = typeof b.date === 'string' && DATE_RE.test(b.date) ? b.date : todayStr;
+  if (date > todayStr) throw fail('不能提前为未来日期打卡');
+  if (date < shiftDate(todayStr, -7)) throw fail('仅支持最近 7 天内的零支出补卡');
+
+  const uid = c.get('uid');
+  const fid = c.get('fid');
+  const db = c.env.DB;
+
+  const hasExp = await db
+    .prepare("SELECT 1 AS ok FROM transactions WHERE user_id = ? AND occurred_on = ? AND type = 'expense' LIMIT 1")
+    .bind(uid, date)
+    .first<{ ok: number }>();
+  if (hasExp) throw fail('当天已有支出账目，已自动点亮星火');
+
+  await db
+    .prepare("INSERT OR IGNORE INTO daily_checkins (user_id, family_id, occurred_on, kind) VALUES (?, ?, ?, 'no_spend')")
+    .bind(uid, fid, date)
+    .run();
+
+  const { data: gamification, newlyUnlocked } = await syncUserGamification(db, uid, fid, todayStr);
+  return c.json({ gamification, unlockedBadges: newlyUnlocked });
+});
+
+app.delete('/gamification/no-spend', async (c) => {
+  const todayStr = resolveToday(c.req.query('today'));
+  const rawDate = c.req.query('date');
+  const date = rawDate && DATE_RE.test(rawDate) ? rawDate : todayStr;
+  const uid = c.get('uid');
+  const fid = c.get('fid');
+  await c.env.DB.prepare('DELETE FROM daily_checkins WHERE user_id = ? AND occurred_on = ?').bind(uid, date).run();
+  const { data: gamification } = await syncUserGamification(c.env.DB, uid, fid, todayStr);
+  return c.json({ gamification });
+});
+
+app.get('/wrapped', async (c) => {
+  const db = c.env.DB;
+  const fid = c.get('fid');
+  const uid = c.get('uid');
+  const { month } = monthRange(c.req.query('month'));
+  const userId = Number(c.req.query('userId')) || 0;
+  const todayStr = resolveToday(c.req.query('today'));
+
+  if (userId > 0 && userId !== uid) {
+    const member = await db
+      .prepare('SELECT visibility FROM users WHERE id = ? AND family_id = ?')
+      .bind(userId, fid)
+      .first<{ visibility: string }>();
+    if (!member) throw fail('成员不存在', 404);
+    if (member.visibility === 'private') throw fail('该成员已开启完全私密', 403);
+  }
+
+  const wrapped = await buildMonthlyWrapped(db, { fid, uid, userId, month, todayStr });
+  return c.json(wrapped);
 });
 
 /* ---------------- 导出 ---------------- */

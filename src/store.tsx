@@ -2,14 +2,16 @@ import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useM
 import { flushSync } from 'react-dom';
 import { AnimatePresence, m as motion } from 'motion/react';
 import { api, ApiError } from './api';
-import { thisMonth } from './lib/format';
+import { thisMonth, today } from './lib/format';
 import type { BurstPayload } from './components/SaveBurst';
 import {
   cacheCategories,
+  cacheGamification,
   cacheNoteHistory,
   cacheSession,
   clearUserCaches,
   readCachedCategories,
+  readCachedGamification,
   readCachedNoteHistory,
   readCachedSession,
   readPendingTxs,
@@ -17,7 +19,7 @@ import {
   type NoteHistoryMap,
   type PendingTx,
 } from './lib/offline';
-import type { Category, Member, Session, Transaction, User } from './types';
+import type { Category, GamificationData, Member, Session, Transaction, User } from './types';
 
 const SaveBurst = lazy(() => import('./components/SaveBurst'));
 
@@ -47,6 +49,12 @@ interface Store {
   toggleTheme: (origin?: { x: number; y: number }) => void;
   toast: (text: string) => void;
   celebrate: (payload: Omit<BurstPayload, 'id'>) => void;
+  patchBurst: (patch: Partial<BurstPayload>) => void;
+  gamification: GamificationData | null;
+  reloadGamification: () => Promise<void>;
+  applyGamification: (g: GamificationData) => void;
+  checkInNoSpend: (from?: { x: number; y: number }) => Promise<void>;
+  undoNoSpend: () => Promise<void>;
   entry: { open: boolean; tx?: Transaction };
   openEntry: (tx?: Transaction) => void;
   closeEntry: () => void;
@@ -107,6 +115,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [pendingTxs, setPendingTxs] = useState<PendingTx[]>(() => readPendingTxs());
   const [optimisticTxs, setOptimisticTxs] = useState<PendingTx[]>([]);
   const [noteHistory, setNoteHistory] = useState<NoteHistoryMap>(() => readCachedNoteHistory());
+  const [gamification, setGamification] = useState<GamificationData | null>(() => readCachedGamification());
 
   const timer = useRef<number | undefined>(undefined);
   const burstTimer = useRef<number | undefined>(undefined);
@@ -125,10 +134,72 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setBurstMounted(true);
     setBurst({ ...payload, id: Date.now() });
     window.clearTimeout(burstTimer.current);
-    burstTimer.current = window.setTimeout(() => setBurst(null), 2300);
+    const dur = payload.unlockedBadges?.length ? 2900 : 2300;
+    burstTimer.current = window.setTimeout(() => setBurst(null), dur);
+  }, []);
+
+  const patchBurst = useCallback((patch: Partial<BurstPayload>) => {
+    setBurst((prev) => {
+      if (!prev) return prev;
+      return { ...prev, ...patch };
+    });
+    if (patch.unlockedBadges?.length) {
+      navigator.vibrate?.([8, 30, 14]);
+      window.clearTimeout(burstTimer.current);
+      burstTimer.current = window.setTimeout(() => setBurst(null), 2600);
+    }
+  }, []);
+
+  const applyGamification = useCallback((g: GamificationData) => {
+    setGamification(g);
+    cacheGamification(g);
+  }, []);
+
+  const reloadGamification = useCallback(async () => {
+    try {
+      const g = await api<GamificationData>(`/gamification?today=${today()}`);
+      setGamification(g);
+      cacheGamification(g);
+    } catch {
+      /* 离线或接口暂不可用时沿用本地缓存 */
+    }
   }, []);
 
   const bump = useCallback(() => setVersion((v) => v + 1), []);
+
+  const checkInNoSpend = useCallback(
+    async (from?: { x: number; y: number }) => {
+      const todayStr = today();
+      const res = await api<{ gamification: GamificationData; unlockedBadges: string[] }>(
+        '/gamification/no-spend',
+        'POST',
+        { date: todayStr, today: todayStr },
+      );
+      applyGamification(res.gamification);
+      celebrate({
+        icon: '🍃',
+        name: '零支出打卡',
+        color: '#10b981',
+        type: 'income',
+        amount: 0,
+        noSpend: true,
+        unlockedBadges: res.unlockedBadges,
+        streakCount: res.gamification.streak.current,
+        from,
+      });
+    },
+    [applyGamification, celebrate],
+  );
+
+  const undoNoSpend = useCallback(async () => {
+    const todayStr = today();
+    const res = await api<{ gamification: GamificationData }>(
+      `/gamification/no-spend?date=${todayStr}&today=${todayStr}`,
+      'DELETE',
+    );
+    applyGamification(res.gamification);
+    toast('已撤回今日零支出打卡');
+  }, [applyGamification, toast]);
 
   const patchUser = useCallback((patch: Partial<User>) => {
     setSession((prev) => {
@@ -247,6 +318,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               note: item.note,
               date: item.date,
               clientId: item.clientId,
+              localHour: item.localHour,
+              today: today(),
             });
             doneIds.add(item.clientId);
             syncedIds.add(item.clientId);
@@ -307,7 +380,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         sessionRef.current = s;
         cacheSession(s);
         setOnline(true);
-        await Promise.all([reloadCategories(), reloadNoteHistory()]);
+        await Promise.all([reloadCategories(), reloadNoteHistory(), reloadGamification()]);
       } catch (err) {
         if (err instanceof ApiError && err.status === 0) {
           // 离线冷启动：保留本地缓存的登录态和分类，支持离线查看与记账
@@ -319,6 +392,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             const cachedCats = readCachedCategories();
             if (cachedCats.length) setCategories(cachedCats);
             setNoteHistory(readCachedNoteHistory());
+            const cachedGame = readCachedGamification();
+            if (cachedGame) setGamification(cachedGame);
           }
         } else {
           setSession(null);
@@ -326,6 +401,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           clearUserCaches();
           setPendingTxs([]);
           setNoteHistory({});
+          setGamification(null);
         }
       } finally {
         setLoading(false);
@@ -335,7 +411,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     })();
     refreshInFlightRef.current = task;
     return task;
-  }, [reloadCategories, reloadNoteHistory]);
+  }, [reloadCategories, reloadNoteHistory, reloadGamification]);
+
+  // 删改或批量导入账单触发 version 变化时，静默同步一次星火状态
+  useEffect(() => {
+    if (version > 0 && sessionRef.current && navigator.onLine) {
+      reloadGamification();
+    }
+  }, [version, reloadGamification]);
 
   useEffect(() => {
     refreshSession().then(() => syncPending({ silent: true }));
@@ -419,6 +502,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setPendingTxs([]);
       setOptimisticTxs([]);
       setNoteHistory({});
+      setGamification(null);
       setMemberFilter(0);
     },
     categories,
@@ -434,6 +518,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     toggleTheme,
     toast,
     celebrate,
+    patchBurst,
+    gamification,
+    reloadGamification,
+    applyGamification,
+    checkInNoSpend,
+    undoNoSpend,
     entry,
     openEntry: (tx) => setEntry({ open: true, tx }),
     closeEntry: () => setEntry((e) => ({ ...e, open: false })),

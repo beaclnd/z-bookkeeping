@@ -1,10 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, m as motion } from 'motion/react';
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, CloudOff, Lock, RefreshCw, Shield } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, CloudOff, Lock, RefreshCw, Shield, Sparkles, X } from 'lucide-react';
 import { useStore } from '../store';
 import { api, ApiError } from '../api';
-import { cacheTransactions, readCachedTransactions, type PendingTx } from '../lib/offline';
+import {
+  cacheTransactions,
+  cacheWrapped,
+  isWrappedDismissed,
+  markWrappedDismissed,
+  readCachedTransactions,
+  readCachedWrapped,
+  type PendingTx,
+} from '../lib/offline';
 import { dayLabel, daysInMonth, greeting, money, shiftMonth, thisMonth, today } from '../lib/format';
 import {
   AnimatedMoney,
@@ -22,7 +30,10 @@ import {
 import { Sparkline } from '../components/charts';
 import SwipeTxRow from '../components/SwipeTxRow';
 import MonthSwipe from '../components/MonthSwipe';
-import type { Transaction, TransactionsResponse } from '../types';
+import type { MonthlyWrappedData, Transaction, TransactionsResponse } from '../types';
+
+const BadgeCabinetModal = lazy(() => import('../components/BadgeCabinetModal'));
+const MonthlyWrappedModal = lazy(() => import('../components/MonthlyWrappedModal'));
 
 /** pending：离线待同步；optimistic：在线已提交、等待写库确认的乐观副本（外观与已同步条目一致） */
 type DisplayTx = (Transaction & { pending?: false }) | (PendingTx & { id: string; pending: true; optimistic?: boolean });
@@ -53,6 +64,9 @@ export default function Home() {
     syncPending,
     optimisticTxs,
     dropOptimisticTx,
+    gamification,
+    checkInNoSpend,
+    undoNoSpend,
   } = useStore();
   // 数据与其所属的「月份 + 成员」绑定：切换时在渲染阶段同步读取新月份缓存（React「渲染期调整 state」模式），
   // 切月后的第一帧就是新月份数据——不会先用旧月份数据挂载一遍列表、等 effect 再换掉
@@ -193,29 +207,99 @@ export default function Home() {
   const [yearNum, monthNum] = month.split('-').map(Number);
   const monthPrefix = isCurMonth ? '本月' : `${monthNum}月`;
 
+  const [cabinetMounted, setCabinetMounted] = useState(false);
+  const [cabinetOpen, setCabinetOpen] = useState(false);
+  const [wrappedMonth, setWrappedMonth] = useState<string | null>(null);
+  const [noSpendBusy, setNoSpendBusy] = useState(false);
+  const prevMonthStr = useMemo(() => shiftMonth(thisMonth(), -1), []);
+  const [bannerDismissed, setBannerDismissed] = useState(() => isWrappedDismissed(prevMonthStr));
+  const [prevWrappedReady, setPrevWrappedReady] = useState(() => {
+    const c = readCachedWrapped(prevMonthStr, 0);
+    return Boolean(c && c.txCount >= 3);
+  });
+
+  // 每月 1–7 号静默探测上月是否已积累足够账目生成「拾光画报盲盒」
+  useEffect(() => {
+    const todayStr = today();
+    const dayNum = Number(todayStr.slice(8, 10));
+    if (!online || dayNum > 7 || bannerDismissed) return;
+    let alive = true;
+    api<MonthlyWrappedData>(`/wrapped?month=${prevMonthStr}&userId=0&today=${todayStr}`)
+      .then((res) => {
+        if (!alive) return;
+        cacheWrapped(prevMonthStr, 0, res);
+        if (res.txCount >= 3) setPrevWrappedReady(true);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [online, prevMonthStr, bannerDismissed]);
+
+  const todayStr = today();
+  const hasTodayLocalMyExpense = useMemo(() => {
+    return (
+      familyPending.some((p) => p.userId === user.id && p.date === todayStr && p.type === 'expense') ||
+      optimisticTxs.some((p) => p.userId === user.id && p.date === todayStr && p.type === 'expense')
+    );
+  }, [familyPending, optimisticTxs, user.id, todayStr]);
+
+  const streakCount = gamification?.streak.current ?? 0;
+  const todayHasMyExpense = Boolean(gamification?.streak.todayHasExpense || hasTodayLocalMyExpense);
+  const todayNoSpendChecked = Boolean(gamification?.streak.todayNoSpend && !todayHasMyExpense);
+  const showNoSpendBar =
+    isCurMonth && (memberFilter === 0 || memberFilter === user.id) && online && gamification !== null && !todayHasMyExpense;
+
   return (
     <div className="space-y-3.5">
-      {/* 杂志级精简顶栏：家庭标识 + 编辑衬线问候 + 光环头像 */}
-      <header className="flex items-center justify-between pt-1">
-        <div>
+      {/* 杂志级精简顶栏：家庭标识 + 编辑衬线问候 + 星火胶囊 + 光环头像 */}
+      <header className="flex items-center justify-between gap-2 pt-1">
+        <div className="min-w-0">
           <div className="eyebrow flex items-center gap-1.5">
             <span
               aria-hidden="true"
               className="inline-block size-1.5 rounded-full bg-gradient-to-r from-[#5639cf] via-[#b821c9] to-[#e87954]"
             />
-            <span>{family.name}</span>
+            <span className="truncate">{family.name}</span>
           </div>
-          <h1 data-greet-target className="font-editorial mt-0.5 text-[24px] leading-tight font-bold tracking-tight">
+          <h1 data-greet-target className="font-editorial mt-0.5 truncate text-[24px] leading-tight font-bold tracking-tight">
             {greeting()}，{user.nickname}
           </h1>
         </div>
-        <Link
-          to="/me"
-          aria-label="个人中心"
-          className="grid size-11 place-items-center rounded-full transition-transform active:scale-92"
-        >
-          <Avatar name={user.nickname} color={user.color} size={40} />
-        </Link>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            title="打开拾光展柜"
+            onClick={() => {
+              navigator.vibrate?.(5);
+              setCabinetMounted(true);
+              setCabinetOpen(true);
+            }}
+            className={`num flex min-h-11 items-center gap-1 rounded-full px-3 text-xs font-semibold transition-transform active:scale-95 ${
+              streakCount >= 30
+                ? 'member-chip-active'
+                : streakCount >= 7
+                  ? 'bg-accent/14 text-accent ring-1 ring-accent/28 dark:bg-accent/20'
+                  : streakCount >= 3
+                    ? 'bg-amber-500/16 text-amber-800 ring-1 ring-amber-500/28 dark:text-amber-300'
+                    : streakCount >= 1
+                      ? 'glass-tile text-fg'
+                      : 'glass-tile text-muted'
+            }`}
+          >
+            <span aria-hidden="true">
+              {streakCount >= 30 ? '👑' : streakCount >= 7 ? '🌈' : streakCount >= 3 ? '🔥' : '✦'}
+            </span>
+            <span>{streakCount > 0 ? `${streakCount}天` : '拾光'}</span>
+          </button>
+          <Link
+            to="/me"
+            aria-label="个人中心"
+            className="grid size-11 place-items-center rounded-full transition-transform active:scale-92"
+          >
+            <Avatar name={user.nickname} color={user.color} size={40} />
+          </Link>
+        </div>
       </header>
 
       {/* 醒目月度时间导航条 */}
@@ -422,6 +506,117 @@ export default function Home() {
         </div>
       )}
 
+      {/* 月初「上月拾光画报」盲盒信封条（每月 1–7 号且上月 ≥3 笔记录时出现，可关闭） */}
+      {isCurMonth && prevWrappedReady && !bannerDismissed && (
+        <div className="glass flex items-center justify-between gap-2 rounded-[22px] p-2.5 pl-3.5 ring-1 ring-accent/22">
+          <button
+            type="button"
+            onClick={() => {
+              navigator.vibrate?.(6);
+              setBannerDismissed(true);
+              setWrappedMonth(prevMonthStr);
+            }}
+            className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 text-left transition-transform active:scale-[0.99]"
+          >
+            <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-2xl bg-accent/14 text-lg">
+              🎁
+            </span>
+            <div className="min-w-0">
+              <div className="truncate text-xs font-bold text-fg">
+                {Number(prevMonthStr.slice(5))}月拾光画报已封存
+              </div>
+              <div className="truncate text-[11px] text-muted">点击拆开盲盒，看看你的月度专属称号 ✦</div>
+            </div>
+          </button>
+          <button
+            type="button"
+            aria-label="暂不查看画报提示"
+            onClick={() => {
+              markWrappedDismissed(prevMonthStr);
+              setBannerDismissed(true);
+            }}
+            className="grid size-11 shrink-0 place-items-center rounded-full text-muted transition-colors hover:text-fg active:scale-90"
+          >
+            <X size={15} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
+      {/* 历史月份拾光画报回顾入口 */}
+      {!isCurMonth && !viewingFullyPrivateMember && !viewingTotalsOnlyMember && (expense > 0 || income > 0) && (
+        <button
+          type="button"
+          onClick={() => {
+            navigator.vibrate?.(5);
+            setWrappedMonth(month);
+          }}
+          className="glass flex min-h-11 w-full items-center justify-between gap-2 rounded-[20px] px-3.5 py-2 text-xs transition-transform active:scale-[0.99]"
+        >
+          <span className="flex items-center gap-2 font-semibold text-accent">
+            <Sparkles size={14} aria-hidden="true" />
+            <span>拆开 {monthNum}月拾光画报 · 回顾当月收支称号</span>
+          </span>
+          <ChevronRight size={15} aria-hidden="true" className="text-muted" />
+        </button>
+      )}
+
+      {/* 今日零支出「清风星」打卡条（位于总览卡下方，异步到达零 CLS） */}
+      {showNoSpendBar && (
+        <div className="glass flex items-center justify-between gap-2 rounded-[22px] px-3.5 py-2 text-xs">
+          {todayNoSpendChecked ? (
+            <>
+              <div className="flex min-w-0 items-center gap-2 text-income">
+                <span aria-hidden="true" className="text-base leading-none">🍃</span>
+                <span className="truncate font-semibold">今日「清风星」已点亮 · 零花销达成</span>
+              </div>
+              <button
+                type="button"
+                disabled={noSpendBusy}
+                onClick={async () => {
+                  setNoSpendBusy(true);
+                  try {
+                    await undoNoSpend();
+                  } catch (err) {
+                    toast((err as Error).message || '操作失败');
+                  } finally {
+                    setNoSpendBusy(false);
+                  }
+                }}
+                className="min-h-11 shrink-0 rounded-full px-3 font-medium text-muted transition-colors hover:text-fg active:scale-95 disabled:opacity-50"
+              >
+                撤回
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="flex min-w-0 items-center gap-2 text-muted">
+                <span aria-hidden="true" className="text-base leading-none">🍃</span>
+                <span className="truncate">今天还没花销？拾一枚「清风星」点亮星火</span>
+              </div>
+              <button
+                type="button"
+                disabled={noSpendBusy}
+                onClick={async (e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const from = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+                  setNoSpendBusy(true);
+                  try {
+                    await checkInNoSpend(from);
+                  } catch (err) {
+                    toast((err as Error).message || '打卡失败');
+                  } finally {
+                    setNoSpendBusy(false);
+                  }
+                }}
+                className="min-h-11 shrink-0 rounded-full bg-emerald-500/15 px-3.5 font-semibold text-income ring-1 ring-emerald-500/30 transition-transform active:scale-95 disabled:opacity-50"
+              >
+                零支出打卡
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
       {/* 全家视图下，仅公开总额的成员月度汇总提示卡 */}
       {memberFilter === 0 && hiddenWithActivity.length > 0 && (
         <div className="glass space-y-2 rounded-[22px] px-3.5 py-3">
@@ -623,6 +818,23 @@ export default function Home() {
             );
           })}
         </AnimatePresence>
+      )}
+
+      {cabinetMounted && (
+        <Suspense fallback={null}>
+          <BadgeCabinetModal open={cabinetOpen} onClose={() => setCabinetOpen(false)} />
+        </Suspense>
+      )}
+
+      {wrappedMonth && (
+        <Suspense fallback={null}>
+          <MonthlyWrappedModal
+            open={Boolean(wrappedMonth)}
+            month={wrappedMonth}
+            userId={memberFilter}
+            onClose={() => setWrappedMonth(null)}
+          />
+        </Suspense>
       )}
     </div>
   );

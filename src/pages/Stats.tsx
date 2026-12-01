@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, m as motion } from 'motion/react';
-import { ArrowDownWideNarrow, CalendarDays, CalendarRange, ChartColumn, ChevronLeft, ChevronRight, Clock, Flame, Shield, Trophy } from 'lucide-react';
+import { ArrowDownWideNarrow, CalendarDays, CalendarRange, ChartColumn, ChevronLeft, ChevronRight, Clock, Flame, Shield, Sparkles, Trophy } from 'lucide-react';
 import { Area, AreaChart, Bar, BarChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useStore } from '../store';
 import { api, ApiError } from '../api';
@@ -32,6 +32,8 @@ import {
 import { CalendarHeatmap, ChartTip as Tip, Donut, RiseBar, WipeReveal } from '../components/charts';
 import SwipeTxRow from '../components/SwipeTxRow';
 import type { AnnualStats, Stats as StatsData, Transaction, TransactionsResponse, TxType } from '../types';
+
+const MonthlyWrappedModal = lazy(() => import('../components/MonthlyWrappedModal'));
 
 /** 数据未变化时保留原引用：React 跳过整页（含图表）重渲染，入场动画不被打断 */
 function keepIfSame<T>(next: T) {
@@ -665,6 +667,8 @@ export default function Stats() {
   const [type, setType] = useState<TxType>(paramType ?? 'expense');
   const [showAllRanks, setShowAllRanks] = useState(false);
   const [activeCat, setActiveCat] = useState<number | null>(null);
+  const [wrappedMounted, setWrappedMounted] = useState(false);
+  const [wrappedOpen, setWrappedOpen] = useState(false);
   const [dailyView, setDailyView] = useState<'heat' | 'bar'>(() => {
     try {
       return localStorage.getItem('zb-daily-view') === 'bar' ? 'bar' : 'heat';
@@ -859,6 +863,28 @@ export default function Stats() {
         </>
       ) : (
         <>
+          {/* 本月 / 历史月「拾光画报」入口条 */}
+          {!viewingTotalsOnlyMember && (data.expense > 0 || data.income > 0) && (
+            <button
+              type="button"
+              onClick={() => {
+                navigator.vibrate?.(5);
+                setWrappedMounted(true);
+                setWrappedOpen(true);
+              }}
+              className="glass flex min-h-11 w-full items-center justify-between gap-2 rounded-[22px] px-4 py-2.5 text-xs transition-transform active:scale-[0.99]"
+            >
+              <span className="flex items-center gap-2 font-semibold text-fg">
+                <Sparkles size={15} aria-hidden="true" className="text-accent" />
+                <span>{month === thisMonth() ? '本月拾光画报 · 实时预览' : `${Number(month.slice(5))}月拾光画报 · 点击拆阅`}</span>
+              </span>
+              <span className="flex items-center gap-0.5 font-semibold text-accent">
+                <span>查看称号</span>
+                <ChevronRight size={14} aria-hidden="true" />
+              </span>
+            </button>
+          )}
+
           {/* 分类占比环 + 可点击类别排行 */}
           <div className="animate-fade-up">
             <Card variant="hero" className="!p-5">
@@ -1219,6 +1245,17 @@ export default function Stats() {
             </Card>
           </div>
         </>
+      )}
+
+      {wrappedMounted && (
+        <Suspense fallback={null}>
+          <MonthlyWrappedModal
+            open={wrappedOpen}
+            month={month}
+            userId={memberFilter}
+            onClose={() => setWrappedOpen(false)}
+          />
+        </Suspense>
       )}
     </div>
   );

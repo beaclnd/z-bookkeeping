@@ -1,4 +1,13 @@
-import type { AnnualStats, Category, Session, Stats, TransactionsResponse, TxType } from '../types';
+import type {
+  AnnualStats,
+  Category,
+  GamificationData,
+  MonthlyWrappedData,
+  Session,
+  Stats,
+  TransactionsResponse,
+  TxType,
+} from '../types';
 
 export interface PendingTx {
   clientId: string;
@@ -12,6 +21,7 @@ export interface PendingTx {
   categoryColor: string;
   note: string;
   date: string;
+  localHour?: number;
   createdAt: number;
 }
 
@@ -20,6 +30,9 @@ const SESSION_KEY = `${PREFIX}session`;
 const CATS_KEY = `${PREFIX}categories`;
 const QUEUE_KEY = `${PREFIX}pending_txs`;
 const NOTES_KEY = `${PREFIX}note_history`;
+const GAME_KEY = `${PREFIX}gamification`;
+const WRAPPED_PREFIX = `${PREFIX}wrapped1:`;
+const WRAPPED_SEEN_PREFIX = `${PREFIX}wrapped_seen:`;
 const TX_PREFIX = `${PREFIX}tx2:`;
 const STATS_PREFIX = `${PREFIX}stats2:`;
 const ANNUAL_PREFIX = `${PREFIX}annual1:`;
@@ -75,6 +88,17 @@ export const writePendingTxs = (list: PendingTx[]) => writeJson(QUEUE_KEY, list)
 export type NoteHistoryMap = Record<number, string[]>;
 export const readCachedNoteHistory = () => readJson<NoteHistoryMap>(NOTES_KEY) ?? {};
 export const cacheNoteHistory = (m: NoteHistoryMap) => writeJson(NOTES_KEY, m);
+
+export const readCachedGamification = () => readJson<GamificationData>(GAME_KEY);
+export const cacheGamification = (g: GamificationData) => writeJson(GAME_KEY, g);
+
+export const readCachedWrapped = (month: string, userId: number) =>
+  readJson<MonthlyWrappedData>(`${WRAPPED_PREFIX}${month}:${userId}`);
+export const cacheWrapped = (month: string, userId: number, data: MonthlyWrappedData) =>
+  writeJson(`${WRAPPED_PREFIX}${month}:${userId}`, data);
+
+export const isWrappedDismissed = (month: string) => Boolean(readJson<number>(`${WRAPPED_SEEN_PREFIX}${month}`));
+export const markWrappedDismissed = (month: string) => writeJson(`${WRAPPED_SEEN_PREFIX}${month}`, 1);
 
 export function clearUserCaches() {
   try {

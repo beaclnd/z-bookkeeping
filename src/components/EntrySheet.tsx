@@ -5,7 +5,7 @@ import { useStore } from '../store';
 import { api, ApiError } from '../api';
 import { genClientId } from '../lib/offline';
 import { daysInMonth, money, monthLabel, shiftMonth, shortDay, thisMonth, toDateStr, today } from '../lib/format';
-import type { TxType } from '../types';
+import type { GamificationData, TxType } from '../types';
 import { RollingMoney } from './ui';
 
 const KEYS = ['7', '8', '9', 'del', '4', '5', '6', '+', '1', '2', '3', '-', '.', '0'];
@@ -207,8 +207,23 @@ function DatePickerPanel({
 }
 
 export default function EntrySheet() {
-  const { entry, closeEntry, categories, toast, celebrate, bump, session, online, enqueueTx, addOptimisticTx, dropOptimisticTx, noteHistory, rememberNote } =
-    useStore();
+  const {
+    entry,
+    closeEntry,
+    categories,
+    toast,
+    celebrate,
+    patchBurst,
+    applyGamification,
+    bump,
+    session,
+    online,
+    enqueueTx,
+    addOptimisticTx,
+    dropOptimisticTx,
+    noteHistory,
+    rememberNote,
+  } = useStore();
   const editing = entry.tx;
   const [type, setType] = useState<TxType>('expense');
   const [categoryId, setCategoryId] = useState<number | null>(null);
@@ -654,14 +669,31 @@ export default function EntrySheet() {
     const from = burstOrigin();
 
     const cleanNote = note.trim();
+    const localHour = new Date().getHours();
+    const todayStr = today();
 
     if (editing) {
       if (!online) return toast('离线暂不支持修改已同步账目，联网后再试');
       setBusy(true);
       try {
-        await api(`/transactions/${editing.id}`, 'PUT', { type, amount: cents, categoryId, note: cleanNote, date });
+        const res = await api<{ ok: boolean; unlockedBadges?: string[]; gamification?: GamificationData }>(
+          `/transactions/${editing.id}`,
+          'PUT',
+          { type, amount: cents, categoryId, note: cleanNote, date, today: todayStr },
+        );
+        if (res.gamification) applyGamification(res.gamification);
         rememberNote(categoryId, cleanNote);
-        celebrate({ icon: selected.icon, name: selected.name, color: selected.color, type, amount: cents, from, edited: true });
+        celebrate({
+          icon: selected.icon,
+          name: selected.name,
+          color: selected.color,
+          type,
+          amount: cents,
+          from,
+          edited: true,
+          unlockedBadges: res.unlockedBadges,
+          streakCount: res.gamification?.streak.current,
+        });
         bump();
         closeEntry();
       } catch (e) {
@@ -686,6 +718,7 @@ export default function EntrySheet() {
       categoryColor: selected.color,
       note: cleanNote,
       date,
+      localHour,
       createdAt: Date.now(),
     };
     const saveOffline = () => {
@@ -707,8 +740,24 @@ export default function EntrySheet() {
     celebrate({ icon: selected.icon, name: selected.name, color: selected.color, type, amount: cents, from });
     closeEntry();
 
-    api('/transactions', 'POST', { type, amount: cents, categoryId, note: cleanNote, date, clientId })
-      .then(() => {
+    api<{ id?: number; unlockedBadges?: string[]; gamification?: GamificationData }>('/transactions', 'POST', {
+      type,
+      amount: cents,
+      categoryId,
+      note: cleanNote,
+      date,
+      clientId,
+      localHour,
+      today: todayStr,
+    })
+      .then((res) => {
+        if (res.gamification) applyGamification(res.gamification);
+        if (res.unlockedBadges?.length || (res.gamification?.streak.current ?? 0) >= 2) {
+          patchBurst({
+            unlockedBadges: res.unlockedBadges,
+            streakCount: res.gamification?.streak.current,
+          });
+        }
         bump();
         // 明细页刷新后会主动清理；兜底清理（例如当时不在明细页、或记在其他月份）
         window.setTimeout(() => dropOptimisticTx(clientId), 60_000);

@@ -1,11 +1,14 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, Download, Eye, EyeOff, FileUp, KeyRound, LogOut, Moon, Pencil, Plus, Shield, Sparkles, Sun, Tags, Upload, X } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
+import { BADGE_MAP, BADGES } from '../lib/badges';
 import { decodeCsvFile, parseCsvText, type CsvParseResult } from '../lib/csvImport';
 import { money } from '../lib/format';
 import { Avatar, Card, LightArcWatermark, PageTitle, Segmented } from '../components/ui';
 import type { TxType, Visibility } from '../types';
+
+const BadgeCabinetModal = lazy(() => import('../components/BadgeCabinetModal'));
 
 const PALETTE = ['#8b5cf6', '#ec4899', '#06b6d4', '#f59e0b', '#10b981', '#6366f1', '#ef4444', '#14b8a6', '#f97316', '#64748b'];
 
@@ -411,7 +414,9 @@ function CsvImporter({ onDone }: { onDone: () => void }) {
 }
 
 export default function Me() {
-  const { session, refreshSession, patchUser, logout, theme, toggleTheme, toast, bump } = useStore();
+  const { session, refreshSession, patchUser, logout, theme, toggleTheme, toast, bump, gamification } = useStore();
+  const [cabinetMounted, setCabinetMounted] = useState(false);
+  const [cabinetOpen, setCabinetOpen] = useState(false);
   const [open, setOpen] = useState<'' | 'profile' | 'privacy' | 'cats' | 'import' | 'export' | 'password'>('');
   const [profile, setProfile] = useState({ nickname: session?.user.nickname ?? '', color: session?.user.color ?? PALETTE[0] });
   const [pw, setPw] = useState({ oldPassword: '', newPassword: '' });
@@ -503,6 +508,47 @@ export default function Me() {
           <button className="btn-primary h-11 w-full">保存</button>
         </form>
       </Collapse>
+
+      {/* 「拾光展柜」入口卡：星火连签与 12 枚徽章收集进度 */}
+      <div className="animate-fade-up">
+        <button
+          type="button"
+          onClick={() => {
+            navigator.vibrate?.(5);
+            setCabinetMounted(true);
+            setCabinetOpen(true);
+          }}
+          className="glass flex w-full items-center justify-between gap-3 rounded-3xl p-4 text-left transition-transform active:scale-[0.99]"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-2xl bg-accent/14 text-accent">
+              <Sparkles size={18} />
+            </span>
+            <div className="min-w-0">
+              <div className="text-sm font-bold">拾光展柜</div>
+              <div className="num mt-0.5 truncate text-xs text-muted">
+                连续 {gamification?.streak.current ?? 0} 天星火 · 已点亮 {gamification?.badges.length ?? 0} / {BADGES.length} 枚图鉴
+              </div>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {(gamification?.badges ?? []).slice(-3).map((b) => {
+              const spec = BADGE_MAP.get(b.badgeId);
+              if (!spec) return null;
+              return (
+                <span
+                  key={b.badgeId}
+                  aria-hidden="true"
+                  className="grid size-7 place-items-center rounded-full bg-black/[0.05] text-sm dark:bg-white/[0.1]"
+                >
+                  {spec.icon}
+                </span>
+              );
+            })}
+            <ChevronRight size={16} aria-hidden="true" className="text-muted" />
+          </div>
+        </button>
+      </div>
 
       <div className="animate-fade-up">
         <div className="glass divide-y divide-black/5 overflow-hidden rounded-3xl dark:divide-white/5">
@@ -622,6 +668,12 @@ export default function Me() {
       </div>
 
       <p className="pt-2 text-center text-xs text-muted">拾光记账 v0.1 · 拾起生活每一束光</p>
+
+      {cabinetMounted && (
+        <Suspense fallback={null}>
+          <BadgeCabinetModal open={cabinetOpen} onClose={() => setCabinetOpen(false)} />
+        </Suspense>
+      )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, type CSSProperties } from 'react';
 import { AnimatePresence, m as motion } from 'motion/react';
+import { BADGE_MAP } from '../lib/badges';
 import type { TxType } from '../types';
 import { RollingMoney } from './ui';
 
@@ -13,6 +14,12 @@ export interface BurstPayload {
   offline?: boolean;
   /** 修改已有账目 */
   edited?: boolean;
+  /** 今日零支出「清风星」打卡专属模式 */
+  noSpend?: boolean;
+  /** 本次操作新解锁的图鉴徽章 ID 列表 */
+  unlockedBadges?: string[];
+  /** 当前连续拾光天数 */
+  streakCount?: number;
   /** 飞入起点（视口坐标）：记账面板中所选分类图标的位置 */
   from?: { x: number; y: number };
 }
@@ -32,6 +39,18 @@ interface ThemeSpec {
 
 /** 按分类名称与类型匹配大面积趣味主题（覆盖全部 40 个内置分类及常见自定义关键词） */
 function resolveTheme(burst: BurstPayload): ThemeSpec {
+  if (burst.noSpend) {
+    return {
+      headline: '清风徐来！',
+      subtitle: '今日零花销 · 清风星已点亮星火',
+      motionKind: 'float',
+      emojis: ['🍃', '✨', '🌿', '💫', '🎐'],
+      accentA: '#10b981',
+      accentB: '#14b8a6',
+      ringCount: 3,
+    };
+  }
+
   const n = (burst.name ?? '').trim();
   const icon = burst.icon || '✨';
   const isIncome = burst.type === 'income';
@@ -698,24 +717,69 @@ export default function SaveBurst({ burst }: { burst: BurstPayload | null }) {
                 </motion.div>
               </div>
 
-              {/* 悬浮光学金额胶囊：金额从 0 翻牌滚入 */}
+              {/* 悬浮光学金额/打卡胶囊 */}
               <motion.div
                 initial={{ opacity: 0, y: 14, scale: 0.9 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 transition={{ duration: 0.34, delay: flying ? 0.3 : 0.14, ease: [0.22, 1, 0.36, 1] }}
                 className="sheet-surface mt-3 flex items-center gap-2 rounded-full border border-white/80 px-4 py-1.5 shadow-lg dark:border-white/15"
               >
-                {burst.name && <span className="text-xs font-medium text-muted">{burst.name}</span>}
-                <span className={`num flex items-baseline text-[18px] font-extrabold ${isIncome ? 'text-income' : 'text-expense'}`}>
-                  <span>{isIncome ? '+' : '-'}¥</span>
-                  <RollingMoney value={burst.amount} prefix="¥" splitDecimals />
-                </span>
+                {burst.noSpend ? (
+                  <span className="text-xs font-semibold text-income">🍃 今日零支出 · 拾得清风星</span>
+                ) : (
+                  <>
+                    {burst.name && <span className="text-xs font-medium text-muted">{burst.name}</span>}
+                    <span className={`num flex items-baseline text-[18px] font-extrabold ${isIncome ? 'text-income' : 'text-expense'}`}>
+                      <span>{isIncome ? '+' : '-'}¥</span>
+                      <RollingMoney value={burst.amount} prefix="¥" splitDecimals />
+                    </span>
+                  </>
+                )}
+                {burst.streakCount && burst.streakCount >= 2 ? (
+                  <span className="num rounded-full bg-amber-500/16 px-2 py-0.5 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                    🔥 {burst.streakCount}天连签
+                  </span>
+                ) : null}
                 {burst.offline && (
                   <span className="rounded-full bg-amber-500/18 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-300">
                     离线暂存 ☁️
                   </span>
                 )}
               </motion.div>
+
+              {/* 新解锁「拾光图鉴」鎏金流光横幅（接口返回后丝滑弹入） */}
+              <AnimatePresence>
+                {burst.unlockedBadges && burst.unlockedBadges.length > 0 && (() => {
+                  const unlockedSpecs = burst.unlockedBadges.map((id) => BADGE_MAP.get(id)).filter(Boolean);
+                  const first = unlockedSpecs[0];
+                  if (!first) return null;
+                  const extra = unlockedSpecs.length - 1;
+                  return (
+                    <motion.div
+                      key={first.id}
+                      initial={{ opacity: 0, y: 16, scale: 0.86 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -8, scale: 0.94 }}
+                      transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+                      className="mt-2.5 rounded-full p-[1.5px] shadow-xl"
+                      style={{
+                        background: `linear-gradient(135deg, #fbbf24, ${first.accentA}, ${first.accentB})`,
+                      }}
+                    >
+                      <div className="sheet-surface flex items-center gap-2 rounded-full px-3.5 py-1.5">
+                        <span className="text-base leading-none">{first.icon}</span>
+                        <span className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">解锁新图鉴</span>
+                        <span className="text-xs font-bold text-fg">「{first.name}」</span>
+                        {extra > 0 && (
+                          <span className="num rounded-full bg-accent/14 px-1.5 py-0.5 text-[10px] font-bold text-accent">
+                            +{extra}
+                          </span>
+                        )}
+                      </div>
+                    </motion.div>
+                  );
+                })()}
+              </AnimatePresence>
             </div>
           </motion.div>
         )}
