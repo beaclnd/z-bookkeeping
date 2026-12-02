@@ -107,6 +107,25 @@ const TARGETS = [
   ['public/apple-touch-icon.png', 180, { shape: 'square', glyph: 0.86 }],
 ];
 
+const ANDROID_TARGETS = [
+  ['android/store_icon.png', 512, { shape: 'squircle', glyph: 0.92 }],
+  ['android/app/src/main/res/mipmap-mdpi/ic_launcher.png', 48, { shape: 'squircle', glyph: 0.92 }],
+  ['android/app/src/main/res/mipmap-hdpi/ic_launcher.png', 72, { shape: 'squircle', glyph: 0.92 }],
+  ['android/app/src/main/res/mipmap-xhdpi/ic_launcher.png', 96, { shape: 'squircle', glyph: 0.92 }],
+  ['android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png', 144, { shape: 'squircle', glyph: 0.92 }],
+  ['android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png', 192, { shape: 'squircle', glyph: 0.92 }],
+  ['android/app/src/main/res/mipmap-mdpi/ic_maskable.png', 82, { shape: 'square', glyph: 0.7 }],
+  ['android/app/src/main/res/mipmap-hdpi/ic_maskable.png', 123, { shape: 'square', glyph: 0.7 }],
+  ['android/app/src/main/res/mipmap-xhdpi/ic_maskable.png', 164, { shape: 'square', glyph: 0.7 }],
+  ['android/app/src/main/res/mipmap-xxhdpi/ic_maskable.png', 246, { shape: 'square', glyph: 0.7 }],
+  ['android/app/src/main/res/mipmap-xxxhdpi/ic_maskable.png', 328, { shape: 'square', glyph: 0.7 }],
+  ['android/app/src/main/res/drawable-mdpi/splash.png', 300, { shape: 'squircle', glyph: 0.92 }],
+  ['android/app/src/main/res/drawable-hdpi/splash.png', 450, { shape: 'squircle', glyph: 0.92 }],
+  ['android/app/src/main/res/drawable-xhdpi/splash.png', 600, { shape: 'squircle', glyph: 0.92 }],
+  ['android/app/src/main/res/drawable-xxhdpi/splash.png', 900, { shape: 'squircle', glyph: 0.92 }],
+  ['android/app/src/main/res/drawable-xxxhdpi/splash.png', 1200, { shape: 'squircle', glyph: 0.92 }],
+];
+
 function findChrome() {
   const candidates = [process.env.CHROME_PATH, '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'];
   const hit = candidates.find((p) => p && existsSync(p));
@@ -179,6 +198,12 @@ await withChrome(async (render) => {
   for (const [file, size, opts] of TARGETS) {
     writeFileSync(file, await render(page(iconSvg(opts), size), size, size));
     console.log('✓', file);
+  }
+  if (existsSync('android')) {
+    for (const [file, size, opts] of ANDROID_TARGETS) {
+      writeFileSync(file, await render(page(iconSvg(opts), size), size, size));
+      console.log('✓', file);
+    }
   }
 
   if (sheetPath) {
