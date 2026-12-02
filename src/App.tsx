@@ -14,7 +14,7 @@ const loadFamily = () => import('./pages/Family');
 const loadMe = () => import('./pages/Me');
 const loadEntrySheet = () => import('./components/EntrySheet');
 const loadSaveBurst = () => import('./components/SaveBurst');
-const loadBadgeCabinet = () => import('./components/BadgeCabinetModal');
+const loadStarmapSheet = () => import('./components/StarmapSheet');
 const loadMonthlyWrapped = () => import('./components/MonthlyWrappedModal');
 
 const Home = lazy(loadHome);
@@ -75,7 +75,7 @@ function Protected() {
         })
         .catch(() => {});
       loadSaveBurst().catch(() => {});
-      loadBadgeCabinet().catch(() => {});
+      loadStarmapSheet().catch(() => {});
       // 明细页也要预取：从统计 / 家庭等深链接冷启动时，首次切回明细不再等待网络加载分包
       loadHome().catch(() => {});
       loadFamily().catch(() => {});

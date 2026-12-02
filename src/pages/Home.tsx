@@ -7,10 +7,12 @@ import { api, ApiError } from '../api';
 import {
   cacheTransactions,
   cacheWrapped,
+  hasStarFlag,
   isWrappedDismissed,
   markWrappedDismissed,
   readCachedTransactions,
   readCachedWrapped,
+  setStarFlag,
   type PendingTx,
 } from '../lib/offline';
 import { dayLabel, daysInMonth, greeting, money, shiftMonth, thisMonth, today } from '../lib/format';
@@ -30,10 +32,11 @@ import {
 import { Sparkline } from '../components/charts';
 import SwipeTxRow from '../components/SwipeTxRow';
 import MonthSwipe from '../components/MonthSwipe';
-import { BreezeStarMark, StarfireMark, WaxEnvelopeMark } from '../components/GamificationGlyphs';
-import type { MonthlyWrappedData, Transaction, TransactionsResponse } from '../types';
+import { WaxEnvelopeMark } from '../components/GamificationGlyphs';
+import { LightDots, StarGlyph } from '../components/StarGlyphs';
+import type { MonthlyWrappedData, Transaction, TransactionsResponse, WeekReview } from '../types';
 
-const BadgeCabinetModal = lazy(() => import('../components/BadgeCabinetModal'));
+const StarmapSheet = lazy(() => import('../components/StarmapSheet'));
 const MonthlyWrappedModal = lazy(() => import('../components/MonthlyWrappedModal'));
 
 /** pending：离线待同步；optimistic：在线已提交、等待写库确认的乐观副本（外观与已同步条目一致） */
@@ -65,9 +68,10 @@ export default function Home() {
     syncPending,
     optimisticTxs,
     dropOptimisticTx,
-    gamification,
-    checkInNoSpend,
-    undoNoSpend,
+    starmap,
+    confirmBreeze,
+    undoBreeze,
+    logStarEvent,
   } = useStore();
   // 数据与其所属的「月份 + 成员」绑定：切换时在渲染阶段同步读取新月份缓存（React「渲染期调整 state」模式），
   // 切月后的第一帧就是新月份数据——不会先用旧月份数据挂载一遍列表、等 effect 再换掉
@@ -208,10 +212,19 @@ export default function Home() {
   const [yearNum, monthNum] = month.split('-').map(Number);
   const monthPrefix = isCurMonth ? '本月' : `${monthNum}月`;
 
-  const [cabinetMounted, setCabinetMounted] = useState(false);
-  const [cabinetOpen, setCabinetOpen] = useState(false);
+  const [starmapMounted, setStarmapMounted] = useState(false);
+  const [starmapOpen, setStarmapOpen] = useState(false);
+  /** 从复盘卡进入时，星图里显示这一周的复盘（打开时定格，避免复盘事件写入后内容消失） */
+  const [starmapReview, setStarmapReview] = useState<WeekReview | null>(null);
   const [wrappedMonth, setWrappedMonth] = useState<string | null>(null);
-  const [noSpendBusy, setNoSpendBusy] = useState(false);
+  const [breezeBusy, setBreezeBusy] = useState(false);
+  const [flagTick, setFlagTick] = useState(0);
+  const openStarmap = (review: WeekReview | null = null) => {
+    navigator.vibrate?.(5);
+    setStarmapReview(review);
+    setStarmapMounted(true);
+    setStarmapOpen(true);
+  };
   const prevMonthStr = useMemo(() => shiftMonth(thisMonth(), -1), []);
   const [bannerDismissed, setBannerDismissed] = useState(() => isWrappedDismissed(prevMonthStr));
   const [prevWrappedReady, setPrevWrappedReady] = useState(() => {
@@ -245,11 +258,31 @@ export default function Home() {
     );
   }, [familyPending, optimisticTxs, user.id, todayStr]);
 
-  const streakCount = gamification?.streak.current ?? 0;
-  const todayHasMyExpense = Boolean(gamification?.streak.todayHasExpense || hasTodayLocalMyExpense);
-  const todayNoSpendChecked = Boolean(gamification?.streak.todayNoSpend && !todayHasMyExpense);
-  const showNoSpendBar =
-    isCurMonth && (memberFilter === 0 || memberFilter === user.id) && online && gamification !== null && !todayHasMyExpense;
+  // ---------- 拾光星图：光谱胶囊 · 清风日询问 · 周复盘 · 首次推算通知 ----------
+  const light = starmap?.light;
+  const weekDays = light?.thisWeek.days ?? [];
+  const ownScope = isCurMonth && (memberFilter === 0 || memberFilter === user.id);
+  const breeze = starmap?.breeze;
+  const nowHour = new Date().getHours();
+  void flagTick;
+  // 清风日询问：晚间问今天（今天没有支出时），否则问昨天；已确认或已回答过的日子不再打扰
+  const breezeAsk = (() => {
+    if (!breeze || !ownScope || !online) return null;
+    if (nowHour >= 20 && breeze.todayEligible && !breeze.todayConfirmed && !hasTodayLocalMyExpense && !hasStarFlag(`breeze:${breeze.today}`)) {
+      return { date: breeze.today, label: '今天' };
+    }
+    if (breeze.yesterdayEligible && !breeze.yesterdayConfirmed && !hasStarFlag(`breeze:${breeze.yesterday}`)) {
+      return { date: breeze.yesterday, label: '昨天' };
+    }
+    return null;
+  })();
+  const breezeDone = breeze && ownScope && breeze.todayConfirmed && !hasTodayLocalMyExpense ? breeze.today : null;
+  // 周复盘：周一到周三回看上周；周日晚间回看本周
+  const review = starmap?.reviewPending ?? null;
+  const reviewVisible = Boolean(
+    review && ownScope && online && (review.start !== light?.thisWeek.start || nowHour >= 18) && !hasStarFlag(`review:${review.start}`),
+  );
+  const backfillNotice = starmap && starmap.backfilled > 0 && !hasStarFlag('backfill-seen') ? starmap.backfilled : 0;
 
   return (
     <div className="space-y-3.5">
@@ -268,28 +301,19 @@ export default function Home() {
           </h1>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
+          {/* 光谱胶囊：连续光周 + 本周 7 颗小星；「今日之光」光粒会飞入这里 */}
           <button
             type="button"
-            title="打开拾光展柜"
-            onClick={() => {
-              navigator.vibrate?.(5);
-              setCabinetMounted(true);
-              setCabinetOpen(true);
-            }}
-            className={`num flex min-h-11 items-center gap-1.5 rounded-full pr-3 pl-2.5 text-xs font-semibold transition-transform active:scale-95 ${
-              streakCount >= 30
-                ? 'member-chip-active'
-                : streakCount >= 7
-                  ? 'bg-accent/14 text-accent ring-1 ring-accent/28 dark:bg-accent/20'
-                  : streakCount >= 3
-                    ? 'bg-amber-500/14 text-amber-800 ring-1 ring-amber-500/28 dark:text-amber-300'
-                    : streakCount >= 1
-                      ? 'glass-tile text-fg'
-                      : 'glass-tile text-muted'
+            data-light-capsule
+            aria-label={`拾光星图：连续 ${light?.run ?? 0} 个光周，本周点亮 ${light?.thisWeek.litCount ?? 0} 天`}
+            onClick={() => openStarmap()}
+            className={`num flex min-h-11 items-center gap-2 rounded-full pr-3 pl-2.5 text-xs font-semibold transition-transform active:scale-95 ${
+              light?.thisWeek.achieved ? 'bg-amber-500/14 text-amber-800 ring-1 ring-amber-500/30 dark:text-amber-300' : 'glass-tile text-fg'
             }`}
           >
-            <StarfireMark streak={streakCount} size={17} />
-            <span>{streakCount > 0 ? `${streakCount}天` : '拾光'}</span>
+            <StarGlyph color="#f5a32c" size={14} lit={(light?.run ?? 0) > 0 || (light?.thisWeek.litCount ?? 0) > 0} />
+            <span>{light && light.run > 0 ? light.run : '拾光'}</span>
+            {weekDays.length > 0 && <LightDots days={weekDays} size={4} gap={2.5} className="text-muted" />}
           </button>
           <Link
             to="/me"
@@ -559,61 +583,132 @@ export default function Home() {
         </button>
       )}
 
-      {/* 今日零支出「清风星」打卡条（位于总览卡下方，异步到达零 CLS） */}
-      {showNoSpendBar && (
-        <div className="glass flex items-center justify-between gap-2 rounded-[22px] px-3.5 py-2 text-xs">
-          {todayNoSpendChecked ? (
-            <>
-              <div className="flex min-w-0 items-center gap-2 text-income">
-                <BreezeStarMark size={20} />
-                <span className="truncate font-semibold">今日「清风星」已点亮 · 零花销达成</span>
-              </div>
-              <button
-                type="button"
-                disabled={noSpendBusy}
-                onClick={async () => {
-                  setNoSpendBusy(true);
-                  try {
-                    await undoNoSpend();
-                  } catch (err) {
-                    toast((err as Error).message || '操作失败');
-                  } finally {
-                    setNoSpendBusy(false);
-                  }
-                }}
-                className="min-h-11 shrink-0 rounded-full px-3 font-medium text-muted transition-colors hover:text-fg active:scale-95 disabled:opacity-50"
-              >
-                撤回
-              </button>
-            </>
-          ) : (
-            <>
-              <div className="flex min-w-0 items-center gap-2 text-muted">
-                <BreezeStarMark size={20} />
-                <span className="truncate">今天还没花销？拾一枚「清风星」点亮星火</span>
-              </div>
-              <button
-                type="button"
-                disabled={noSpendBusy}
-                onClick={async (e) => {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  const from = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-                  setNoSpendBusy(true);
-                  try {
-                    await checkInNoSpend(from);
-                  } catch (err) {
-                    toast((err as Error).message || '打卡失败');
-                  } finally {
-                    setNoSpendBusy(false);
-                  }
-                }}
-                className="min-h-11 shrink-0 rounded-full bg-emerald-500/15 px-3.5 font-semibold text-income ring-1 ring-emerald-500/30 transition-transform active:scale-95 disabled:opacity-50"
-              >
-                零支出打卡
-              </button>
-            </>
-          )}
+      {/* 首次推算通知：从过往记录中点亮的星（只出现一次） */}
+      {backfillNotice > 0 && (
+        <div className="glass flex items-center justify-between gap-2 rounded-[22px] p-2.5 pl-3.5 ring-1 ring-amber-500/22">
+          <button
+            type="button"
+            onClick={() => {
+              setStarFlag('backfill-seen');
+              setFlagTick((t) => t + 1);
+              openStarmap();
+            }}
+            className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 text-left"
+          >
+            <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-2xl bg-amber-500/14">
+              <StarGlyph color="#f5a32c" size={18} />
+            </span>
+            <div className="min-w-0">
+              <div className="truncate text-xs font-bold text-fg">拾光星图已开启</div>
+              <div className="truncate text-[11px] text-muted">从你过往的记录中，已点亮 {backfillNotice} 颗星 · 去看看</div>
+            </div>
+          </button>
+          <button
+            type="button"
+            aria-label="关闭"
+            onClick={() => {
+              setStarFlag('backfill-seen');
+              setFlagTick((t) => t + 1);
+            }}
+            className="grid size-11 shrink-0 place-items-center rounded-full text-muted transition-colors hover:text-fg active:scale-90"
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
         </div>
+      )}
+
+      {/* 周复盘：周一到周三回看上周，周日晚间回看本周 */}
+      {reviewVisible && review && (
+        <button
+          type="button"
+          onClick={() => {
+            setStarFlag(`review:${review.start}`);
+            setFlagTick((t) => t + 1);
+            openStarmap(review);
+            logStarEvent('review', review.start);
+          }}
+          className="glass flex min-h-11 w-full items-center justify-between gap-3 rounded-[22px] p-2.5 pr-3.5 pl-3.5 text-left transition-transform active:scale-[0.99]"
+        >
+          <div className="min-w-0">
+            <div className="truncate text-xs font-bold text-fg">{review.label}的光谱</div>
+            <div className="truncate text-[11px] text-muted">
+              点亮 {review.litCount} 天{review.achieved ? ' · 光周达成' : ''} · 花 30 秒复盘一下
+            </div>
+          </div>
+          <span className="flex shrink-0 items-center gap-2">
+            <LightDots days={review.days} size={6} gap={3} className="text-muted" />
+            <ChevronRight size={15} aria-hidden="true" className="text-muted" />
+          </span>
+        </button>
+      )}
+
+      {/* 清风日：不花钱的日子不必打卡，第二天（或当晚）轻轻问一句 */}
+      {breezeAsk ? (
+        <div className="glass flex items-center justify-between gap-2 rounded-[22px] py-1.5 pr-1.5 pl-3.5 text-xs">
+          <div className="flex min-w-0 items-center gap-2 text-muted">
+            <StarGlyph color="#14b8a6" size={14} />
+            <span className="truncate">{breezeAsk.label}没有支出，是清风日吗？</span>
+          </div>
+          <div className="flex shrink-0 items-center">
+            <button
+              type="button"
+              disabled={breezeBusy}
+              onClick={() => {
+                setStarFlag(`breeze:${breezeAsk.date}`);
+                setFlagTick((t) => t + 1);
+                toast(breezeAsk.label === '昨天' ? '记得把昨天的花销补记上哦' : '好的，今天的花销记得记下来');
+              }}
+              className="min-h-11 rounded-full px-3 font-medium text-muted transition-colors hover:text-fg active:scale-95"
+            >
+              不是
+            </button>
+            <button
+              type="button"
+              disabled={breezeBusy}
+              onClick={async (e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                setBreezeBusy(true);
+                try {
+                  await confirmBreeze(breezeAsk.date, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+                  setStarFlag(`breeze:${breezeAsk.date}`);
+                } catch (err) {
+                  toast((err as Error).message || '确认失败');
+                } finally {
+                  setBreezeBusy(false);
+                }
+              }}
+              className="min-h-11 rounded-full bg-teal-500/15 px-3.5 font-semibold text-income ring-1 ring-teal-500/30 transition-transform active:scale-95 disabled:opacity-50"
+            >
+              是，清风日
+            </button>
+          </div>
+        </div>
+      ) : (
+        breezeDone && (
+          <div className="glass flex items-center justify-between gap-2 rounded-[22px] py-1.5 pr-1.5 pl-3.5 text-xs">
+            <div className="flex min-w-0 items-center gap-2 text-income">
+              <StarGlyph color="#14b8a6" size={14} />
+              <span className="truncate font-semibold">今天是清风日 · 光谱已点亮</span>
+            </div>
+            <button
+              type="button"
+              disabled={breezeBusy}
+              onClick={async () => {
+                setBreezeBusy(true);
+                try {
+                  await undoBreeze(breezeDone);
+                } catch (err) {
+                  toast((err as Error).message || '操作失败');
+                } finally {
+                  setBreezeBusy(false);
+                }
+              }}
+              className="min-h-11 shrink-0 rounded-full px-3 font-medium text-muted transition-colors hover:text-fg active:scale-95 disabled:opacity-50"
+            >
+              撤回
+            </button>
+          </div>
+        )
       )}
 
       {/* 全家视图下，仅公开总额的成员月度汇总提示卡 */}
@@ -819,9 +914,9 @@ export default function Home() {
         </AnimatePresence>
       )}
 
-      {cabinetMounted && (
+      {starmapMounted && (
         <Suspense fallback={null}>
-          <BadgeCabinetModal open={cabinetOpen} onClose={() => setCabinetOpen(false)} />
+          <StarmapSheet open={starmapOpen} review={starmapReview} onClose={() => setStarmapOpen(false)} />
         </Suspense>
       )}
 

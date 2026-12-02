@@ -5,7 +5,8 @@ import { useStore } from '../store';
 import { api, ApiError } from '../api';
 import { genClientId } from '../lib/offline';
 import { daysInMonth, money, monthLabel, shiftMonth, shortDay, thisMonth, toDateStr, today } from '../lib/format';
-import type { GamificationData, TxType } from '../types';
+import type { StarmapData, TxType } from '../types';
+import { DAILY_MOTE_CAP } from '../lib/stars';
 import { RollingMoney } from './ui';
 
 const KEYS = ['7', '8', '9', 'del', '4', '5', '6', '+', '1', '2', '3', '-', '.', '0'];
@@ -214,7 +215,7 @@ export default function EntrySheet() {
     toast,
     celebrate,
     patchBurst,
-    applyGamification,
+    applyStarmap,
     bump,
     session,
     online,
@@ -676,12 +677,12 @@ export default function EntrySheet() {
       if (!online) return toast('离线暂不支持修改已同步账目，联网后再试');
       setBusy(true);
       try {
-        const res = await api<{ ok: boolean; unlockedBadges?: string[]; gamification?: GamificationData }>(
+        const res = await api<{ ok: boolean; starmap?: StarmapData; newlyStars?: string[] }>(
           `/transactions/${editing.id}`,
           'PUT',
           { type, amount: cents, categoryId, note: cleanNote, date, today: todayStr },
         );
-        if (res.gamification) applyGamification(res.gamification);
+        const newly = res.starmap ? applyStarmap({ starmap: res.starmap, newlyStars: res.newlyStars ?? [] }) : [];
         rememberNote(categoryId, cleanNote);
         celebrate({
           icon: selected.icon,
@@ -691,8 +692,7 @@ export default function EntrySheet() {
           amount: cents,
           from,
           edited: true,
-          unlockedBadges: res.unlockedBadges,
-          streakCount: res.gamification?.streak.current,
+          newlyStars: newly,
         });
         bump();
         closeEntry();
@@ -740,7 +740,7 @@ export default function EntrySheet() {
     celebrate({ icon: selected.icon, name: selected.name, color: selected.color, type, amount: cents, from });
     closeEntry();
 
-    api<{ id?: number; unlockedBadges?: string[]; gamification?: GamificationData }>('/transactions', 'POST', {
+    api<{ id?: number; starmap?: StarmapData; newlyStars?: string[] }>('/transactions', 'POST', {
       type,
       amount: cents,
       categoryId,
@@ -751,12 +751,11 @@ export default function EntrySheet() {
       today: todayStr,
     })
       .then((res) => {
-        if (res.gamification) applyGamification(res.gamification);
-        if (res.unlockedBadges?.length || (res.gamification?.streak.current ?? 0) >= 2) {
-          patchBurst({
-            unlockedBadges: res.unlockedBadges,
-            streakCount: res.gamification?.streak.current,
-          });
+        if (res.starmap) {
+          const newly = applyStarmap({ starmap: res.starmap, newlyStars: res.newlyStars ?? [] });
+          // 今天记在今天的前 3 笔，各汇入一缕「今日之光」光粒；新点亮的星随之弹出
+          const mote = date === todayStr && res.starmap.todayRecords <= DAILY_MOTE_CAP ? res.starmap.todayRecords : undefined;
+          if (mote || newly.length) patchBurst({ newlyStars: newly, mote, weekLit: res.starmap.light.thisWeek.litCount });
         }
         bump();
         // 明细页刷新后会主动清理；兜底清理（例如当时不在明细页、或记在其他月份）

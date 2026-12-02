@@ -2,14 +2,14 @@ import { lazy, Suspense, useMemo, useRef, useState, type ReactNode } from 'react
 import { ChevronRight, Download, Eye, EyeOff, FileUp, KeyRound, LogOut, Moon, Pencil, Plus, Shield, Sparkles, Sun, Tags, Upload, X } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
-import { BADGE_MAP, BADGES } from '../lib/badges';
+import { CONSTELLATIONS, STARS, starsOf } from '../lib/stars';
 import { decodeCsvFile, parseCsvText, type CsvParseResult } from '../lib/csvImport';
 import { money } from '../lib/format';
 import { Avatar, Card, LightArcWatermark, PageTitle, Segmented } from '../components/ui';
-import { BadgeMedallion, StarfireMark } from '../components/GamificationGlyphs';
+import { StarGlyph } from '../components/StarGlyphs';
 import type { TxType, Visibility } from '../types';
 
-const BadgeCabinetModal = lazy(() => import('../components/BadgeCabinetModal'));
+const StarmapSheet = lazy(() => import('../components/StarmapSheet'));
 
 const PALETTE = ['#8b5cf6', '#ec4899', '#06b6d4', '#f59e0b', '#10b981', '#6366f1', '#ef4444', '#14b8a6', '#f97316', '#64748b'];
 
@@ -415,9 +415,10 @@ function CsvImporter({ onDone }: { onDone: () => void }) {
 }
 
 export default function Me() {
-  const { session, refreshSession, patchUser, logout, theme, toggleTheme, toast, bump, gamification } = useStore();
-  const [cabinetMounted, setCabinetMounted] = useState(false);
-  const [cabinetOpen, setCabinetOpen] = useState(false);
+  const { session, refreshSession, patchUser, logout, theme, toggleTheme, toast, bump, starmap } = useStore();
+  const [starmapMounted, setStarmapMounted] = useState(false);
+  const [starmapOpen, setStarmapOpen] = useState(false);
+  const litStars = useMemo(() => new Set((starmap?.stars ?? []).map((s) => s.id)), [starmap]);
   const [open, setOpen] = useState<'' | 'profile' | 'privacy' | 'cats' | 'import' | 'export' | 'password'>('');
   const [profile, setProfile] = useState({ nickname: session?.user.nickname ?? '', color: session?.user.color ?? PALETTE[0] });
   const [pw, setPw] = useState({ oldPassword: '', newPassword: '' });
@@ -510,49 +511,41 @@ export default function Me() {
         </form>
       </Collapse>
 
-      {/* 「拾光展柜」入口卡：星火连签与 12 枚琉璃徽章收集进度 */}
+      {/* 「拾光星图」入口卡：连续光周与四个星座的点亮进度 */}
       <div className="animate-fade-up">
         <button
           type="button"
           onClick={() => {
             navigator.vibrate?.(5);
-            setCabinetMounted(true);
-            setCabinetOpen(true);
+            setStarmapMounted(true);
+            setStarmapOpen(true);
           }}
           className="glass flex w-full items-center justify-between gap-3 rounded-3xl p-4 text-left transition-transform active:scale-[0.99]"
         >
           <div className="flex min-w-0 flex-1 items-center gap-3">
-            <span
-              aria-hidden="true"
-              className="grid size-12 shrink-0 place-items-center rounded-2xl bg-accent/12 ring-1 ring-accent/20"
-            >
-              <StarfireMark streak={gamification?.streak.current ?? 0} size={26} />
+            <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-2xl bg-amber-500/12 ring-1 ring-amber-500/22">
+              <StarGlyph color="#f5a32c" size={24} />
             </span>
             <div className="min-w-0 flex-1">
-              <div className="text-sm font-bold">拾光展柜</div>
+              <div className="text-sm font-bold">拾光星图</div>
               <div className="num mt-0.5 truncate text-xs text-muted">
-                连续 {gamification?.streak.current ?? 0} 天星火 · 已收集 {gamification?.badges.length ?? 0} / {BADGES.length}
+                连续 {starmap?.light.run ?? 0} 个光周 · 已点亮 {litStars.size} / {STARS.length} 颗星
               </div>
-              <div className="mt-1.5 h-1.5 max-w-[140px] overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/[0.1]">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#5a35d8] via-[#a855f7] to-[#ec4899] transition-all duration-300"
-                  style={{
-                    width: `${Math.max(4, Math.round(((gamification?.badges.length ?? 0) / BADGES.length) * 100))}%`,
-                  }}
-                />
+              <div className="mt-1.5 flex items-center gap-2.5">
+                {CONSTELLATIONS.map((c) => {
+                  const all = starsOf(c.id);
+                  const n = all.filter((st) => litStars.has(st.id)).length;
+                  return (
+                    <span key={c.id} className="num flex items-center gap-0.5 text-[10px] text-muted" title={c.name}>
+                      <StarGlyph color={c.color} size={9} lit={n > 0} />
+                      {n}/{all.length}
+                    </span>
+                  );
+                })}
               </div>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <div className="flex items-center -space-x-2">
-              {(gamification?.badges ?? []).slice(-3).map((b) => {
-                const spec = BADGE_MAP.get(b.badgeId);
-                if (!spec) return null;
-                return <BadgeMedallion key={b.badgeId} spec={spec} unlocked size="sm" />;
-              })}
-            </div>
-            <ChevronRight size={16} aria-hidden="true" className="text-muted" />
-          </div>
+          <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-muted" />
         </button>
       </div>
 
@@ -675,9 +668,9 @@ export default function Me() {
 
       <p className="pt-2 text-center text-xs text-muted">拾光记账 v0.1 · 拾起生活每一束光</p>
 
-      {cabinetMounted && (
+      {starmapMounted && (
         <Suspense fallback={null}>
-          <BadgeCabinetModal open={cabinetOpen} onClose={() => setCabinetOpen(false)} />
+          <StarmapSheet open={starmapOpen} onClose={() => setStarmapOpen(false)} />
         </Suspense>
       )}
     </div>

@@ -6,12 +6,12 @@ import { thisMonth, today } from './lib/format';
 import type { BurstPayload } from './components/SaveBurst';
 import {
   cacheCategories,
-  cacheGamification,
+  cacheStarmap,
   cacheNoteHistory,
   cacheSession,
   clearUserCaches,
   readCachedCategories,
-  readCachedGamification,
+  readCachedStarmap,
   readCachedNoteHistory,
   readCachedSession,
   readPendingTxs,
@@ -19,7 +19,8 @@ import {
   type NoteHistoryMap,
   type PendingTx,
 } from './lib/offline';
-import type { Category, GamificationData, Member, Session, Transaction, User } from './types';
+import { STAR_MAP, CONSTELLATION_MAP } from './lib/stars';
+import type { Category, Member, Session, StarmapData, StarmapResult, Transaction, User } from './types';
 
 const SaveBurst = lazy(() => import('./components/SaveBurst'));
 
@@ -50,11 +51,15 @@ interface Store {
   toast: (text: string) => void;
   celebrate: (payload: Omit<BurstPayload, 'id'>) => void;
   patchBurst: (patch: Partial<BurstPayload>) => void;
-  gamification: GamificationData | null;
-  reloadGamification: () => Promise<void>;
-  applyGamification: (g: GamificationData) => void;
-  checkInNoSpend: (from?: { x: number; y: number }) => Promise<void>;
-  undoNoSpend: () => Promise<void>;
+  /** 拾光星图：光周、星、清风日、周复盘（服务端推导） */
+  starmap: StarmapData | null;
+  reloadStarmap: () => Promise<void>;
+  /** 写入最新星图，返回本次新点亮的星 */
+  applyStarmap: (r: StarmapResult) => string[];
+  confirmBreeze: (date: string, from?: { x: number; y: number }) => Promise<void>;
+  undoBreeze: (date: string) => Promise<void>;
+  /** 记录星图事件（周复盘 / 拆阅画报），新点亮的星以轻提示告知 */
+  logStarEvent: (kind: 'review' | 'wrapped', ref: string) => Promise<void>;
   entry: { open: boolean; tx?: Transaction };
   openEntry: (tx?: Transaction) => void;
   closeEntry: () => void;
@@ -115,7 +120,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [pendingTxs, setPendingTxs] = useState<PendingTx[]>(() => readPendingTxs());
   const [optimisticTxs, setOptimisticTxs] = useState<PendingTx[]>([]);
   const [noteHistory, setNoteHistory] = useState<NoteHistoryMap>(() => readCachedNoteHistory());
-  const [gamification, setGamification] = useState<GamificationData | null>(() => readCachedGamification());
+  const [starmap, setStarmap] = useState<StarmapData | null>(() => readCachedStarmap());
 
   const timer = useRef<number | undefined>(undefined);
   const burstTimer = useRef<number | undefined>(undefined);
@@ -134,7 +139,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setBurstMounted(true);
     setBurst({ ...payload, id: Date.now() });
     window.clearTimeout(burstTimer.current);
-    const dur = payload.unlockedBadges?.length ? 2900 : 2300;
+    const dur = payload.newlyStars?.length ? 2900 : 2300;
     burstTimer.current = window.setTimeout(() => setBurst(null), dur);
   }, []);
 
@@ -143,63 +148,85 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!prev) return prev;
       return { ...prev, ...patch };
     });
-    if (patch.unlockedBadges?.length) {
+    if (patch.newlyStars?.length) {
       navigator.vibrate?.([8, 30, 14]);
       window.clearTimeout(burstTimer.current);
       burstTimer.current = window.setTimeout(() => setBurst(null), 2600);
     }
   }, []);
 
-  const applyGamification = useCallback((g: GamificationData) => {
-    setGamification(g);
-    cacheGamification(g);
+  const applyStarmap = useCallback((r: StarmapResult) => {
+    setStarmap(r.starmap);
+    cacheStarmap(r.starmap);
+    return r.newlyStars ?? [];
   }, []);
 
-  const reloadGamification = useCallback(async () => {
+  /** 非记账场景新点亮的星（月末结算、复盘等）：以一句轻提示告知，不打断操作 */
+  const announceStars = useCallback((ids: string[]) => {
+    const first = ids.map((id) => STAR_MAP.get(id)).find(Boolean);
+    if (!first) return;
+    const c = CONSTELLATION_MAP.get(first.constellation);
+    navigator.vibrate?.([8, 30, 14]);
+    window.setTimeout(() => {
+      setToastMsg({ id: Date.now(), text: `✦ 点亮${c?.name ?? ''}「${first.name}」${ids.length > 1 ? ` 等 ${ids.length} 颗星` : ''}` });
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => setToastMsg(null), 2800);
+    }, 300);
+  }, []);
+
+  const reloadStarmap = useCallback(async () => {
     try {
-      const g = await api<GamificationData>(`/gamification?today=${today()}`);
-      setGamification(g);
-      cacheGamification(g);
+      const r = await api<StarmapResult>(`/starmap?today=${today()}`);
+      announceStars(applyStarmap(r));
     } catch {
       /* 离线或接口暂不可用时沿用本地缓存 */
     }
-  }, []);
+  }, [applyStarmap, announceStars]);
 
   const bump = useCallback(() => setVersion((v) => v + 1), []);
 
-  const checkInNoSpend = useCallback(
-    async (from?: { x: number; y: number }) => {
+  const confirmBreeze = useCallback(
+    async (date: string, from?: { x: number; y: number }) => {
       const todayStr = today();
-      const res = await api<{ gamification: GamificationData; unlockedBadges: string[] }>(
-        '/gamification/no-spend',
-        'POST',
-        { date: todayStr, today: todayStr },
-      );
-      applyGamification(res.gamification);
+      const r = await api<StarmapResult>('/starmap/breeze', 'POST', { date, today: todayStr });
+      const newly = applyStarmap(r);
       celebrate({
         icon: '🍃',
-        name: '零支出打卡',
-        color: '#10b981',
+        name: '清风日',
+        color: '#14b8a6',
         type: 'income',
         amount: 0,
         noSpend: true,
-        unlockedBadges: res.unlockedBadges,
-        streakCount: res.gamification.streak.current,
+        breezeDate: date,
+        newlyStars: newly,
+        weekLit: r.starmap.light.thisWeek.litCount,
         from,
       });
     },
-    [applyGamification, celebrate],
+    [applyStarmap, celebrate],
   );
 
-  const undoNoSpend = useCallback(async () => {
-    const todayStr = today();
-    const res = await api<{ gamification: GamificationData }>(
-      `/gamification/no-spend?date=${todayStr}&today=${todayStr}`,
-      'DELETE',
-    );
-    applyGamification(res.gamification);
-    toast('已撤回今日零支出打卡');
-  }, [applyGamification, toast]);
+  const undoBreeze = useCallback(
+    async (date: string) => {
+      const todayStr = today();
+      const r = await api<StarmapResult>(`/starmap/breeze?date=${date}&today=${todayStr}`, 'DELETE');
+      applyStarmap(r);
+      toast('已撤回清风日');
+    },
+    [applyStarmap, toast],
+  );
+
+  const logStarEvent = useCallback(
+    async (kind: 'review' | 'wrapped', ref: string) => {
+      try {
+        const r = await api<StarmapResult>('/starmap/event', 'POST', { kind, ref, today: today() });
+        announceStars(applyStarmap(r));
+      } catch {
+        /* 离线时忽略：事件不影响记账本身 */
+      }
+    },
+    [applyStarmap, announceStars],
+  );
 
   const patchUser = useCallback((patch: Partial<User>) => {
     setSession((prev) => {
@@ -380,7 +407,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         sessionRef.current = s;
         cacheSession(s);
         setOnline(true);
-        await Promise.all([reloadCategories(), reloadNoteHistory(), reloadGamification()]);
+        await Promise.all([reloadCategories(), reloadNoteHistory(), reloadStarmap()]);
       } catch (err) {
         if (err instanceof ApiError && err.status === 0) {
           // 离线冷启动：保留本地缓存的登录态和分类，支持离线查看与记账
@@ -392,8 +419,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             const cachedCats = readCachedCategories();
             if (cachedCats.length) setCategories(cachedCats);
             setNoteHistory(readCachedNoteHistory());
-            const cachedGame = readCachedGamification();
-            if (cachedGame) setGamification(cachedGame);
+            const cachedStar = readCachedStarmap();
+            if (cachedStar) setStarmap(cachedStar);
           }
         } else {
           setSession(null);
@@ -401,7 +428,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           clearUserCaches();
           setPendingTxs([]);
           setNoteHistory({});
-          setGamification(null);
+          setStarmap(null);
         }
       } finally {
         setLoading(false);
@@ -411,14 +438,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     })();
     refreshInFlightRef.current = task;
     return task;
-  }, [reloadCategories, reloadNoteHistory, reloadGamification]);
+  }, [reloadCategories, reloadNoteHistory, reloadStarmap]);
 
-  // 删改或批量导入账单触发 version 变化时，静默同步一次星火状态
+  // 删改或批量导入账单触发 version 变化时，静默同步一次星图
   useEffect(() => {
     if (version > 0 && sessionRef.current && navigator.onLine) {
-      reloadGamification();
+      reloadStarmap();
     }
-  }, [version, reloadGamification]);
+  }, [version, reloadStarmap]);
+
+  // 清理旧版游戏化缓存（已由「拾光星图」取代）
+  useEffect(() => {
+    try {
+      localStorage.removeItem('zb:v1:gamification');
+    } catch {
+      /* 隐私模式忽略 */
+    }
+  }, []);
 
   useEffect(() => {
     refreshSession().then(() => syncPending({ silent: true }));
@@ -502,7 +538,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setPendingTxs([]);
       setOptimisticTxs([]);
       setNoteHistory({});
-      setGamification(null);
+      setStarmap(null);
       setMemberFilter(0);
     },
     categories,
@@ -519,11 +555,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     toast,
     celebrate,
     patchBurst,
-    gamification,
-    reloadGamification,
-    applyGamification,
-    checkInNoSpend,
-    undoNoSpend,
+    starmap,
+    reloadStarmap,
+    applyStarmap,
+    confirmBreeze,
+    undoBreeze,
+    logStarEvent,
     entry,
     openEntry: (tx) => setEntry({ open: true, tx }),
     closeEntry: () => setEntry((e) => ({ ...e, open: false })),

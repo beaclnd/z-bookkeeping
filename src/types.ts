@@ -106,32 +106,77 @@ export interface AnnualStats {
   hasHiddenDetails?: boolean;
 }
 
-export interface UnlockedBadge {
-  badgeId: string;
-  unlockedAt: string;
+/* ---------------- 拾光星图（游戏性） ---------------- */
+
+/** 光谱上一天的状态：记过账 / 确认的清风日 / 未点亮 / 未来 */
+export type LightDayState = 'tx' | 'breeze' | 'none' | 'future';
+
+export interface LightWeek {
+  /** 周一日期 */
+  start: string;
+  days: { date: string; state: LightDayState }[];
+  litCount: number;
+  /** 是否已达成光周（点亮 ≥ 4 天） */
+  achieved: boolean;
 }
 
-export interface StreakDayCell {
+export interface LightInfo {
+  /** 连续光周（单周未达成只「暂歇」不打断，连续两周未达成才重新计数） */
+  run: number;
+  /** 当前是否处于暂歇（上一个完整周未达成） */
+  resting: boolean;
+  longestRun: number;
+  totalWeeks: number;
+  thisWeek: LightWeek;
+}
+
+export interface StarUnlock {
+  id: string;
+  /** 点亮日期 YYYY-MM-DD（从历史记录推算的为当年达成的日子） */
   date: string;
-  status: 'tx' | 'no_spend' | 'shield' | 'none';
+  source: 'live' | 'backfill';
 }
 
-export interface StreakInfo {
-  current: number;
-  longest: number;
-  todayLit: boolean;
-  todayNoSpend: boolean;
-  todayHasExpense: boolean;
-  shieldsLeft: number;
-  shieldsUsed: number;
-  /** 最近 14 天星火轨迹（按日期升序，末尾为今天） */
-  recentDays: StreakDayCell[];
+export interface BreezeState {
+  today: string;
+  yesterday: string;
+  todayConfirmed: boolean;
+  yesterdayConfirmed: boolean;
+  /** 当天没有任何个人支出、可以确认为清风日 */
+  todayEligible: boolean;
+  yesterdayEligible: boolean;
 }
 
-export interface GamificationData {
-  streak: StreakInfo;
-  badges: UnlockedBadge[];
-  totalLitDays: number;
+/** 周复盘内容（遵循家庭三档隐私：金额只统计自己与非完全私密成员） */
+export interface WeekReview {
+  start: string;
+  label: string;
+  days: { date: string; state: LightDayState }[];
+  litCount: number;
+  achieved: boolean;
+  expense: number;
+  /** 预算周均额度（无预算为 null） */
+  budgetPace: number | null;
+  topCategory: { name: string; icon: string; color: string; total: number } | null;
+  reviewed: boolean;
+}
+
+export interface StarmapData {
+  light: LightInfo;
+  stars: StarUnlock[];
+  breeze: BreezeState;
+  /** 今天自己记了几笔（前 3 笔计入「今日之光」） */
+  todayRecords: number;
+  /** 待复盘的周（周一回看上周 / 周日晚间回看本周），已复盘或无记录时为 null */
+  reviewPending: WeekReview | null;
+  /** 首次同步时从历史记录中点亮的星数（只在那一次返回 > 0） */
+  backfilled: number;
+}
+
+/** 写操作的响应：最新星图 + 本次新点亮的星（不含历史推算） */
+export interface StarmapResult {
+  starmap: StarmapData;
+  newlyStars: string[];
 }
 
 export interface WrappedPersona {

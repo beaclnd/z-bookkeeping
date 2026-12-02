@@ -31,7 +31,7 @@ export default function MonthlyWrappedModal({
   userId?: number;
   onClose: () => void;
 }) {
-  const { online, toast } = useStore();
+  const { online, toast, logStarEvent } = useStore();
   const [slide, setSlide] = useState(0);
   const [data, setData] = useState<MonthlyWrappedData | null>(() => readCachedWrapped(month, userId));
   const [loading, setLoading] = useState(false);
@@ -64,6 +64,8 @@ export default function MonthlyWrappedModal({
     const cached = readCachedWrapped(month, userId);
     setData(cached);
     if (!online) return;
+    // 拆阅画报是「明察座」的一颗星（只记一次，服务端去重）
+    logStarEvent('wrapped', month);
 
     let alive = true;
     setLoading(!cached);
@@ -85,7 +87,7 @@ export default function MonthlyWrappedModal({
     return () => {
       alive = false;
     };
-  }, [open, month, userId, online, toast]);
+  }, [open, month, userId, online, toast, logStarEvent]);
 
   /** 120fps WAAPI 合成器退场：卡片飞出后再更新 React 状态 */
   const dismiss = useCallback((fromY = 0, velocity = 0) => {

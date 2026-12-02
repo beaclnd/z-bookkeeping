@@ -1,9 +1,9 @@
 import type {
   AnnualStats,
   Category,
-  GamificationData,
   MonthlyWrappedData,
   Session,
+  StarmapData,
   Stats,
   TransactionsResponse,
   TxType,
@@ -30,7 +30,8 @@ const SESSION_KEY = `${PREFIX}session`;
 const CATS_KEY = `${PREFIX}categories`;
 const QUEUE_KEY = `${PREFIX}pending_txs`;
 const NOTES_KEY = `${PREFIX}note_history`;
-const GAME_KEY = `${PREFIX}gamification`;
+const STARMAP_KEY = `${PREFIX}starmap1`;
+const STAR_FLAG_PREFIX = `${PREFIX}starflag:`;
 const WRAPPED_PREFIX = `${PREFIX}wrapped2:`;
 const WRAPPED_SEEN_PREFIX = `${PREFIX}wrapped_seen:`;
 const TX_PREFIX = `${PREFIX}tx2:`;
@@ -89,8 +90,11 @@ export type NoteHistoryMap = Record<number, string[]>;
 export const readCachedNoteHistory = () => readJson<NoteHistoryMap>(NOTES_KEY) ?? {};
 export const cacheNoteHistory = (m: NoteHistoryMap) => writeJson(NOTES_KEY, m);
 
-export const readCachedGamification = () => readJson<GamificationData>(GAME_KEY);
-export const cacheGamification = (g: GamificationData) => writeJson(GAME_KEY, g);
+export const readCachedStarmap = () => readJson<StarmapData>(STARMAP_KEY);
+export const cacheStarmap = (s: StarmapData) => writeJson(STARMAP_KEY, s);
+/** 星图一次性提示的已读标记（清风日询问 / 首次推算通知等），随退出登录一并清除 */
+export const hasStarFlag = (key: string) => Boolean(readJson<number>(`${STAR_FLAG_PREFIX}${key}`));
+export const setStarFlag = (key: string) => writeJson(`${STAR_FLAG_PREFIX}${key}`, 1);
 
 export const readCachedWrapped = (month: string, userId: number) =>
   readJson<MonthlyWrappedData>(`${WRAPPED_PREFIX}${month}:${userId}`);

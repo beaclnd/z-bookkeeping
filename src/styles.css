@@ -960,27 +960,149 @@ a:focus:not(:focus-visible) {
   animation: btn-arrow-nudge 0.8s var(--ease-out-quint) infinite;
 }
 
-/* ======================= 拾光展柜 & 月末画报 ======================= */
-@property --cab-tint {
-  syntax: '<color>';
-  inherits: true;
-  initial-value: transparent;
+/* ======================= 拾光星图 & 月末画报 ======================= */
+/* 星图固定使用夜空主题：局部改写文字色变量，组件内的 text-fg / text-muted 自动适配 */
+.starmap-night {
+  --fg: #f4f1ff;
+  --fg-muted: rgba(236, 232, 255, 0.66);
+  color: var(--fg);
 }
-
-.cabinet-tint {
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 230px;
-  pointer-events: none;
-  border-radius: 32px 32px 0 0;
+.starmap-surface {
   background:
-    radial-gradient(92% 76% at 50% -12%, var(--cab-tint) 0%, transparent 72%);
-  transition: --cab-tint 0.38s var(--ease-out-quint);
+    radial-gradient(120% 60% at 50% 0%, rgba(110, 84, 255, 0.28) 0%, rgba(110, 84, 255, 0) 60%),
+    linear-gradient(180deg, #17133a 0%, #0d0b22 100%);
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 -22px 58px -12px rgba(0, 0, 0, 0.7),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
-
-.cabinet-opening .cab-stagger {
-  animation: sheet-item-in 0.44s var(--ease-out-expo) both;
-  animation-delay: calc(var(--s, 0) * 38ms + 30ms);
+/* 静态星点天幕（纯背景渐变，零动画、零重绘） */
+.starmap-sky {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.55;
+  background-image:
+    radial-gradient(1px 1px at 12% 18%, #fff 50%, transparent 51%),
+    radial-gradient(1px 1px at 78% 9%, #fff 50%, transparent 51%),
+    radial-gradient(1.4px 1.4px at 54% 26%, #ffe7b0 50%, transparent 51%),
+    radial-gradient(1px 1px at 32% 42%, #fff 50%, transparent 51%),
+    radial-gradient(1px 1px at 88% 48%, #c9bcff 50%, transparent 51%),
+    radial-gradient(1.2px 1.2px at 8% 66%, #fff 50%, transparent 51%),
+    radial-gradient(1px 1px at 66% 72%, #fff 50%, transparent 51%),
+    radial-gradient(1px 1px at 44% 88%, #ffd6e6 50%, transparent 51%),
+    radial-gradient(1.2px 1.2px at 92% 84%, #fff 50%, transparent 51%);
+}
+.starmap-card {
+  position: relative;
+  background: rgba(255, 255, 255, 0.045);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.starmap-night .eyebrow {
+  color: rgba(236, 232, 255, 0.6);
+}
+.starmap-opening .starmap-stagger {
+  animation: sheet-item-in 0.48s var(--ease-out-expo) both;
+  animation-delay: calc(var(--s, 0) * 46ms + 40ms);
+}
+/* 本周光谱格 */
+.spectrum-cell {
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(236, 232, 255, 0.7);
+}
+.spectrum-cell[data-state='tx'] {
+  background: rgba(245, 163, 44, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(245, 163, 44, 0.4);
+}
+.spectrum-cell[data-state='breeze'] {
+  background: rgba(45, 212, 191, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(45, 212, 191, 0.38);
+}
+.spectrum-cell[data-state='future'] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+/* 七日光谱小点（首页顶栏胶囊、复盘卡） */
+.light-dot {
+  display: inline-block;
+  border-radius: 9999px;
+  background: currentColor;
+  opacity: 0.2;
+}
+.light-dot[data-state='tx'] {
+  background: #f5a32c;
+  opacity: 1;
+  box-shadow: 0 0 6px rgba(245, 163, 44, 0.7);
+}
+.light-dot[data-state='breeze'] {
+  background: #14b8a6;
+  opacity: 1;
+  box-shadow: 0 0 6px rgba(20, 184, 166, 0.6);
+}
+.light-dot[data-state='future'] {
+  opacity: 0.1;
+}
+/* 星座中的星：点亮后光晕缓慢呼吸，刚点亮的星播放一次绽放 */
+.star-halo {
+  position: absolute;
+  inset: 4px;
+  border-radius: 9999px;
+  pointer-events: none;
+  animation: star-breathe 3.2s ease-in-out infinite alternate;
+}
+@keyframes star-breathe {
+  from { opacity: 0.55; transform: scale(0.85); }
+  to { opacity: 1; transform: scale(1.15); }
+}
+.star-node[data-selected] .star-core {
+  transform: scale(1.18);
+}
+.star-core {
+  transition: transform 0.24s var(--ease-spring);
+}
+.star-node[data-fresh] .star-core {
+  animation: star-ignite 0.9s var(--ease-spring) 0.3s both;
+}
+@keyframes star-ignite {
+  0% { opacity: 0; transform: scale(0.2) rotate(-40deg); }
+  60% { opacity: 1; transform: scale(1.5) rotate(8deg); }
+  100% { opacity: 1; transform: none; }
+}
+.star-detail {
+  animation: sheet-item-in 0.32s var(--ease-out-expo) both;
+}
+.star-pop {
+  animation: star-ignite 0.8s var(--ease-spring) 0.12s both;
+}
+/* 「今日之光」光粒与顶栏胶囊接光 */
+.light-mote {
+  position: fixed;
+  z-index: 66;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: radial-gradient(circle, #fff 0%, #ffd48a 40%, rgba(245, 163, 44, 0) 72%);
+  box-shadow: 0 0 14px 4px rgba(245, 163, 44, 0.55);
+  will-change: transform, opacity;
+}
+.capsule-catch {
+  animation: capsule-catch 0.6s var(--ease-spring);
+}
+@keyframes capsule-catch {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .star-halo,
+  .star-node[data-fresh] .star-core,
+  .star-pop,
+  .star-detail,
+  .capsule-catch,
+  .starmap-opening .starmap-stagger {
+    animation: none;
+  }
 }
 
 @keyframes poster-rise {
@@ -1222,7 +1344,6 @@ a:focus:not(:focus-visible) {
   .heat-cell,
   .sheet-opening .sheet-stagger,
   .sheet-opening .key-wave,
-  .cabinet-opening .cab-stagger,
   .poster-slide-active .poster-rise,
   .cat-halo,
   .tile-in,
@@ -1250,7 +1371,6 @@ a:focus:not(:focus-visible) {
     display: none;
   }
   .sheet-tint,
-  .cabinet-tint,
   .medallion-tile {
     transition: none;
   }

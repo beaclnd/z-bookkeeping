@@ -1,8 +1,9 @@
-import { useEffect, type CSSProperties } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import { AnimatePresence, m as motion } from 'motion/react';
-import { BADGE_MAP } from '../lib/badges';
+import { CONSTELLATION_MAP, DAILY_MOTE_CAP, STAR_MAP } from '../lib/stars';
 import type { TxType } from '../types';
 import { RollingMoney } from './ui';
+import { StarGlyph } from './StarGlyphs';
 
 export interface BurstPayload {
   id: number;
@@ -14,12 +15,16 @@ export interface BurstPayload {
   offline?: boolean;
   /** 修改已有账目 */
   edited?: boolean;
-  /** 今日零支出「清风星」打卡专属模式 */
+  /** 清风日确认专属模式 */
   noSpend?: boolean;
-  /** 本次操作新解锁的图鉴徽章 ID 列表 */
-  unlockedBadges?: string[];
-  /** 当前连续拾光天数 */
-  streakCount?: number;
+  /** 确认的清风日日期 */
+  breezeDate?: string;
+  /** 本次新点亮的星（拾光星图） */
+  newlyStars?: string[];
+  /** 今天第几笔计入「今日之光」（1–3；超过 3 笔不再计入） */
+  mote?: number;
+  /** 本周光谱已点亮天数 */
+  weekLit?: number;
   /** 飞入起点（视口坐标）：记账面板中所选分类图标的位置 */
   from?: { x: number; y: number };
 }
@@ -41,8 +46,8 @@ interface ThemeSpec {
 function resolveTheme(burst: BurstPayload): ThemeSpec {
   if (burst.noSpend) {
     return {
-      headline: '清风徐来！',
-      subtitle: '今日零花销 · 清风星已点亮星火',
+      headline: '清风徐来',
+      subtitle: '不花钱的日子同样闪光 · 光谱已点亮',
       motionKind: 'float',
       emojis: ['🍃', '✨', '🌿', '💫', '🎐'],
       accentA: '#10b981',
@@ -464,6 +469,17 @@ export default function SaveBurst({ burst }: { burst: BurstPayload | null }) {
     if (burst) navigator.vibrate?.([10, 46, 18]);
   }, [burst?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 「今日之光」光粒：庆祝收尾时飞向首页顶栏的光谱胶囊，当天那一格随之亮起（每个庆祝只飞一次）
+  const flownRef = useRef<number | null>(null);
+  useEffect(() => {
+    const counted = burst && (burst.mote || burst.noSpend);
+    if (!burst || !counted || flownRef.current === burst.id) return;
+    flownRef.current = burst.id;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const t = window.setTimeout(() => flyMote(), 1050);
+    return () => window.clearTimeout(t);
+  }, [burst?.id, burst?.mote, burst?.noSpend]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // 勋章从记账面板中所选分类图标的位置飞入舞台中心
   let flyX = 0;
   let flyY = 26;
@@ -725,7 +741,10 @@ export default function SaveBurst({ burst }: { burst: BurstPayload | null }) {
                 className="sheet-surface mt-3 flex items-center gap-2 rounded-full border border-white/80 px-4 py-1.5 shadow-lg dark:border-white/15"
               >
                 {burst.noSpend ? (
-                  <span className="text-xs font-semibold text-income">🍃 今日零支出 · 拾得清风星</span>
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-income">
+                    <StarGlyph color="#14b8a6" size={13} />
+                    {burst.breezeDate && burst.breezeDate !== todayStr() ? '昨天' : '今天'}是清风日
+                  </span>
                 ) : (
                   <>
                     {burst.name && <span className="text-xs font-medium text-muted">{burst.name}</span>}
@@ -735,9 +754,10 @@ export default function SaveBurst({ burst }: { burst: BurstPayload | null }) {
                     </span>
                   </>
                 )}
-                {burst.streakCount && burst.streakCount >= 2 ? (
-                  <span className="num rounded-full bg-amber-500/16 px-2 py-0.5 text-[11px] font-bold text-amber-800 dark:text-amber-300">
-                    🔥 {burst.streakCount}天连签
+                {burst.mote && burst.mote <= DAILY_MOTE_CAP ? (
+                  <span className="num flex items-center gap-1 rounded-full bg-amber-500/14 px-2 py-0.5 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                    <StarGlyph color="#f5a32c" size={10} />
+                    今日之光 {burst.mote}/{DAILY_MOTE_CAP}
                   </span>
                 ) : null}
                 {burst.offline && (
@@ -747,13 +767,15 @@ export default function SaveBurst({ burst }: { burst: BurstPayload | null }) {
                 )}
               </motion.div>
 
-              {/* 新解锁「拾光图鉴」鎏金流光横幅（接口返回后丝滑弹入） */}
+              {/* 新点亮的星：星座光色描边 + 品牌四芒星（接口返回后弹入） */}
               <AnimatePresence>
-                {burst.unlockedBadges && burst.unlockedBadges.length > 0 && (() => {
-                  const unlockedSpecs = burst.unlockedBadges.map((id) => BADGE_MAP.get(id)).filter(Boolean);
-                  const first = unlockedSpecs[0];
+                {burst.newlyStars && burst.newlyStars.length > 0 && (() => {
+                  const specs = burst.newlyStars.map((id) => STAR_MAP.get(id)).filter((s) => s !== undefined);
+                  const first = specs[0];
                   if (!first) return null;
-                  const extra = unlockedSpecs.length - 1;
+                  const c = CONSTELLATION_MAP.get(first.constellation);
+                  const color = c?.color ?? '#f5a32c';
+                  const extra = specs.length - 1;
                   return (
                     <motion.div
                       key={first.id}
@@ -762,18 +784,18 @@ export default function SaveBurst({ burst }: { burst: BurstPayload | null }) {
                       exit={{ opacity: 0, y: -8, scale: 0.94 }}
                       transition={{ type: 'spring', stiffness: 420, damping: 24 }}
                       className="mt-2.5 rounded-full p-[1.5px] shadow-xl"
-                      style={{
-                        background: `linear-gradient(135deg, #fbbf24, ${first.accentA}, ${first.accentB})`,
-                      }}
+                      style={{ background: `linear-gradient(135deg, #fff3d6, ${color}, ${color}88)` }}
                     >
                       <div className="sheet-surface flex items-center gap-2 rounded-full px-3.5 py-1.5">
-                        <span className="text-base leading-none">{first.icon}</span>
-                        <span className="text-[11px] font-semibold text-amber-800 dark:text-amber-300">解锁新图鉴</span>
+                        <span className="star-pop grid place-items-center">
+                          <StarGlyph color={color} size={16} />
+                        </span>
+                        <span className="text-[11px] font-semibold" style={{ color: c?.ink }}>
+                          点亮{c?.name}
+                        </span>
                         <span className="text-xs font-bold text-fg">「{first.name}」</span>
                         {extra > 0 && (
-                          <span className="num rounded-full bg-accent/14 px-1.5 py-0.5 text-[10px] font-bold text-accent">
-                            +{extra}
-                          </span>
+                          <span className="num rounded-full bg-accent/14 px-1.5 py-0.5 text-[10px] font-bold text-accent">+{extra}</span>
                         )}
                       </div>
                     </motion.div>
@@ -786,4 +808,43 @@ export default function SaveBurst({ burst }: { burst: BurstPayload | null }) {
       </AnimatePresence>
     </div>
   );
+}
+
+const todayStr = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+/** 光粒从庆祝舞台飞向顶栏光谱胶囊（WAAPI，仅 transform / opacity）；页面上没有胶囊时不飞 */
+function flyMote() {
+  const target = document.querySelector<HTMLElement>('[data-light-capsule]');
+  if (!target) return;
+  const tr = target.getBoundingClientRect();
+  if (tr.width === 0) return;
+  const sx = window.innerWidth / 2;
+  const sy = window.innerHeight * 0.18 + 150;
+  const tx = tr.left + tr.width / 2;
+  const ty = tr.top + tr.height / 2;
+  const mote = document.createElement('span');
+  mote.className = 'light-mote';
+  mote.style.left = `${sx - 6}px`;
+  mote.style.top = `${sy - 6}px`;
+  document.body.appendChild(mote);
+  const dx = tx - sx;
+  const dy = ty - sy;
+  const anim = mote.animate(
+    [
+      { transform: 'translate3d(0, 0, 0) scale(0.4)', opacity: 0 },
+      { transform: `translate3d(${dx * 0.18}px, ${dy * 0.1 - 36}px, 0) scale(1.15)`, opacity: 1, offset: 0.22 },
+      { transform: `translate3d(${dx}px, ${dy}px, 0) scale(0.55)`, opacity: 0.95 },
+    ],
+    { duration: 720, easing: 'cubic-bezier(0.45, 0, 0.25, 1)', fill: 'forwards' },
+  );
+  const done = () => {
+    mote.remove();
+    target.classList.remove('capsule-catch');
+    void target.offsetWidth;
+    target.classList.add('capsule-catch');
+  };
+  anim.finished.then(done, done);
 }
