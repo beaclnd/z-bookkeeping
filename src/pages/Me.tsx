@@ -6,6 +6,7 @@ import { BADGE_MAP, BADGES } from '../lib/badges';
 import { decodeCsvFile, parseCsvText, type CsvParseResult } from '../lib/csvImport';
 import { money } from '../lib/format';
 import { Avatar, Card, LightArcWatermark, PageTitle, Segmented } from '../components/ui';
+import { BadgeMedallion, StarfireMark } from '../components/GamificationGlyphs';
 import type { TxType, Visibility } from '../types';
 
 const BadgeCabinetModal = lazy(() => import('../components/BadgeCabinetModal'));
@@ -509,7 +510,7 @@ export default function Me() {
         </form>
       </Collapse>
 
-      {/* 「拾光展柜」入口卡：星火连签与 12 枚徽章收集进度 */}
+      {/* 「拾光展柜」入口卡：星火连签与 12 枚琉璃徽章收集进度 */}
       <div className="animate-fade-up">
         <button
           type="button"
@@ -520,31 +521,36 @@ export default function Me() {
           }}
           className="glass flex w-full items-center justify-between gap-3 rounded-3xl p-4 text-left transition-transform active:scale-[0.99]"
         >
-          <div className="flex min-w-0 items-center gap-3">
-            <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-2xl bg-accent/14 text-accent">
-              <Sparkles size={18} />
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <span
+              aria-hidden="true"
+              className="grid size-12 shrink-0 place-items-center rounded-2xl bg-accent/12 ring-1 ring-accent/20"
+            >
+              <StarfireMark streak={gamification?.streak.current ?? 0} size={26} />
             </span>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <div className="text-sm font-bold">拾光展柜</div>
               <div className="num mt-0.5 truncate text-xs text-muted">
-                连续 {gamification?.streak.current ?? 0} 天星火 · 已点亮 {gamification?.badges.length ?? 0} / {BADGES.length} 枚图鉴
+                连续 {gamification?.streak.current ?? 0} 天星火 · 已收集 {gamification?.badges.length ?? 0} / {BADGES.length}
+              </div>
+              <div className="mt-1.5 h-1.5 max-w-[140px] overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/[0.1]">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#5a35d8] via-[#a855f7] to-[#ec4899] transition-all duration-300"
+                  style={{
+                    width: `${Math.max(4, Math.round(((gamification?.badges.length ?? 0) / BADGES.length) * 100))}%`,
+                  }}
+                />
               </div>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            {(gamification?.badges ?? []).slice(-3).map((b) => {
-              const spec = BADGE_MAP.get(b.badgeId);
-              if (!spec) return null;
-              return (
-                <span
-                  key={b.badgeId}
-                  aria-hidden="true"
-                  className="grid size-7 place-items-center rounded-full bg-black/[0.05] text-sm dark:bg-white/[0.1]"
-                >
-                  {spec.icon}
-                </span>
-              );
-            })}
+            <div className="flex items-center -space-x-2">
+              {(gamification?.badges ?? []).slice(-3).map((b) => {
+                const spec = BADGE_MAP.get(b.badgeId);
+                if (!spec) return null;
+                return <BadgeMedallion key={b.badgeId} spec={spec} unlocked size="sm" />;
+              })}
+            </div>
             <ChevronRight size={16} aria-hidden="true" className="text-muted" />
           </div>
         </button>

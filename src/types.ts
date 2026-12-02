@@ -164,6 +164,8 @@ export interface MonthlyWrappedData {
   } | null;
   peakWeekday: { weekday: number; label: string; count: number } | null;
   peakDay: { date: string; total: number; count: number } | null;
+  weekdayCounts?: number[];
+  dayStates?: ('lit' | 'breeze' | 'none' | 'future')[];
   familySynergy: {
     memberCount: number;
     familyLitDays: number;

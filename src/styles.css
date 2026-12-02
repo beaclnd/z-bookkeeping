@@ -93,6 +93,93 @@ a:focus:not(:focus-visible) {
       inset 0 1px 0 rgba(255, 255, 255, 0.15);
   }
 
+  /* 展柜专用玉瓷/黑曜表面：高质感不透明层 + 顶部选中徽章动态氛围色晕，零 backdrop-filter，保证 120fps 跟手拖动 */
+  .cabinet-surface {
+    background: linear-gradient(180deg, rgba(255, 254, 251, 0.99) 0%, rgba(246, 243, 236, 0.98) 100%);
+    border-top: 1px solid rgba(255, 255, 255, 0.96);
+    box-shadow:
+      0 -20px 54px -14px rgba(32, 24, 78, 0.28),
+      inset 0 1px 0 rgba(255, 255, 255, 1);
+  }
+
+  [data-theme='dark'] .cabinet-surface {
+    background: linear-gradient(180deg, rgba(27, 24, 49, 0.99) 0%, rgba(16, 14, 31, 0.98) 100%);
+    border-top: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow:
+      0 -22px 58px -12px rgba(0, 0, 0, 0.78),
+      inset 0 1px 0 rgba(255, 255, 255, 0.15);
+  }
+
+  /* 月末拾光画报收藏级海报卡：高定双内描边纸瓷质感，零 backdrop-filter，120fps 弹出与横滑不掉帧 */
+  .poster-surface {
+    background:
+      linear-gradient(165deg, #fffefb 0%, #f7f4ed 52%, #f1ece2 100%);
+    border: 1px solid rgba(255, 255, 255, 0.95);
+    box-shadow:
+      0 26px 64px -18px rgba(32, 22, 74, 0.36),
+      0 4px 12px rgba(23, 21, 40, 0.08),
+      inset 0 1px 0 rgba(255, 255, 255, 1),
+      inset 0 0 0 1px rgba(124, 92, 255, 0.08);
+  }
+
+  [data-theme='dark'] .poster-surface {
+    background:
+      linear-gradient(165deg, #1d1936 0%, #121024 55%, #0c0b18 100%);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow:
+      0 28px 70px -16px rgba(0, 0, 0, 0.85),
+      inset 0 1px 0 rgba(255, 255, 255, 0.18),
+      inset 0 0 0 1px rgba(185, 168, 255, 0.1);
+  }
+
+  /* 徽章陈列格：零 backdrop-filter 的不透明宝石陈列格 */
+  .medallion-tile {
+    background: rgba(255, 255, 255, 0.76);
+    border: 1px solid rgba(23, 21, 40, 0.06);
+    box-shadow:
+      0 2px 8px -3px rgba(32, 24, 78, 0.08),
+      inset 0 1px 0 rgba(255, 255, 255, 0.92);
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+  }
+
+  .medallion-tile-locked {
+    background: rgba(23, 21, 40, 0.03);
+    border: 1px dashed rgba(23, 21, 40, 0.12);
+    box-shadow: inset 0 1px 2px rgba(23, 21, 40, 0.04);
+  }
+
+  [data-theme='dark'] .medallion-tile {
+    background: rgba(255, 255, 255, 0.065);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    box-shadow:
+      0 4px 12px -4px rgba(0, 0, 0, 0.45),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  }
+
+  [data-theme='dark'] .medallion-tile-locked {
+    background: rgba(255, 255, 255, 0.028);
+    border: 1px dashed rgba(255, 255, 255, 0.12);
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.28);
+  }
+
+  /* 月末画报第二幕：打孔纪念票根卡 */
+  .ticket-stub {
+    position: relative;
+    background: rgba(255, 255, 255, 0.82);
+    border: 1px solid rgba(23, 21, 40, 0.07);
+    box-shadow:
+      0 6px 18px -8px rgba(32, 24, 78, 0.12),
+      inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  }
+
+  [data-theme='dark'] .ticket-stub {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    box-shadow:
+      0 8px 20px -8px rgba(0, 0, 0, 0.5),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  }
+
   /* 签名级账本主卡（首页月度总览 / 家庭预算 / 个人名片）：温润流光镜面 */
   .hero-ledger {
     position: relative;
@@ -873,7 +960,46 @@ a:focus:not(:focus-visible) {
   animation: btn-arrow-nudge 0.8s var(--ease-out-quint) infinite;
 }
 
-/* ======================= 记账面板（EntrySheet） ======================= */
+/* ======================= 拾光展柜 & 月末画报 ======================= */
+@property --cab-tint {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+
+.cabinet-tint {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 230px;
+  pointer-events: none;
+  border-radius: 32px 32px 0 0;
+  background:
+    radial-gradient(92% 76% at 50% -12%, var(--cab-tint) 0%, transparent 72%);
+  transition: --cab-tint 0.38s var(--ease-out-quint);
+}
+
+.cabinet-opening .cab-stagger {
+  animation: sheet-item-in 0.44s var(--ease-out-expo) both;
+  animation-delay: calc(var(--s, 0) * 38ms + 30ms);
+}
+
+@keyframes poster-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.poster-slide-active .poster-rise {
+  animation: poster-rise 0.44s var(--ease-out-expo) both;
+  animation-delay: calc(var(--p, 0) * 55ms + 40ms);
+}
+
+/* 记账面板（EntrySheet） */
 /* 分类主题环境光：@property 注册颜色，使渐变色可以平滑过渡 */
 @property --sheet-tint {
   syntax: '<color>';
@@ -1096,6 +1222,8 @@ a:focus:not(:focus-visible) {
   .heat-cell,
   .sheet-opening .sheet-stagger,
   .sheet-opening .key-wave,
+  .cabinet-opening .cab-stagger,
+  .poster-slide-active .poster-rise,
   .cat-halo,
   .tile-in,
   .char-in,
@@ -1121,7 +1249,9 @@ a:focus:not(:focus-visible) {
   .burst-twinkle {
     display: none;
   }
-  .sheet-tint {
+  .sheet-tint,
+  .cabinet-tint,
+  .medallion-tile {
     transition: none;
   }
   .hero-sweep,

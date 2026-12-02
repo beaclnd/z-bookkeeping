@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, m as motion } from 'motion/react';
-import { ArrowDownWideNarrow, CalendarDays, CalendarRange, ChartColumn, ChevronLeft, ChevronRight, Clock, Flame, Shield, Sparkles, Trophy } from 'lucide-react';
+import { ArrowDownWideNarrow, CalendarDays, CalendarRange, ChartColumn, ChevronLeft, ChevronRight, Clock, Flame, Shield, Trophy } from 'lucide-react';
 import { Area, AreaChart, Bar, BarChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useStore } from '../store';
 import { api, ApiError } from '../api';
@@ -31,6 +31,7 @@ import {
 } from '../components/ui';
 import { CalendarHeatmap, ChartTip as Tip, Donut, RiseBar, WipeReveal } from '../components/charts';
 import SwipeTxRow from '../components/SwipeTxRow';
+import { WaxEnvelopeMark } from '../components/GamificationGlyphs';
 import type { AnnualStats, Stats as StatsData, Transaction, TransactionsResponse, TxType } from '../types';
 
 const MonthlyWrappedModal = lazy(() => import('../components/MonthlyWrappedModal'));
@@ -863,7 +864,7 @@ export default function Stats() {
         </>
       ) : (
         <>
-          {/* 本月 / 历史月「拾光画报」入口条 */}
+          {/* 本月 / 历史月「拾光画报」火漆信封入口条 */}
           {!viewingTotalsOnlyMember && (data.expense > 0 || data.income > 0) && (
             <button
               type="button"
@@ -872,15 +873,22 @@ export default function Stats() {
                 setWrappedMounted(true);
                 setWrappedOpen(true);
               }}
-              className="glass flex min-h-11 w-full items-center justify-between gap-2 rounded-[22px] px-4 py-2.5 text-xs transition-transform active:scale-[0.99]"
+              className="glass flex min-h-11 w-full items-center justify-between gap-3 rounded-[24px] p-2.5 pr-4 pl-3 text-left transition-transform active:scale-[0.99]"
             >
-              <span className="flex items-center gap-2 font-semibold text-fg">
-                <Sparkles size={15} aria-hidden="true" className="text-accent" />
-                <span>{month === thisMonth() ? '本月拾光画报 · 实时预览' : `${Number(month.slice(5))}月拾光画报 · 点击拆阅`}</span>
-              </span>
-              <span className="flex items-center gap-0.5 font-semibold text-accent">
-                <span>查看称号</span>
-                <ChevronRight size={14} aria-hidden="true" />
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-2xl bg-accent/12">
+                  <WaxEnvelopeMark size={24} />
+                </span>
+                <div className="min-w-0">
+                  <div className="truncate text-xs font-bold text-fg">
+                    {month === thisMonth() ? '本月拾光画报 · 实时预览' : `${Number(month.slice(5))}月拾光画报 · 拆阅纪念`}
+                  </div>
+                  <div className="truncate text-[11px] text-muted">4 幕琉璃手账与专属消费称号</div>
+                </div>
+              </div>
+              <span className="flex shrink-0 items-center gap-0.5 rounded-full bg-accent/12 px-2.5 py-1 text-[11px] font-semibold text-accent">
+                <span>拆阅画报</span>
+                <ChevronRight size={13} aria-hidden="true" />
               </span>
             </button>
           )}

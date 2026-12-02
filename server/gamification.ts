@@ -597,6 +597,20 @@ export async function buildMonthlyWrapped(
   }
   const peakWeekday = bestWd >= 0 ? { weekday: bestWd, label: WEEKDAY_NAMES[bestWd], count: bestWdCount } : null;
 
+  // 生成整月每日星点状态（复用内存中 litSet / elapsedDays / txCount，零额外 SQL）
+  const dayStates: ('lit' | 'breeze' | 'none' | 'future')[] = [];
+  const hasAnyMonthActivity = txCount > 0 || litDays > 0;
+  for (let day = 1; day <= totalDaysInMonth; day++) {
+    if (month >= curMonth && day > elapsedDays) {
+      dayStates.push('future');
+      continue;
+    }
+    const d = `${month}-${String(day).padStart(2, '0')}`;
+    if (litSet.has(d)) dayStates.push('lit');
+    else if (hasAnyMonthActivity) dayStates.push('breeze');
+    else dayStates.push('none');
+  }
+
   // 家庭默契度（仅多成员家庭返回）
   let familySynergy: MonthlyWrappedData['familySynergy'] = null;
   if (members.length >= 2) {
@@ -632,6 +646,8 @@ export async function buildMonthlyWrapped(
     biggestTx,
     peakWeekday,
     peakDay,
+    weekdayCounts,
+    dayStates,
     familySynergy,
     persona,
   };

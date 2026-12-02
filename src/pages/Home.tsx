@@ -30,6 +30,7 @@ import {
 import { Sparkline } from '../components/charts';
 import SwipeTxRow from '../components/SwipeTxRow';
 import MonthSwipe from '../components/MonthSwipe';
+import { BreezeStarMark, StarfireMark, WaxEnvelopeMark } from '../components/GamificationGlyphs';
 import type { MonthlyWrappedData, Transaction, TransactionsResponse } from '../types';
 
 const BadgeCabinetModal = lazy(() => import('../components/BadgeCabinetModal'));
@@ -275,21 +276,19 @@ export default function Home() {
               setCabinetMounted(true);
               setCabinetOpen(true);
             }}
-            className={`num flex min-h-11 items-center gap-1 rounded-full px-3 text-xs font-semibold transition-transform active:scale-95 ${
+            className={`num flex min-h-11 items-center gap-1.5 rounded-full pr-3 pl-2.5 text-xs font-semibold transition-transform active:scale-95 ${
               streakCount >= 30
                 ? 'member-chip-active'
                 : streakCount >= 7
                   ? 'bg-accent/14 text-accent ring-1 ring-accent/28 dark:bg-accent/20'
                   : streakCount >= 3
-                    ? 'bg-amber-500/16 text-amber-800 ring-1 ring-amber-500/28 dark:text-amber-300'
+                    ? 'bg-amber-500/14 text-amber-800 ring-1 ring-amber-500/28 dark:text-amber-300'
                     : streakCount >= 1
                       ? 'glass-tile text-fg'
                       : 'glass-tile text-muted'
             }`}
           >
-            <span aria-hidden="true">
-              {streakCount >= 30 ? '👑' : streakCount >= 7 ? '🌈' : streakCount >= 3 ? '🔥' : '✦'}
-            </span>
+            <StarfireMark streak={streakCount} size={17} />
             <span>{streakCount > 0 ? `${streakCount}天` : '拾光'}</span>
           </button>
           <Link
@@ -518,14 +517,14 @@ export default function Home() {
             }}
             className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 text-left transition-transform active:scale-[0.99]"
           >
-            <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-2xl bg-accent/14 text-lg">
-              🎁
+            <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-2xl bg-accent/12">
+              <WaxEnvelopeMark size={28} />
             </span>
             <div className="min-w-0">
               <div className="truncate text-xs font-bold text-fg">
                 {Number(prevMonthStr.slice(5))}月拾光画报已封存
               </div>
-              <div className="truncate text-[11px] text-muted">点击拆开盲盒，看看你的月度专属称号 ✦</div>
+              <div className="truncate text-[11px] text-muted">点击拆开火漆信封，揭晓你的月度专属称号 ✦</div>
             </div>
           </button>
           <button
@@ -566,7 +565,7 @@ export default function Home() {
           {todayNoSpendChecked ? (
             <>
               <div className="flex min-w-0 items-center gap-2 text-income">
-                <span aria-hidden="true" className="text-base leading-none">🍃</span>
+                <BreezeStarMark size={20} />
                 <span className="truncate font-semibold">今日「清风星」已点亮 · 零花销达成</span>
               </div>
               <button
@@ -590,7 +589,7 @@ export default function Home() {
           ) : (
             <>
               <div className="flex min-w-0 items-center gap-2 text-muted">
-                <span aria-hidden="true" className="text-base leading-none">🍃</span>
+                <BreezeStarMark size={20} />
                 <span className="truncate">今天还没花销？拾一枚「清风星」点亮星火</span>
               </div>
               <button
