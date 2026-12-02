@@ -7,10 +7,12 @@ import type { BurstPayload } from './components/SaveBurst';
 import {
   cacheCategories,
   cacheStarmap,
+  writeBackfillPending,
   cacheNoteHistory,
   cacheSession,
   clearUserCaches,
   readCachedCategories,
+  readBackfillPending,
   readCachedStarmap,
   readCachedNoteHistory,
   readCachedSession,
@@ -158,6 +160,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const applyStarmap = useCallback((r: StarmapResult) => {
     setStarmap(r.starmap);
     cacheStarmap(r.starmap);
+    if (r.starmap.backfilled > 0) writeBackfillPending(readBackfillPending() + r.starmap.backfilled);
     return r.newlyStars ?? [];
   }, []);
 

@@ -6,6 +6,7 @@ import { money, today as localToday } from '../lib/format';
 import { CONSTELLATIONS, LIGHT_WEEK_THRESHOLD, STARS, starsOf, type ConstellationSpec } from '../lib/stars';
 import type { StarUnlock, WeekReview } from '../types';
 import { ConstellationArt, LightDots, StarGlyph } from './StarGlyphs';
+import { FamilyMoonCard } from './FamilyMoon';
 
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
 
@@ -437,6 +438,13 @@ export default function StarmapSheet({ open, onClose, review }: { open: boolean;
             </section>
 
             {review && <ReviewCard review={review} />}
+
+            {/* 家庭月相（旧缓存可能没有 family 字段） */}
+            {starmap?.family && (
+              <section className="starmap-stagger starmap-card rounded-[24px] p-4" style={{ '--s': 1 } as CSSProperties}>
+                <FamilyMoonCard family={starmap.family} />
+              </section>
+            )}
 
             {CONSTELLATIONS.map((c, i) => (
               <ConstellationCard key={c.id} spec={c} unlocks={unlocks} index={i} />

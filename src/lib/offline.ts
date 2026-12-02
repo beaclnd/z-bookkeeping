@@ -95,6 +95,9 @@ export const cacheStarmap = (s: StarmapData) => writeJson(STARMAP_KEY, s);
 /** 星图一次性提示的已读标记（清风日询问 / 首次推算通知等），随退出登录一并清除 */
 export const hasStarFlag = (key: string) => Boolean(readJson<number>(`${STAR_FLAG_PREFIX}${key}`));
 export const setStarFlag = (key: string) => writeJson(`${STAR_FLAG_PREFIX}${key}`, 1);
+/** 从过往记录中回溯点亮、尚未告知的星数（跨刷新保留，首页通知关闭后清零） */
+export const readBackfillPending = () => readJson<number>(`${STAR_FLAG_PREFIX}backfill-pending`) ?? 0;
+export const writeBackfillPending = (n: number) => writeJson(`${STAR_FLAG_PREFIX}backfill-pending`, n);
 
 export const readCachedWrapped = (month: string, userId: number) =>
   readJson<MonthlyWrappedData>(`${WRAPPED_PREFIX}${month}:${userId}`);

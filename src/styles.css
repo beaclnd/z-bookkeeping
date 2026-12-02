@@ -1094,7 +1094,39 @@ a:focus:not(:focus-visible) {
   35% { transform: scale(1.12); }
   100% { transform: scale(1); }
 }
+/* 家庭月相：满月时月亮背后一圈缓慢呼吸的暖光 */
+.moon-full::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 212, 138, 0.45) 0%, rgba(255, 212, 138, 0) 68%);
+  animation: star-breathe 3.6s ease-in-out infinite alternate;
+}
+/* 同心在场：今天已点亮的家人，头像外一圈暖色光环（只看「有没有记」） */
+.presence-avatar {
+  position: relative;
+  display: inline-grid;
+  border-radius: 9999px;
+}
+.presence-avatar[data-present]::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  pointer-events: none;
+  border: 1.5px solid rgba(255, 168, 92, 0.9);
+  box-shadow: 0 0 8px rgba(255, 138, 92, 0.55);
+  animation: presence-glow 2.8s ease-in-out infinite alternate;
+}
+@keyframes presence-glow {
+  from { opacity: 0.6; }
+  to { opacity: 1; }
+}
 @media (prefers-reduced-motion: reduce) {
+  .moon-full::before,
+  .presence-avatar[data-present]::after,
   .star-halo,
   .star-node[data-fresh] .star-core,
   .star-pop,

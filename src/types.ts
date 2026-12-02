@@ -161,6 +161,27 @@ export interface WeekReview {
   reviewed: boolean;
 }
 
+/** 家庭月相：随全家「点亮过的天数」盈满（只计天数，不涉及金额） */
+export interface MoonInfo {
+  month: string;
+  /** 全家点亮过的天数（任一成员记账或确认清风日） */
+  litDays: number;
+  days: number;
+  /** 0–1 */
+  illumination: number;
+  /** 完整月份：是否在月末成为满月；本月：是否已经达成 */
+  full: boolean;
+}
+
+export interface FamilyLight {
+  memberCount: number;
+  moon: MoonInfo;
+  /** 年轮：最近 12 个完整月份的月相（旧 → 新） */
+  ring: MoonInfo[];
+  /** 今天记过账的成员（不含其他「完全私密」成员） */
+  presentToday: number[];
+}
+
 export interface StarmapData {
   light: LightInfo;
   stars: StarUnlock[];
@@ -171,6 +192,7 @@ export interface StarmapData {
   reviewPending: WeekReview | null;
   /** 首次同步时从历史记录中点亮的星数（只在那一次返回 > 0） */
   backfilled: number;
+  family: FamilyLight;
 }
 
 /** 写操作的响应：最新星图 + 本次新点亮的星（不含历史推算） */

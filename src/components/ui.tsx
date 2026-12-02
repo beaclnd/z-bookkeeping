@@ -618,8 +618,19 @@ export function YearSwitcher({ year, onChange }: { year: number; onChange: (y: n
   );
 }
 
+/** 同心在场：今天已经记账或确认清风日的成员，头像外多一圈暖光（不显示金额，私密成员不出现） */
+export function PresenceAvatar({ present, ...props }: { name: string; color: string; size?: number; present: boolean }) {
+  return (
+    <span className="presence-avatar relative inline-grid shrink-0" data-present={present || undefined} title={present ? `${props.name} 今天已点亮` : undefined}>
+      <Avatar {...props} />
+      {present && <span className="sr-only">今天已点亮</span>}
+    </span>
+  );
+}
+
 export function MemberChips() {
-  const { session, memberFilter, setMemberFilter } = useStore();
+  const { session, memberFilter, setMemberFilter, starmap } = useStore();
+  const present = new Set(starmap?.family?.presentToday ?? []);
   const btnRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
 
   useEffect(() => {
@@ -661,7 +672,11 @@ export function MemberChips() {
                 ✦
               </span>
             ) : (
-              <span aria-hidden="true" className={active ? 'rounded-full ring-2 ring-white/85' : undefined}>
+              <span
+                aria-hidden="true"
+                className={`presence-avatar ${active ? 'rounded-full ring-2 ring-white/85' : ''}`}
+                data-present={present.has(m.id) || undefined}
+              >
                 <Avatar name={m.nickname} color={m.color} size={24} />
               </span>
             )}

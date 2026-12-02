@@ -4,7 +4,7 @@
  * 原则：只奖励记录的习惯、对节奏的掌控与觉察；不奖励消费金额或消费次数。
  * 每颗星的判定都能由账本数据验证（见 server/starmap.ts），首次同步时从历史记录推算点亮日期。
  */
-export type ConstellationId = 'heng' | 'zhi' | 'cha' | 'yan';
+export type ConstellationId = 'heng' | 'zhi' | 'cha' | 'tong' | 'yan';
 
 export interface ConstellationSpec {
   id: ConstellationId;
@@ -31,6 +31,11 @@ export interface StarSpec {
   story: string;
   /** 未点亮时的达成条件（隐藏星为谜语） */
   hint: string;
+  /**
+   * 星所属的版本（默认 1）。后续版本新增的星，对已同步过的用户也先按历史静默回溯一次，
+   * 避免上线时把早已达成的成就当作「刚点亮」来庆祝
+   */
+  since?: number;
 }
 
 export const CONSTELLATIONS: readonly ConstellationSpec[] = [
@@ -116,6 +121,32 @@ export const CONSTELLATIONS: readonly ConstellationSpec[] = [
     },
   },
   {
+    id: 'tong',
+    name: '同心座',
+    theme: '家人一起',
+    color: '#ff8a5c',
+    ink: '#b0461a',
+    title: '同心灯塔',
+    layout: {
+      points: [
+        [50, 56],
+        [24, 36],
+        [26, 14],
+        [50, 24],
+        [74, 14],
+        [76, 36],
+      ],
+      lines: [
+        [0, 1],
+        [1, 2],
+        [2, 3],
+        [3, 4],
+        [4, 5],
+        [5, 0],
+      ],
+    },
+  },
+  {
     id: 'yan',
     name: '烟火座',
     theme: '生活的小确幸',
@@ -170,6 +201,14 @@ export const STARS: readonly StarSpec[] = [
   { id: 'c_review4', constellation: 'cha', name: '四周明镜', story: '复盘了四周，心里的账越来越清楚。', hint: '累计复盘 4 个不同的周' },
   { id: 'c_notes', constellation: 'cha', name: '细致入微', story: '大多数账目都留了一句备注，日后翻看如读日记。', hint: '有一个完整月份记满 20 笔，且 70% 以上写了备注' },
 
+  // ---- 同心座：家人一起（只看「有没有一起记」，不涉及任何金额） ----
+  { id: 't_invite', constellation: 'tong', name: '同心初聚', story: '家里有了第二盏灯，从此一起拾光。', hint: '邀请一位家人加入家庭', since: 2 },
+  { id: 't_sameday', constellation: 'tong', name: '同日同光', story: '同一天里，你和家人都记下了生活。', hint: '和家人在同一天都记账', since: 2 },
+  { id: 't_cobuddy', constellation: 'tong', name: '并肩十日', story: '十个并肩记账的日子，默契悄悄长成。', hint: '累计 10 天和家人同一天记账', since: 2 },
+  { id: 't_allweek', constellation: 'tong', name: '全家同心周', story: '这一周，家里每个人都点亮了光周。', hint: '有一整周，每位成员都点亮了光周', since: 2 },
+  { id: 't_fullmoon', constellation: 'tong', name: '第一轮满月', story: '全家一起，把一个月点成了满月。', hint: '家庭月相第一次在月末成为满月', since: 2 },
+  { id: 't_season', constellation: 'tong', name: '月满一季', story: '三轮满月，一整季的同心。', hint: '家庭月相累计 3 轮满月', since: 2 },
+
   // ---- 烟火座（隐藏）：生活的小确幸，每颗只需偶遇一次，与金额无关 ----
   { id: 'y_night', constellation: 'yan', name: '深夜食堂', story: '夜深时的一口热乎，治愈一整天的疲惫。', hint: '夜色很深时，胃也需要一点温柔……' },
   { id: 'y_dawn', constellation: 'yan', name: '晨光初醒', story: '天刚亮就记下一笔，你比太阳还早。', hint: '比太阳更早醒来的人……' },
@@ -184,6 +223,10 @@ export const CONSTELLATION_MAP: ReadonlyMap<ConstellationId, ConstellationSpec> 
 
 /** 某星座的星（按定义顺序，对应 layout.points 的序号） */
 export const starsOf = (id: ConstellationId) => STARS.filter((s) => s.constellation === id);
+
+/** 家庭月相：月末满月条件 —— 全家点亮 ≥ 当月 80% 的天数；或守住预算且点亮 ≥ 15 天 */
+export const FULL_MOON_RATIO = 0.8;
+export const FULL_MOON_BUDGET_DAYS = 15;
 
 /** 光周规则 */
 export const LIGHT_WEEK_THRESHOLD = 4;

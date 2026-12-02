@@ -8,11 +8,13 @@ import {
   cacheTransactions,
   cacheWrapped,
   hasStarFlag,
+  readBackfillPending,
   isWrappedDismissed,
   markWrappedDismissed,
   readCachedTransactions,
   readCachedWrapped,
   setStarFlag,
+  writeBackfillPending,
   type PendingTx,
 } from '../lib/offline';
 import { dayLabel, daysInMonth, greeting, money, shiftMonth, thisMonth, today } from '../lib/format';
@@ -282,7 +284,7 @@ export default function Home() {
   const reviewVisible = Boolean(
     review && ownScope && online && (review.start !== light?.thisWeek.start || nowHour >= 18) && !hasStarFlag(`review:${review.start}`),
   );
-  const backfillNotice = starmap && starmap.backfilled > 0 && !hasStarFlag('backfill-seen') ? starmap.backfilled : 0;
+  const backfillNotice = starmap ? readBackfillPending() : 0;
 
   return (
     <div className="space-y-3.5">
@@ -589,7 +591,7 @@ export default function Home() {
           <button
             type="button"
             onClick={() => {
-              setStarFlag('backfill-seen');
+              writeBackfillPending(0);
               setFlagTick((t) => t + 1);
               openStarmap();
             }}
@@ -607,7 +609,7 @@ export default function Home() {
             type="button"
             aria-label="关闭"
             onClick={() => {
-              setStarFlag('backfill-seen');
+              writeBackfillPending(0);
               setFlagTick((t) => t + 1);
             }}
             className="grid size-11 shrink-0 place-items-center rounded-full text-muted transition-colors hover:text-fg active:scale-90"

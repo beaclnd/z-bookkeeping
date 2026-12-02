@@ -5,7 +5,8 @@ import { useStore } from '../store';
 import { api, ApiError } from '../api';
 import { money, thisMonth } from '../lib/format';
 import { cacheStats, readCachedStats } from '../lib/offline';
-import { Avatar, Card, LightArcWatermark, PageTitle } from '../components/ui';
+import { Avatar, Card, LightArcWatermark, PageTitle, PresenceAvatar } from '../components/ui';
+import { FamilyMoonCard } from '../components/FamilyMoon';
 import type { Stats } from '../types';
 
 function Ring({ pct, size = 148, stroke = 14 }: { pct: number; size?: number; stroke?: number }) {
@@ -66,7 +67,8 @@ function NumSlot({ ready, width, children }: { ready: boolean; width: string; ch
 }
 
 export default function Family() {
-  const { session, refreshSession, toast, version, online } = useStore();
+  const { session, refreshSession, toast, version, online, starmap } = useStore();
+  const present = new Set(starmap?.family?.presentToday ?? []);
   const month = thisMonth();
   // 与统计页共用「全家 · 本月支出」缓存：再次进入时首帧即为上次数值，不再从 0 跳变
   const [stats, setStats] = useState<Stats | null>(() => readCachedStats(month, 'expense', 0));
@@ -247,6 +249,14 @@ export default function Family() {
         </Card>
       </div>
 
+      {starmap?.family && (
+        <div className="animate-fade-up">
+          <Card>
+            <FamilyMoonCard family={starmap.family} />
+          </Card>
+        </div>
+      )}
+
       <div className="animate-fade-up">
         <Card>
           <h2 className="mb-3 font-semibold">家庭成员</h2>
@@ -256,7 +266,7 @@ export default function Family() {
               const t = stats?.byMember.find((b) => b.userId === m.id)?.total ?? 0;
               return (
                 <li key={m.id} className="flex items-center gap-3">
-                  <Avatar name={m.nickname} color={m.color} size={40} />
+                  <PresenceAvatar name={m.nickname} color={m.color} size={40} present={present.has(m.id)} />
                   {/* 固定两行结构：名字行与标签行都不换行，右侧金额宽度变化不会把标签挤到第三行 */}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 font-medium">

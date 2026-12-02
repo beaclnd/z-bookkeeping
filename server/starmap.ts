@@ -6,8 +6,8 @@
  *   不触发庆祝；之后新满足的星以 source = live 点亮，并在响应中返回供客户端庆祝
  * - 涉及家人的金额只统计自己与非「完全私密」成员（与统计 / 画报一致）
  */
-import { BREEZE_CAP_PER_WEEK, LIGHT_WEEK_THRESHOLD, STARS } from '../src/lib/stars';
-import type { BreezeState, LightDayState, LightInfo, LightWeek, StarmapData, StarmapResult, StarUnlock, WeekReview } from '../src/types';
+import { BREEZE_CAP_PER_WEEK, FULL_MOON_BUDGET_DAYS, FULL_MOON_RATIO, LIGHT_WEEK_THRESHOLD, STARS } from '../src/lib/stars';
+import type { BreezeState, FamilyLight, LightDayState, LightInfo, LightWeek, MoonInfo, StarmapData, StarmapResult, StarUnlock, WeekReview } from '../src/types';
 import { shiftDate } from './gamification';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -85,6 +85,10 @@ export async function syncStarmap(db: D1Database, uid: number, fid: number, toda
     catFirstRes,
     notesRes,
     secretRes,
+    membersRes,
+    famLitTxRes,
+    famLitBreezeRes,
+    famMonthExpRes,
   ] = await db.batch([
     db
       .prepare(
@@ -142,6 +146,15 @@ export async function syncStarmap(db: D1Database, uid: number, fid: number, toda
          WHERE t.user_id = ? AND t.occurred_on <= ?`,
       )
       .bind(uid, todayStr),
+    // ---- 家庭（同心座 · 月相 · 同心在场）：只取「哪天谁记过」与月度总支出，不返回任何明细 ----
+    db.prepare('SELECT id, visibility, created_at AS joined FROM users WHERE family_id = ? ORDER BY created_at, id').bind(fid),
+    db
+      .prepare('SELECT user_id AS u, occurred_on AS d FROM transactions WHERE family_id = ? AND occurred_on <= ? GROUP BY user_id, occurred_on')
+      .bind(fid, todayStr),
+    db.prepare('SELECT user_id AS u, occurred_on AS d FROM daily_checkins WHERE family_id = ? AND occurred_on <= ?').bind(fid, todayStr),
+    db
+      .prepare("SELECT substr(occurred_on, 1, 7) AS m, SUM(amount) AS total FROM transactions WHERE family_id = ? AND type = 'expense' GROUP BY m")
+      .bind(fid),
   ]);
 
   // ---------- 基础数据 ----------
@@ -153,7 +166,8 @@ export async function syncStarmap(db: D1Database, uid: number, fid: number, toda
   const unlocks = unlockRes.results as StarUnlock[];
   const unlocked = new Map(unlocks.map((u) => [u.id, u]));
   const events = eventRes.results as { kind: string; ref: string; d: string }[];
-  const initialized = events.some((e) => e.kind === 'init');
+  // 已回溯过的星版本：init 事件 ref 为 '' 表示第 1 版，'v2' 表示第 2 版……
+  const backfilledVersions = new Set(events.filter((e) => e.kind === 'init').map((e) => (e.ref === '' ? 1 : Number(e.ref.slice(1)))));
   const budget = (budgetRes.results as { budget: number }[])[0]?.budget ?? 0;
   const famDailyExp = new Map((famDailyExpRes.results as { d: string; total: number }[]).map((r) => [r.d, r.total]));
   const famRecordDays = (famRecordDaysRes.results as { d: string }[]).map((r) => r.d);
@@ -277,29 +291,104 @@ export async function syncStarmap(db: D1Database, uid: number, fid: number, toda
   mark('y_gift', secret.gift);
   mark('y_harvest', secret.harvest);
 
+  // ---------- 同心座 · 家庭月相 · 同心在场 ----------
+  const members = membersRes.results as { id: number; visibility: string; joined: string }[];
+  const memberTx = new Map<number, Set<string>>();
+  const memberBreeze = new Map<number, Set<string>>();
+  const famLit = new Set<string>();
+  for (const r of famLitTxRes.results as { u: number; d: string }[]) {
+    if (!memberTx.has(r.u)) memberTx.set(r.u, new Set());
+    memberTx.get(r.u)!.add(r.d);
+    famLit.add(r.d);
+  }
+  for (const r of famLitBreezeRes.results as { u: number; d: string }[]) {
+    if (!memberBreeze.has(r.u)) memberBreeze.set(r.u, new Set());
+    memberBreeze.get(r.u)!.add(r.d);
+    famLit.add(r.d);
+  }
+  const famMonthExp = new Map((famMonthExpRes.results as { m: string; total: number }[]).map((r) => [r.m, r.total]));
+
+  if (members.length >= 2) mark('t_invite', members[1].joined.slice(0, 10));
+  // 同日同光：自己记账的日子里，也有其他成员记账
+  const coDays = [...txDays].filter((d) => members.some((m) => m.id !== uid && memberTx.get(m.id)?.has(d))).sort();
+  mark('t_sameday', coDays[0]);
+  mark('t_cobuddy', coDays[9]);
+  // 全家同心周：最后一位成员加入后的完整周里，每位成员都点亮了光周
+  if (members.length >= 2) {
+    const allJoined = weekStartOf(members[members.length - 1].joined.slice(0, 10));
+    for (const w of completedWeeks) {
+      if (w.start < allJoined) continue;
+      const everyone = members.every(
+        (m) => calcWeek(w.start, memberTx.get(m.id) ?? new Set(), memberBreeze.get(m.id) ?? new Set(), todayStr).achieved,
+      );
+      if (everyone) {
+        mark('t_allweek', shiftDate(w.start, 6));
+        break;
+      }
+    }
+  }
+  // 月相：按全家点亮天数盈满；完整月份在月末判定是否成为满月
+  const moonOf = (month: string, completed: boolean): MoonInfo => {
+    const days = daysInMonthOf(month);
+    let litDays = 0;
+    for (const d of famLit) if (monthOf(d) === month) litDays += 1;
+    const byDays = litDays >= Math.ceil(days * FULL_MOON_RATIO);
+    const byBudget = completed && budget > 0 && (famMonthExp.get(month) ?? 0) <= budget && litDays >= FULL_MOON_BUDGET_DAYS;
+    const full = byDays || byBudget;
+    // 月相按「离满月还差多少」盈满：点亮天数 / 满月所需天数，成为满月即是整轮
+    return { month, litDays, days, illumination: full ? 1 : Math.min(1, litDays / Math.ceil(days * FULL_MOON_RATIO)), full };
+  };
+  const famFirst = [...famLit].sort()[0];
+  const pastMoons: MoonInfo[] = [];
+  if (famFirst) {
+    for (let m = prevMonthOf(curMonth); m >= monthOf(famFirst); m = prevMonthOf(m)) pastMoons.unshift(moonOf(m, true));
+  }
+  // 年轮只展示最近 12 个完整月份；满月成就按全部历史计算，回溯日期才准确
+  const ring = pastMoons.slice(-12);
+  let fullMoons = 0;
+  for (const moon of pastMoons) {
+    if (!moon.full) continue;
+    fullMoons += 1;
+    if (fullMoons === 1) mark('t_fullmoon', lastDayOfMonth(moon.month));
+    if (fullMoons === 3) mark('t_season', lastDayOfMonth(moon.month));
+  }
+  const family: FamilyLight = {
+    memberCount: members.length,
+    moon: moonOf(curMonth, false),
+    ring,
+    // 同心在场：今天记过账或确认了清风日的成员；其他「完全私密」成员不显示
+    presentToday: members
+      .filter((m) => (m.id === uid || m.visibility !== 'private') && (memberTx.get(m.id)?.has(todayStr) || memberBreeze.get(m.id)?.has(todayStr)))
+      .map((m) => m.id),
+  };
+
   // ---------- 点亮：首次从历史推算（静默），之后实时点亮（庆祝） ----------
   const writes: D1PreparedStatement[] = [];
   const newlyStars: string[] = [];
   let backfilled = 0;
+  const versions = new Set(STARS.map((s) => s.since ?? 1));
   for (const spec of STARS) {
     const date = sat.get(spec.id);
     if (!date || unlocked.has(spec.id)) continue;
-    const source: StarUnlock['source'] = initialized ? 'live' : 'backfill';
-    const on = initialized ? todayStr : date;
+    // 该星所属版本尚未回溯：按历史达成日静默点亮；否则为实时点亮（庆祝）
+    const live = backfilledVersions.has(spec.since ?? 1);
+    const source: StarUnlock['source'] = live ? 'live' : 'backfill';
+    const on = live ? todayStr : date;
     unlocked.set(spec.id, { id: spec.id, date: on, source });
     writes.push(
       db
         .prepare('INSERT OR IGNORE INTO star_unlocks (user_id, star_id, unlocked_on, source) VALUES (?, ?, ?, ?)')
         .bind(uid, spec.id, on, source),
     );
-    if (initialized) newlyStars.push(spec.id);
+    if (live) newlyStars.push(spec.id);
     else backfilled += 1;
   }
-  if (!initialized) {
+  for (const v of versions) {
+    if (backfilledVersions.has(v)) continue;
     writes.push(
       db
-        .prepare("INSERT OR IGNORE INTO starlight_events (user_id, kind, ref, occurred_on) VALUES (?, 'init', '', ?)")
-        .bind(uid, todayStr),
+        .prepare("INSERT OR IGNORE INTO starlight_events (user_id, kind, ref, occurred_on) VALUES (?, 'init', ?, ?)")
+        .bind(uid, v === 1 ? '' : `v${v}`, todayStr),
     );
   }
 
@@ -366,6 +455,7 @@ export async function syncStarmap(db: D1Database, uid: number, fid: number, toda
     todayRecords,
     reviewPending,
     backfilled,
+    family,
   };
   return { starmap, newlyStars };
 }
