@@ -3,13 +3,17 @@ import type { MonthlyWrappedData, WrappedPersona } from '../src/types';
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const WEEKDAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
-/** 默认按东八区计算今日日期（客户端传入合法 today 时优先使用客户端本地日期） */
+/**
+ * 「今天」以客户端设备当地日期为准（家人可能跨时区移动，服务端不假设任何固定时区）。
+ * 保护：客户端日期必须落在服务器 UTC 日期 ±1 天内（全球时区差最多约 26 小时），
+ * 防止设备时间被调错时确认错误日期的清风日、复盘错误的周；不合法或越界时退回 UTC 日期。
+ */
 export function resolveToday(rawToday?: string): string {
+  const utcToday = new Date().toISOString().slice(0, 10);
   if (rawToday && DATE_RE.test(rawToday) && !Number.isNaN(Date.parse(rawToday))) {
-    return rawToday;
+    if (rawToday >= shiftDate(utcToday, -1) && rawToday <= shiftDate(utcToday, 1)) return rawToday;
   }
-  const cn = new Date(Date.now() + 8 * 3600_000);
-  return `${cn.getUTCFullYear()}-${String(cn.getUTCMonth() + 1).padStart(2, '0')}-${String(cn.getUTCDate()).padStart(2, '0')}`;
+  return utcToday;
 }
 
 export function shiftDate(dateStr: string, deltaDays: number): string {

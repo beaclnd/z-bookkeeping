@@ -10,5 +10,6 @@
     "isolatedModules": true,
     "types": ["@cloudflare/workers-types"]
   },
-  "include": ["server", "functions"]
+  "include": ["server", "functions"],
+  "exclude": ["server/**/*.test.ts"]
 }

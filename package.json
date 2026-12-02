@@ -13,7 +13,8 @@
     "db:migrate:local": "wrangler d1 migrations apply z-bookkeeping --local",
     "db:migrate:remote": "wrangler d1 migrations apply z-bookkeeping --remote",
     "deploy": "vite build && wrangler pages deploy",
-    "icons": "node scripts/gen-icons.mjs"
+    "icons": "node scripts/gen-icons.mjs",
+    "test": "node --test server/*.test.ts"
   },
   "dependencies": {
     "hono": "^4.7.0",
