@@ -29,11 +29,16 @@ export const bootPhase = () => (typeof w.__zbT0 === 'number' ? `${Math.round(-si
 /** 登录卡「光丝织卡」完整演完所需时间（从时间原点算起）；显影最早从此刻开始 */
 export const WEAVE_MIN: Record<IntroTier, number> = { full: 1750, medium: 1080, quick: 0 };
 /** 已登录开场：问候至少停留到此刻（从时间原点算起），之后光幕升起 */
-export const INTRO_MIN: Record<IntroTier, number> = { full: 1200, medium: 600, quick: 0 };
+// 日常版也留出约半秒让问候被看清（页面就绪后最多再挡约 0.3s 点击；光幕升起即放行点击，转场本身不挡操作）
+export const INTRO_MIN: Record<IntroTier, number> = { full: 1400, medium: 700, quick: 500 };
 /** 光幕升起时长 */
-export const CURTAIN_MS: Record<IntroTier, number> = { full: 950, medium: 700, quick: 380 };
+// 人眼看清一段位移约需 0.5–1s：转场不挡操作，因此宁可从容一些
+export const CURTAIN_MS: Record<IntroTier, number> = { full: 1350, medium: 1100, quick: 850 };
 /** 光幕升起前「光从徽标倾泻」的预备时长 */
-export const CURTAIN_LEAD: Record<IntroTier, number> = { full: 140, medium: 100, quick: 0 };
+export const CURTAIN_LEAD: Record<IntroTier, number> = { full: 300, medium: 260, quick: 220 };
+/** 转场编排：品牌先随光消散，问候语稍后起飞（避免文字叠着文字），幕布再晚一步抬起（问候语始终领先） */
+export const BRAND_DISSOLVE_MS = 300;
+export const GREET_TAKEOFF_DELAY = 160;
 /** 晨光显影时长 */
 export const DAWN_MS: Record<IntroTier, number> = { full: 640, medium: 560, quick: 500 };
 

@@ -1,7 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { greeting } from '../lib/format';
-import { CURTAIN_LEAD, CURTAIN_MS, INTRO_MIN, bootPhase, introTier, markIntroSeen, onPageReady, releaseIntroHold, sinceBoot } from '../lib/boot';
+import {
+  BRAND_DISSOLVE_MS,
+  CURTAIN_LEAD,
+  CURTAIN_MS,
+  GREET_TAKEOFF_DELAY,
+  INTRO_MIN,
+  bootPhase,
+  introTier,
+  markIntroSeen,
+  onPageReady,
+  releaseIntroHold,
+  sinceBoot,
+} from '../lib/boot';
 import { BrandAnchor } from './Brand';
 
 /**
@@ -66,12 +78,21 @@ export default function Intro({ onDone }: { onDone: () => void }) {
         easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)',
         fill: 'forwards',
       });
+      // 品牌随光消散（淡出并微微上浮），给即将起飞的问候语让出干净的天空，避免文字叠着文字飞过
+      curtain.querySelector<HTMLElement>('.brand-anchor')?.animate(
+        [
+          { opacity: 1, transform: 'none' },
+          { opacity: 0, transform: 'translate3d(0, -16px, 0) scale(0.97)' },
+        ],
+        { duration: BRAND_DISSOLVE_MS, easing: 'cubic-bezier(0.4, 0, 0.6, 1)', fill: 'forwards' },
+      );
       // 2) 幕布抬起，下沿光带随之扫过页面
       edgeRef.current?.animate([{ opacity: 0 }, { opacity: 1, offset: 0.2 }, { opacity: 1 }], { duration: D + delay, fill: 'forwards' });
+      // 曲线中段放缓：旧的 (0.76, 0, 0.24, 1) 会在一瞬间冲过大半屏，肉眼来不及看清
       const lift = curtain.animate([{ transform: 'translate3d(0, 0, 0)' }, { transform: 'translate3d(0, -100%, 0)' }], {
         duration: D,
         delay,
-        easing: 'cubic-bezier(0.76, 0, 0.24, 1)',
+        easing: 'cubic-bezier(0.62, 0.04, 0.3, 1)',
         fill: 'forwards',
       });
       // 页面自己的入场动画在光带扫过时开始播放
@@ -83,25 +104,36 @@ export default function Intro({ onDone }: { onDone: () => void }) {
       //    因此起飞时用一个从一开始就独立成层的克隆体去飞，原元素同一帧设为 visibility: hidden，强制原位置重绘
       const g = greetRef.current;
       const target = document.querySelector<HTMLElement>('[data-greet-target]');
-      const FLY = D * 0.8;
+      const FLY = D * 0.85;
       let greetDone: Promise<unknown> = Promise.resolve();
       const flyer = g && rootRef.current ? makeFlyer(g, rootRef.current) : null;
       if (g) g.style.visibility = 'hidden';
       if (flyer && target && target.textContent?.trim() === flyer.textContent?.trim()) {
         const fr = flyer.getBoundingClientRect();
-        const tr = target.getBoundingClientRect();
-        const s = tr.width / parseFloat(flyer.style.width);
-        const tx = tr.left + tr.width / 2 - (fr.left + fr.width / 2);
-        const ty = tr.top + tr.height / 2 - (fr.top + fr.height / 2);
+        // 落点：横向取文字实际占据的范围（标题可能是撑满整行的块元素，如带 truncate 时），
+        // 纵向取标题的行框（与问候语同为 24px × 1.25 行高，字形上下边界则因字体而异）
+        const range = document.createRange();
+        range.selectNodeContents(target);
+        const text = range.getBoundingClientRect();
+        const box = target.getBoundingClientRect();
+        const s = text.width / parseFloat(flyer.style.width);
+        const tx = text.left + text.width / 2 - (fr.left + fr.width / 2);
+        const ty = box.top + box.height / 2 - (fr.top + fr.height / 2);
         flyer.animate([{ transform: 'scale(0.72)' }, { transform: `translate3d(${tx}px, ${ty}px, 0) scale(${s})` }], {
           duration: FLY,
+          delay: GREET_TAKEOFF_DELAY,
           easing: 'cubic-bezier(0.25, 0.8, 0.25, 1)',
           fill: 'forwards',
         });
-        greetDone = flyer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, delay: FLY + 120, fill: 'forwards' }).finished;
+        greetDone = flyer.animate([{ opacity: 1 }, { opacity: 0 }], {
+          duration: 280,
+          delay: GREET_TAKEOFF_DELAY + FLY + 220,
+          fill: 'forwards',
+        }).finished;
       } else if (flyer) {
         greetDone = flyer.animate([{ transform: 'scale(0.72)', opacity: 1 }, { transform: 'translate3d(0, -48px, 0) scale(0.72)', opacity: 0 }], {
-          duration: D * 0.5,
+          duration: D * 0.6,
+          delay: GREET_TAKEOFF_DELAY,
           easing: 'cubic-bezier(0.3, 0.6, 0.4, 1)',
           fill: 'forwards',
         }).finished;
