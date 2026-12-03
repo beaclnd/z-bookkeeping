@@ -2281,7 +2281,14 @@ html[data-aurora] .hero-ledger::before {
   mask-image: linear-gradient(180deg, transparent 0%, #000 28%, rgba(0, 0, 0, 0.55) 68%, transparent 100%);
   opacity: 0.85;
   animation: aurora-flow 16s ease-in-out infinite alternate;
-  will-change: transform;
+}
+/* 极光带是在毛玻璃卡片里一直流动的独立合成层（还带遮罩与圆角裁切），移动端 GPU 每帧都要对背后重新模糊、
+   再重新合成遮罩层，「我的」页头像卡片会因此整卡闪烁。极光卡本身 74–88% 不透明，关掉背景模糊几乎看不出差别；
+   isolation 让 z-index: -1 的极光带仍留在卡片背景之上、内容之下 */
+html[data-aurora] .hero-ledger {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  isolation: isolate;
 }
 @keyframes aurora-flow {
   from { transform: translate3d(-14%, 0, 0) skewY(-4deg); }
