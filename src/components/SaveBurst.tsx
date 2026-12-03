@@ -1,6 +1,8 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
 import { AnimatePresence, m as motion } from 'motion/react';
 import { CONSTELLATION_MAP, DAILY_MOTE_CAP, STAR_MAP } from '../lib/stars';
+import { FORTUNE_MAP } from '../lib/fortunes';
+import { useStore } from '../store';
 import type { TxType } from '../types';
 import { RollingMoney } from './ui';
 import { StarGlyph } from './StarGlyphs';
@@ -25,6 +27,8 @@ export interface BurstPayload {
   mote?: number;
   /** 本周光谱已点亮天数 */
   weekLit?: number;
+  /** 幸运流星赠送的拾光签 */
+  fortune?: string;
   /** 飞入起点（视口坐标）：记账面板中所选分类图标的位置 */
   from?: { x: number; y: number };
 }
@@ -457,7 +461,10 @@ const SPARKLES = Array.from({ length: 8 }, (_, i) => {
 
 const MEDAL = 90;
 
-export default function SaveBurst({ burst }: { burst: BurstPayload | null }) {
+export default function SaveBurst({ burst: raw }: { burst: BurstPayload | null }) {
+  // 静心模式：只保留普通的保存反馈（不计光粒、不弹星、不划流星）
+  const { calm } = useStore();
+  const burst = raw && calm ? { ...raw, mote: undefined, newlyStars: undefined, fortune: undefined } : raw;
   const isIncome = burst?.type === 'income';
   const theme = burst ? resolveTheme(burst) : null;
   const slots = theme ? SLOTS_BY_KIND[theme.motionKind] : [];
@@ -482,7 +489,7 @@ export default function SaveBurst({ burst }: { burst: BurstPayload | null }) {
 
   // 「流光」粒子：勋章落定时溅起金尘；清风日改为一阵青色微风
   useEffect(() => {
-    if (!burst) return;
+    if (!burst || calm) return;
     const t = window.setTimeout(
       () =>
         void import('../lib/fx').then((fx) => {
@@ -498,6 +505,20 @@ export default function SaveBurst({ burst }: { burst: BurstPayload | null }) {
     );
     return () => window.clearTimeout(t);
   }, [burst?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 幸运流星：一颗金色流星斜划过舞台，拾光签随后翻入
+  const fortuneKey = burst?.fortune ?? '';
+  useEffect(() => {
+    if (!fortuneKey || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    flyLuckyMeteor();
+    const t = window.setTimeout(() => {
+      const el = document.querySelector('[data-fortune-card]');
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      void import('../lib/fx').then((fx) => fx.starDust(r.left + r.width / 2, r.top + 18, '#f5a32c', '#9a5a06'));
+    }, 900);
+    return () => window.clearTimeout(t);
+  }, [burst?.id, fortuneKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 新点亮的星：横幅弹入后，星芒处绽开一圈星座色的光尘
   const starKey = burst?.newlyStars?.join(',') ?? '';
@@ -836,6 +857,30 @@ export default function SaveBurst({ burst }: { burst: BurstPayload | null }) {
                   );
                 })()}
               </AnimatePresence>
+
+              {/* 幸运流星赠送的拾光签：签纸翻入 */}
+              <AnimatePresence>
+                {burst.fortune && FORTUNE_MAP.get(burst.fortune) && (
+                  <motion.div
+                    key={burst.fortune}
+                    data-fortune-card
+                    initial={{ opacity: 0, y: 24, rotateX: -70, scale: 0.9 }}
+                    animate={{ opacity: 1, y: 0, rotateX: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    transition={{ type: 'spring', stiffness: 260, damping: 22, delay: 0.62 }}
+                    className="fortune-slip mt-3 w-[min(78vw,300px)] rounded-[20px] px-5 pt-3.5 pb-4 text-center"
+                    style={{ transformPerspective: 700 }}
+                  >
+                    <div className="flex items-center justify-center gap-1.5 text-[11px] font-semibold tracking-[0.18em] text-amber-700 dark:text-amber-300">
+                      <StarGlyph color="#f5a32c" ink="#9a5a06" size={11} />
+                      幸运流星 · 拾光签
+                      <StarGlyph color="#f5a32c" ink="#9a5a06" size={11} />
+                    </div>
+                    <p className="font-editorial mt-2 text-[17px] leading-relaxed font-bold text-fg">{FORTUNE_MAP.get(burst.fortune)!.text}</p>
+                    <div className="mt-1.5 text-[11px] text-muted">已收进星图的拾光签</div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
           </motion.div>
         )}
@@ -881,5 +926,28 @@ function flyMote() {
     target.classList.add('capsule-catch');
     void import('../lib/fx').then((fx) => fx.sparkBurst(tx, ty, { count: 10, spread: 46, gravity: 24, size: [5, 9], duration: 760 }));
   };
+  anim.finished.then(done, done);
+}
+
+/** 幸运流星：从舞台右上方斜划向左下，金色光头 + 长尾（WAAPI，仅 transform / opacity） */
+function flyLuckyMeteor() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const el = document.createElement('i');
+  el.className = 'lucky-meteor';
+  el.style.left = `${w * 0.92}px`;
+  el.style.top = `${h * 0.06}px`;
+  document.body.appendChild(el);
+  const dist = Math.hypot(w, h) * 0.9;
+  const anim = el.animate(
+    [
+      { transform: 'rotate(-35deg) translate3d(0, 0, 0) scaleX(0.15)', opacity: 0 },
+      { transform: `rotate(-35deg) translate3d(${-dist * 0.25}px, 0, 0) scaleX(1)`, opacity: 1, offset: 0.2 },
+      { transform: `rotate(-35deg) translate3d(${-dist * 0.75}px, 0, 0) scaleX(1)`, opacity: 1, offset: 0.72 },
+      { transform: `rotate(-35deg) translate3d(${-dist}px, 0, 0) scaleX(0.4)`, opacity: 0 },
+    ],
+    { duration: 1300, easing: 'cubic-bezier(0.35, 0, 0.55, 1)' },
+  );
+  const done = () => el.remove();
   anim.finished.then(done, done);
 }

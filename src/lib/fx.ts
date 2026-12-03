@@ -4,7 +4,7 @@
  * - 按需动态 import，首屏不加载
  * - DOM 粒子 + WAAPI，只动 transform / opacity，全程合成器执行，不逐帧占用主线程
  * - 粒子池复用，同时存在的粒子不超过 MAX；池满时多余的粒子直接省略
- * - 系统开启「减少动态效果」时全部跳过
+ * - 系统开启「减少动态效果」或静心模式时全部跳过
  */
 
 const MAX = 48;
@@ -13,7 +13,11 @@ let layer: HTMLDivElement | null = null;
 const pool: HTMLSpanElement[] = [];
 let live = 0;
 
-const reduced = () => typeof window === 'undefined' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** 减少动态效果或静心模式下，所有粒子都不出现 */
+const reduced = () =>
+  typeof window === 'undefined' ||
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+  document.documentElement.dataset.calm !== undefined;
 
 function getLayer() {
   if (layer?.isConnected) return layer;

@@ -629,8 +629,8 @@ export function PresenceAvatar({ present, ...props }: { name: string; color: str
 }
 
 export function MemberChips() {
-  const { session, memberFilter, setMemberFilter, starmap } = useStore();
-  const present = new Set(starmap?.family?.presentToday ?? []);
+  const { session, memberFilter, setMemberFilter, starmap, calm } = useStore();
+  const present = new Set(calm ? [] : (starmap?.family?.presentToday ?? []));
   const btnRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
 
   useEffect(() => {

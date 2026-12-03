@@ -3,13 +3,14 @@
  *
  * - 用 click（而非 pointerdown）触发：滚动手势不会误亮，键盘触发时从元素中心漾开
  * - 光晕是固定定位的独立合成层（不插入目标元素，不改变布局与层叠），WAAPI 只动 transform / opacity
- * - 同时最多 3 圈；减少动态效果时不启用
+ * - 同时最多 3 圈；减少动态效果时不启用，静心模式下暂停
  */
 const SELECTOR = 'button, a[href], [role="button"], [role="tab"], label[for], [data-glow]';
 const MAX_LIVE = 3;
 let live = 0;
 
 function glow(e: MouseEvent) {
+  if (document.documentElement.dataset.calm !== undefined) return;
   const target = (e.target as Element | null)?.closest<HTMLElement>(SELECTOR);
   if (!target || target.closest('[data-no-glow]') || (target as HTMLButtonElement).disabled) return;
   if (live >= MAX_LIVE) return;

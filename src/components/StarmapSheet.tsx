@@ -7,6 +7,7 @@ import { CONSTELLATIONS, LIGHT_WEEK_THRESHOLD, STARS, starsOf, type Constellatio
 import type { StarUnlock, WeekReview } from '../types';
 import { ConstellationArt, LightDots, StarGlyph } from './StarGlyphs';
 import { FamilyMoonCard } from './FamilyMoon';
+import { FORTUNES, FORTUNE_MAP } from '../lib/fortunes';
 
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
 
@@ -634,6 +635,32 @@ export default function StarmapSheet({ open, onClose, review }: { open: boolean;
             {CONSTELLATIONS.map((c, i) => (
               <ConstellationCard key={c.id} spec={c} unlocks={unlocks} index={i} />
             ))}
+
+            {/* 拾光签：幸运流星送来的生活短句 */}
+            <section className="starmap-stagger starmap-card rounded-[24px] p-4" style={{ '--s': CONSTELLATIONS.length + 2 } as CSSProperties}>
+              <div className="flex items-end justify-between gap-2">
+                <div>
+                  <div className="eyebrow">幸运流星</div>
+                  <h3 className="font-editorial mt-0.5 text-[17px] font-bold">拾光签</h3>
+                </div>
+                <span className="num text-xs text-muted">
+                  {starmap?.fortunes?.length ?? 0} / {FORTUNES.length}
+                </span>
+              </div>
+              {starmap?.fortunes && starmap.fortunes.length > 0 ? (
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  {[...starmap.fortunes].reverse().map((f) => (
+                    <div key={f.id} className="fortune-mini rounded-2xl px-3 pt-2.5 pb-2">
+                      <p className="font-editorial text-[13px] leading-relaxed font-semibold">{FORTUNE_MAP.get(f.id)?.text}</p>
+                      <div className="num mt-1 text-[11px] text-muted">{fmtDate(f.date)}</div>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+              <p className="mt-2.5 text-xs leading-relaxed text-muted">
+                每天计入「今日之光」的前 3 笔记账，偶尔会划过一颗幸运流星，送来一张拾光签。只是一份小惊喜，与进度和金额都无关。
+              </p>
+            </section>
 
             <p className="pt-1 pb-3 text-center text-[11px] text-muted">星只为习惯、节奏与觉察而亮，与花了多少钱无关</p>
           </div>

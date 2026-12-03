@@ -67,8 +67,9 @@ function NumSlot({ ready, width, children }: { ready: boolean; width: string; ch
 }
 
 export default function Family() {
-  const { session, refreshSession, toast, version, online, starmap } = useStore();
-  const present = new Set(starmap?.family?.presentToday ?? []);
+  const { session, refreshSession, toast, version, online, starmap, calm } = useStore();
+  // 静心模式：不显示家庭月相与同心在场
+  const present = new Set(calm ? [] : (starmap?.family?.presentToday ?? []));
   const month = thisMonth();
   // 与统计页共用「全家 · 本月支出」缓存：再次进入时首帧即为上次数值，不再从 0 跳变
   const [stats, setStats] = useState<Stats | null>(() => readCachedStats(month, 'expense', 0));
@@ -249,7 +250,7 @@ export default function Family() {
         </Card>
       </div>
 
-      {starmap?.family && (
+      {starmap?.family && !calm && (
         <div className="animate-fade-up">
           <Card>
             <FamilyMoonCard family={starmap.family} />

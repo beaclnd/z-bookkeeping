@@ -8,6 +8,10 @@ export interface User {
   color: string;
   role: 'owner' | 'member';
   visibility: Visibility;
+  /** 静心模式：隐藏所有游戏化元素与特效（旧缓存可能没有） */
+  calmMode?: boolean;
+  /** 当前极光主题（集齐对应星座后解锁；'' 为默认晨曦） */
+  aurora?: string;
 }
 
 export interface Member {
@@ -193,19 +197,27 @@ export interface StarmapData {
   /** 首次同步时从历史记录中点亮的星数（只在那一次返回 > 0） */
   backfilled: number;
   family: FamilyLight;
+  /** 收藏的拾光签（旧缓存可能没有） */
+  fortunes?: { id: string; date: string }[];
 }
 
 /** 写操作的响应：最新星图 + 本次新点亮的星（不含历史推算） */
 export interface StarmapResult {
   starmap: StarmapData;
   newlyStars: string[];
+  /** 本次幸运流星赠送的拾光签 */
+  fortune?: string;
 }
 
 export interface WrappedPersona {
   id: string;
   title: string;
-  badgeIcon: string;
+  /** 称号徽记：星座光色四芒星（ConstellationId）或月相；旧缓存只有 badgeIcon */
+  glyph?: 'heng' | 'zhi' | 'cha' | 'tong' | 'yan' | 'moon';
+  badgeIcon?: string;
   tagline: string;
+  /** 得到这个称号的依据（只讲节奏与习惯，不讲金额） */
+  basis?: string;
   accentA: string;
   accentB: string;
 }
@@ -239,4 +251,12 @@ export interface MonthlyWrappedData {
     coLitDays: number;
   } | null;
   persona: WrappedPersona;
+  /** 本月光周（周日落在本月的完整周）：达成数 / 总数 */
+  lightWeeks?: { achieved: number; total: number };
+  /** 本月确认的清风日 */
+  breezeDays?: number;
+  /** 本月点亮的星（只在画报范围包含自己时返回） */
+  stars?: { id: string; date: string }[];
+  /** 本月家庭月相 */
+  moon?: MoonInfo | null;
 }

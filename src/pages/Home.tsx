@@ -74,6 +74,7 @@ export default function Home() {
     confirmBreeze,
     undoBreeze,
     logStarEvent,
+    calm,
   } = useStore();
   // 数据与其所属的「月份 + 成员」绑定：切换时在渲染阶段同步读取新月份缓存（React「渲染期调整 state」模式），
   // 切月后的第一帧就是新月份数据——不会先用旧月份数据挂载一遍列表、等 effect 再换掉
@@ -263,7 +264,8 @@ export default function Home() {
   // ---------- 拾光星图：光谱胶囊 · 清风日询问 · 周复盘 · 首次推算通知 ----------
   const light = starmap?.light;
   const weekDays = light?.thisWeek.days ?? [];
-  const ownScope = isCurMonth && (memberFilter === 0 || memberFilter === user.id);
+  // 静心模式：不显示光谱胶囊、清风日询问、周复盘与回溯通知
+  const ownScope = !calm && isCurMonth && (memberFilter === 0 || memberFilter === user.id);
   const breeze = starmap?.breeze;
   const nowHour = new Date().getHours();
   void flagTick;
@@ -284,7 +286,7 @@ export default function Home() {
   const reviewVisible = Boolean(
     review && ownScope && online && (review.start !== light?.thisWeek.start || nowHour >= 18) && !hasStarFlag(`review:${review.start}`),
   );
-  const backfillNotice = starmap ? readBackfillPending() : 0;
+  const backfillNotice = starmap && !calm ? readBackfillPending() : 0;
 
   return (
     <div className="space-y-3.5">
@@ -304,19 +306,21 @@ export default function Home() {
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           {/* 光谱胶囊：连续光周 + 本周 7 颗小星；「今日之光」光粒会飞入这里 */}
-          <button
-            type="button"
-            data-light-capsule
-            aria-label={`拾光星图：连续 ${light?.run ?? 0} 个光周，本周点亮 ${light?.thisWeek.litCount ?? 0} 天`}
-            onClick={() => openStarmap()}
-            className={`num flex min-h-11 items-center gap-2 rounded-full pr-3 pl-2.5 text-xs font-semibold transition-transform active:scale-95 ${
-              light?.thisWeek.achieved ? 'bg-amber-500/14 text-amber-800 ring-1 ring-amber-500/30 dark:text-amber-300' : 'glass-tile text-fg'
-            }`}
-          >
-            <StarGlyph color="#f5a32c" size={14} lit={(light?.run ?? 0) > 0 || (light?.thisWeek.litCount ?? 0) > 0} />
-            <span>{light && light.run > 0 ? light.run : '拾光'}</span>
-            {weekDays.length > 0 && <LightDots days={weekDays} size={4} gap={2.5} className="text-muted" />}
-          </button>
+          {!calm && (
+            <button
+              type="button"
+              data-light-capsule
+              aria-label={`拾光星图：连续 ${light?.run ?? 0} 个光周，本周点亮 ${light?.thisWeek.litCount ?? 0} 天`}
+              onClick={() => openStarmap()}
+              className={`num flex min-h-11 items-center gap-2 rounded-full pr-3 pl-2.5 text-xs font-semibold transition-transform active:scale-95 ${
+                light?.thisWeek.achieved ? 'bg-amber-500/14 text-amber-800 ring-1 ring-amber-500/30 dark:text-amber-300' : 'glass-tile text-fg'
+              }`}
+            >
+              <StarGlyph color="#f5a32c" size={14} lit={(light?.run ?? 0) > 0 || (light?.thisWeek.litCount ?? 0) > 0} />
+              <span>{light && light.run > 0 ? light.run : '拾光'}</span>
+              {weekDays.length > 0 && <LightDots days={weekDays} size={4} gap={2.5} className="text-muted" />}
+            </button>
+          )}
           <Link
             to="/me"
             aria-label="个人中心"

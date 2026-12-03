@@ -22,6 +22,7 @@ import {
   type PendingTx,
 } from './lib/offline';
 import { STAR_MAP, STARS, CONSTELLATION_MAP } from './lib/stars';
+import { AURORA_MAP } from './lib/auroras';
 import type { Category, Member, Session, StarmapData, StarmapResult, Transaction, User } from './types';
 
 const SaveBurst = lazy(() => import('./components/SaveBurst'));
@@ -48,6 +49,10 @@ interface Store {
   setMemberFilter: (id: number) => void;
   memberById: (id: number) => Member | undefined;
   theme: Theme;
+  /** 静心模式：隐藏光谱、星图入口、流星、周仪式、月相与所有特效，只保留记账与普通保存反馈 */
+  calm: boolean;
+  /** 修改静心模式 / 极光主题（乐观更新，失败回滚） */
+  setPrefs: (patch: { calmMode?: boolean; aurora?: string }) => Promise<void>;
   /** origin：触发点（视口坐标），用于圆形揭幕主题切换 */
   toggleTheme: (origin?: { x: number; y: number }) => void;
   toast: (text: string) => void;
@@ -129,6 +134,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const syncingRef = useRef(false);
   const refreshInFlightRef = useRef<Promise<void> | null>(null);
   const sessionRef = useRef(session);
+  const calm = !!session?.user.calmMode;
+  const aurora = session?.user.aurora ?? '';
+  // 静心模式与极光主题写到 <html> 上：CSS 与特效模块据此生效（首帧由 index.html 内联脚本按缓存先行设置）
+  useEffect(() => {
+    const root = document.documentElement;
+    if (calm) root.dataset.calm = '';
+    else delete root.dataset.calm;
+    if (aurora) root.dataset.aurora = aurora;
+    else delete root.dataset.aurora;
+  }, [calm, aurora]);
   sessionRef.current = session;
 
   const toast = useCallback((text: string) => {
@@ -150,7 +165,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!prev) return prev;
       return { ...prev, ...patch };
     });
-    if (patch.newlyStars?.length) {
+    if (patch.fortune && !sessionRef.current?.user.calmMode) {
+      // 幸运流星：留足时间看清拾光签
+      navigator.vibrate?.([6, 40, 10, 40, 22]);
+      window.clearTimeout(burstTimer.current);
+      burstTimer.current = window.setTimeout(() => setBurst(null), 4600);
+    } else if (patch.newlyStars?.length) {
       navigator.vibrate?.([8, 30, 14]);
       window.clearTimeout(burstTimer.current);
       burstTimer.current = window.setTimeout(() => setBurst(null), 2600);
@@ -171,7 +191,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const completed = (r.newlyStars ?? [])
         .map((id) => STAR_MAP.get(id)?.constellation)
         .find((c) => c && STARS.filter((s) => s.constellation === c).every((s) => litIds.has(s.id)));
-      if (weekJustLit || moonJustFull || completed) {
+      const calmNow = !!sessionRef.current?.user.calmMode;
+      if (!calmNow && (weekJustLit || moonJustFull || completed)) {
         void import('./lib/fx').then((fx) => {
           if (weekJustLit) window.setTimeout(fx.weekCeremony, 1850);
           if (moonJustFull || completed) {
@@ -179,6 +200,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             window.setTimeout(() => fx.dustShower(c ? { colors: [c.color, '#fff3d6', '#ffd48a'] } : undefined), 2450);
           }
         });
+      }
+      // 集齐星座：解锁对应的极光主题
+      if (!calmNow && completed) {
+        const aurora = AURORA_MAP.get(completed);
+        if (aurora) {
+          window.setTimeout(() => {
+            setToastMsg({ id: Date.now(), text: `✦ 集齐${CONSTELLATION_MAP.get(completed)?.name ?? ''}，解锁极光主题「${aurora.name}」，可在「我的」里切换` });
+            window.clearTimeout(timer.current);
+            timer.current = window.setTimeout(() => setToastMsg(null), 3600);
+          }, 3400);
+        }
       }
     }
     setStarmap(r.starmap);
@@ -190,7 +222,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   /** 非记账场景新点亮的星（月末结算、复盘等）：以一句轻提示告知，不打断操作 */
   const announceStars = useCallback((ids: string[]) => {
     const first = ids.map((id) => STAR_MAP.get(id)).find(Boolean);
-    if (!first) return;
+    if (!first || sessionRef.current?.user.calmMode) return;
     const c = CONSTELLATION_MAP.get(first.constellation);
     navigator.vibrate?.([8, 30, 14]);
     window.setTimeout(() => {
@@ -277,6 +309,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return next;
     });
   }, []);
+
+  const setPrefs = useCallback(
+    async (patch: { calmMode?: boolean; aurora?: string }) => {
+      const prev = sessionRef.current?.user;
+      if (!prev) return;
+      patchUser(patch);
+      try {
+        await api('/me', 'PUT', patch);
+      } catch (e) {
+        patchUser({ calmMode: prev.calmMode, aurora: prev.aurora });
+        toast((e as Error).message || '保存失败，请重试');
+      }
+    },
+    [patchUser, toast],
+  );
 
   const reloadNoteHistory = useCallback(async () => {
     try {
@@ -559,6 +606,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     sessionResolved,
     refreshSession,
     patchUser,
+    calm,
+    setPrefs,
     logout: async () => {
       logoutIntent = true;
       await api('/auth/logout', 'POST').catch(() => {});

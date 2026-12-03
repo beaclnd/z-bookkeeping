@@ -8,6 +8,9 @@ import { useStore } from '../store';
 import type { MonthlyWrappedData } from '../types';
 import { CoOrbitMark, WaxEnvelopeMark } from './GamificationGlyphs';
 import { CategoryGlyph, LightArcWatermark, RollingMoney, Skeleton } from './ui';
+import { StarGlyph } from './StarGlyphs';
+import { MoonGlyph } from './FamilyMoon';
+import { CONSTELLATION_MAP, STAR_MAP } from '../lib/stars';
 
 const SLIDE_COUNT = 4;
 const MON_FIRST_ORDER = [
@@ -31,7 +34,7 @@ export default function MonthlyWrappedModal({
   userId?: number;
   onClose: () => void;
 }) {
-  const { online, toast, logStarEvent } = useStore();
+  const { online, toast, logStarEvent, calm } = useStore();
   const [slide, setSlide] = useState(0);
   const [data, setData] = useState<MonthlyWrappedData | null>(() => readCachedWrapped(month, userId));
   const [loading, setLoading] = useState(false);
@@ -818,7 +821,15 @@ export default function MonthlyWrappedModal({
                               background: `radial-gradient(circle at 50% 30%, ${data.persona.accentA}2e, transparent 72%)`,
                             }}
                           />
-                          <span className="relative leading-none">{data.persona.badgeIcon}</span>
+                          <span className="relative leading-none">
+                            {data.persona.glyph === 'moon' ? (
+                              <MoonGlyph illumination={0.5} size={54} />
+                            ) : data.persona.glyph ? (
+                              <StarGlyph color={CONSTELLATION_MAP.get(data.persona.glyph)?.color ?? '#f5a32c'} size={50} />
+                            ) : (
+                              data.persona.badgeIcon
+                            )}
+                          </span>
                         </div>
                       </div>
                     </div>
@@ -829,6 +840,11 @@ export default function MonthlyWrappedModal({
                     <p className="mt-2 max-w-[260px] text-xs leading-relaxed text-muted">
                       「{data.persona.tagline}」
                     </p>
+                    {data.persona.basis && (
+                      <div className="num mt-2 text-[11px] font-semibold" style={{ color: data.persona.accentA }}>
+                        {data.persona.basis}
+                      </div>
+                    )}
 
                     <div className="medallion-tile num mt-4 inline-flex items-center gap-2 rounded-full px-3.5 py-1 text-[11px] font-medium text-muted">
                       <Sparkles size={11} aria-hidden="true" className="text-accent" />
@@ -838,6 +854,28 @@ export default function MonthlyWrappedModal({
                       <span>·</span>
                       <span>{data.txCount} 笔</span>
                     </div>
+
+                    {/* 本月点亮的星与家庭月相（静心模式下不显示） */}
+                    {!calm && ((data.stars && data.stars.length > 0) || data.moon) && (
+                      <div className="mt-3.5 flex w-full items-center justify-center gap-4 border-t border-dashed border-black/[0.1] pt-3 dark:border-white/[0.12]">
+                        {data.moon && (
+                          <span className="flex items-center gap-1.5 text-[11px] text-muted">
+                            <MoonGlyph illumination={data.moon.illumination} full={data.moon.full} size={22} />
+                            {data.moon.full ? '满月' : `月相 ${data.moon.litDays}/${data.moon.days}`}
+                          </span>
+                        )}
+                        {data.stars && data.stars.length > 0 && (
+                          <span className="flex min-w-0 items-center gap-1 text-[11px] text-muted">
+                            {data.stars.slice(0, 6).map((st) => {
+                              const spec = STAR_MAP.get(st.id);
+                              const c = spec ? CONSTELLATION_MAP.get(spec.constellation) : undefined;
+                              return <StarGlyph key={st.id} color={c?.color ?? '#f5a32c'} size={13} />;
+                            })}
+                            <span className="ml-0.5 whitespace-nowrap">点亮 {data.stars.length} 颗星</span>
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </section>
               </div>

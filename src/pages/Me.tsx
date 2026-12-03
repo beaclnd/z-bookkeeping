@@ -1,8 +1,9 @@
 import { lazy, Suspense, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronRight, Download, Eye, EyeOff, FileUp, KeyRound, LogOut, Moon, Pencil, Plus, Shield, Sparkles, Sun, Tags, Upload, X } from 'lucide-react';
+import { Check, ChevronRight, Download, Eye, EyeOff, FileUp, KeyRound, Leaf, Lock, LogOut, Moon, Palette, Pencil, Plus, Shield, Sparkles, Sun, Tags, Upload, X } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
-import { CONSTELLATIONS, STARS, starsOf } from '../lib/stars';
+import { CONSTELLATIONS, CONSTELLATION_MAP, STARS, starsOf } from '../lib/stars';
+import { AURORAS, AURORA_MAP } from '../lib/auroras';
 import { decodeCsvFile, parseCsvText, type CsvParseResult } from '../lib/csvImport';
 import { money } from '../lib/format';
 import { Avatar, Card, LightArcWatermark, PageTitle, Segmented } from '../components/ui';
@@ -415,11 +416,11 @@ function CsvImporter({ onDone }: { onDone: () => void }) {
 }
 
 export default function Me() {
-  const { session, refreshSession, patchUser, logout, theme, toggleTheme, toast, bump, starmap } = useStore();
+  const { session, refreshSession, patchUser, logout, theme, toggleTheme, toast, bump, starmap, calm, setPrefs } = useStore();
   const [starmapMounted, setStarmapMounted] = useState(false);
   const [starmapOpen, setStarmapOpen] = useState(false);
   const litStars = useMemo(() => new Set((starmap?.stars ?? []).map((s) => s.id)), [starmap]);
-  const [open, setOpen] = useState<'' | 'profile' | 'privacy' | 'cats' | 'import' | 'export' | 'password'>('');
+  const [open, setOpen] = useState<'' | 'profile' | 'privacy' | 'aurora' | 'cats' | 'import' | 'export' | 'password'>('');
   const [profile, setProfile] = useState({ nickname: session?.user.nickname ?? '', color: session?.user.color ?? PALETTE[0] });
   const [pw, setPw] = useState({ oldPassword: '', newPassword: '' });
   const privacyReqId = useRef(0);
@@ -511,43 +512,45 @@ export default function Me() {
         </form>
       </Collapse>
 
-      {/* 「拾光星图」入口卡：连续光周与四个星座的点亮进度 */}
-      <div className="animate-fade-up">
-        <button
-          type="button"
-          onClick={() => {
-            navigator.vibrate?.(5);
-            setStarmapMounted(true);
-            setStarmapOpen(true);
-          }}
-          className="glass flex w-full items-center justify-between gap-3 rounded-3xl p-4 text-left transition-transform active:scale-[0.99]"
-        >
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-2xl bg-amber-500/12 ring-1 ring-amber-500/22">
-              <StarGlyph color="#f5a32c" size={24} />
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="text-sm font-bold">拾光星图</div>
-              <div className="num mt-0.5 truncate text-xs text-muted">
-                连续 {starmap?.light.run ?? 0} 个光周 · 已点亮 {litStars.size} / {STARS.length} 颗星
-              </div>
-              <div className="mt-1.5 flex items-center gap-2.5">
-                {CONSTELLATIONS.map((c) => {
-                  const all = starsOf(c.id);
-                  const n = all.filter((st) => litStars.has(st.id)).length;
-                  return (
-                    <span key={c.id} className="num flex items-center gap-0.5 text-[10px] text-muted" title={c.name}>
-                      <StarGlyph color={c.color} size={9} lit={n > 0} />
-                      {n}/{all.length}
-                    </span>
-                  );
-                })}
+      {/* 「拾光星图」入口卡：连续光周与五个星座的点亮进度（静心模式下隐藏） */}
+      {!calm && (
+        <div className="animate-fade-up">
+          <button
+            type="button"
+            onClick={() => {
+              navigator.vibrate?.(5);
+              setStarmapMounted(true);
+              setStarmapOpen(true);
+            }}
+            className="glass flex w-full items-center justify-between gap-3 rounded-3xl p-4 text-left transition-transform active:scale-[0.99]"
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-2xl bg-amber-500/12 ring-1 ring-amber-500/22">
+                <StarGlyph color="#f5a32c" size={24} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-bold">拾光星图</div>
+                <div className="num mt-0.5 truncate text-xs text-muted">
+                  连续 {starmap?.light.run ?? 0} 个光周 · 已点亮 {litStars.size} / {STARS.length} 颗星
+                </div>
+                <div className="mt-1.5 flex items-center gap-2.5">
+                  {CONSTELLATIONS.map((c) => {
+                    const all = starsOf(c.id);
+                    const n = all.filter((st) => litStars.has(st.id)).length;
+                    return (
+                      <span key={c.id} className="num flex items-center gap-0.5 text-[10px] text-muted" title={c.name}>
+                        <StarGlyph color={c.color} size={9} lit={n > 0} />
+                        {n}/{all.length}
+                      </span>
+                    );
+                  })}
+                </div>
               </div>
             </div>
-          </div>
-          <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-muted" />
-        </button>
-      </div>
+            <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-muted" />
+          </button>
+        </div>
+      )}
 
       <div className="animate-fade-up">
         <div className="glass divide-y divide-black/5 overflow-hidden rounded-3xl dark:divide-white/5">
@@ -605,6 +608,79 @@ export default function Me() {
               </span>
             }
           />
+          <Row
+            icon={<Leaf size={16} />}
+            label="静心模式"
+            desc="隐藏光谱、星图、流星、周复盘、月相与所有特效，只安静记账"
+            role="switch"
+            ariaChecked={calm}
+            onClick={() => {
+              navigator.vibrate?.(5);
+              void setPrefs({ calmMode: !calm });
+              toast(calm ? '已退出静心模式，星图与光影回来了' : '已开启静心模式，只保留记账本身');
+            }}
+            right={
+              <span aria-hidden="true" className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition ${calm ? 'bg-accent' : 'bg-black/15'}`}>
+                <span className={`theme-knob size-5 rounded-full bg-white shadow ${calm ? 'translate-x-5' : ''}`} />
+              </span>
+            }
+          />
+          {!calm && (
+            <div>
+              <Row
+                icon={<Palette size={16} />}
+                label="极光主题"
+                desc="集齐一个星座，解锁一套总览卡极光"
+                ariaExpanded={open === 'aurora'}
+                onClick={() => toggle('aurora')}
+                right={
+                  <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-accent">
+                    {AURORA_MAP.get(user.aurora ?? '')?.name ?? '晨曦'}
+                    <ChevronRight size={15} aria-hidden="true" className={`transition-transform ${open === 'aurora' ? 'rotate-90' : ''}`} />
+                  </span>
+                }
+              />
+              <Collapse open={open === 'aurora'}>
+                <div role="radiogroup" aria-label="极光主题" className="grid grid-cols-3 gap-2">
+                  {AURORAS.map((a) => {
+                    const spec = a.id ? CONSTELLATION_MAP.get(a.id) : undefined;
+                    const unlocked = !a.id || starsOf(a.id).every((st) => litStars.has(st.id));
+                    const active = (user.aurora ?? '') === a.id;
+                    return (
+                      <button
+                        key={a.id || 'dawn'}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        aria-disabled={!unlocked}
+                        onClick={() => {
+                          if (!unlocked) {
+                            toast(`集齐${spec?.name ?? ''}后解锁「${a.name}」`);
+                            return;
+                          }
+                          if (!active) void setPrefs({ aurora: a.id });
+                        }}
+                        className={`aurora-tile relative flex flex-col items-center gap-1.5 rounded-2xl px-2 pt-3 pb-2.5 text-xs transition-transform active:scale-95 ${
+                          active ? 'ring-2 ring-accent' : 'ring-1 ring-black/[0.06] dark:ring-white/[0.08]'
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`aurora-swatch grid size-11 place-items-center rounded-full ${unlocked ? '' : 'opacity-35 grayscale'}`}
+                          style={{ background: `radial-gradient(circle at 30% 30%, #fff8 0%, transparent 40%), linear-gradient(140deg, ${a.a}, ${a.b})` }}
+                        >
+                          {!unlocked && <Lock size={14} className="text-white drop-shadow" />}
+                          {active && <Check size={16} strokeWidth={3} className="text-white drop-shadow" />}
+                        </span>
+                        <span className={`font-semibold ${unlocked ? '' : 'text-muted'}`}>{a.name}</span>
+                        <span className="text-[11px] leading-tight text-muted">{spec ? (unlocked ? spec.name : `集齐${spec.name}`) : '默认'}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </Collapse>
+            </div>
+          )}
           <div>
             <Row icon={<Tags size={16} />} label="分类管理" ariaExpanded={open === 'cats'} onClick={() => toggle('cats')} />
             <Collapse open={open === 'cats'}>

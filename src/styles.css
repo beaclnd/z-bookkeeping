@@ -2356,3 +2356,205 @@ input[type='date']::-webkit-calendar-picker-indicator { cursor: pointer; }
     display: none;
   }
 }
+
+/* ======================= 第三期：静心模式 · 极光主题 · 拾光签 ======================= */
+/* 静心模式：环境光、光尘、流光边框与常驻特效全部关闭，只保留记账本身 */
+html[data-calm] .bg-drift,
+html[data-calm] .bg-motes,
+html[data-calm] .rim-light,
+html[data-calm] .swipe-sheen-clip {
+  display: none;
+}
+html[data-calm] .hero-ledger::before {
+  animation: none;
+}
+
+/* 极光主题：总览卡（hero 卡）的配色光晕 + 一条缓慢流动的极光带（画在卡片自身背景之上、内容之下） */
+html[data-aurora] .hero-ledger::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  left: -30%;
+  right: -30%;
+  top: -25%;
+  height: 115%;
+  pointer-events: none;
+  background:
+    linear-gradient(100deg, transparent 14%, var(--au-a) 34%, var(--au-b) 50%, transparent 68%),
+    linear-gradient(100deg, transparent 56%, var(--au-b) 70%, transparent 84%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 28%, rgba(0, 0, 0, 0.55) 68%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 28%, rgba(0, 0, 0, 0.55) 68%, transparent 100%);
+  opacity: 0.85;
+  animation: aurora-flow 16s ease-in-out infinite alternate;
+  will-change: transform;
+}
+@keyframes aurora-flow {
+  from { transform: translate3d(-14%, 0, 0) skewY(-4deg); }
+  to { transform: translate3d(14%, 8%, 0) skewY(4deg); }
+}
+html[data-aurora='heng'] .hero-ledger {
+  --au-a: rgba(245, 163, 44, 0.42);
+  --au-b: rgba(255, 214, 140, 0.4);
+  background:
+    radial-gradient(120% 95% at 100% 0%, rgba(245, 163, 44, 0.24) 0%, rgba(245, 163, 44, 0) 58%),
+    radial-gradient(90% 80% at 0% 100%, rgba(255, 212, 138, 0.28) 0%, rgba(255, 212, 138, 0) 56%),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.88) 0%, rgba(255, 251, 242, 0.74) 100%);
+}
+html[data-aurora='zhi'] .hero-ledger {
+  --au-a: rgba(20, 184, 166, 0.36);
+  --au-b: rgba(125, 211, 252, 0.38);
+  background:
+    radial-gradient(120% 95% at 100% 0%, rgba(20, 184, 166, 0.22) 0%, rgba(20, 184, 166, 0) 58%),
+    radial-gradient(90% 80% at 0% 100%, rgba(125, 211, 252, 0.26) 0%, rgba(125, 211, 252, 0) 56%),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.88) 0%, rgba(246, 253, 252, 0.74) 100%);
+}
+html[data-aurora='cha'] .hero-ledger {
+  --au-a: rgba(139, 108, 255, 0.36);
+  --au-b: rgba(196, 181, 253, 0.42);
+  background:
+    radial-gradient(120% 95% at 100% 0%, rgba(139, 108, 255, 0.24) 0%, rgba(139, 108, 255, 0) 58%),
+    radial-gradient(90% 80% at 0% 100%, rgba(196, 181, 253, 0.28) 0%, rgba(196, 181, 253, 0) 56%),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.88) 0%, rgba(250, 248, 255, 0.74) 100%);
+}
+html[data-aurora='tong'] .hero-ledger {
+  --au-a: rgba(255, 138, 92, 0.38);
+  --au-b: rgba(249, 168, 212, 0.4);
+  background:
+    radial-gradient(120% 95% at 100% 0%, rgba(255, 138, 92, 0.24) 0%, rgba(255, 138, 92, 0) 58%),
+    radial-gradient(90% 80% at 0% 100%, rgba(249, 168, 212, 0.28) 0%, rgba(249, 168, 212, 0) 56%),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.88) 0%, rgba(255, 249, 246, 0.74) 100%);
+}
+html[data-aurora='yan'] .hero-ledger {
+  --au-a: rgba(232, 96, 143, 0.36);
+  --au-b: rgba(251, 191, 36, 0.38);
+  background:
+    radial-gradient(120% 95% at 100% 0%, rgba(232, 96, 143, 0.24) 0%, rgba(232, 96, 143, 0) 58%),
+    radial-gradient(90% 80% at 0% 100%, rgba(251, 191, 36, 0.26) 0%, rgba(251, 191, 36, 0) 56%),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.88) 0%, rgba(255, 250, 244, 0.74) 100%);
+}
+[data-theme='dark'][data-aurora] .hero-ledger::before {
+  opacity: 1;
+}
+[data-theme='dark'][data-aurora='heng'] .hero-ledger {
+  --au-a: rgba(245, 163, 44, 0.3);
+  --au-b: rgba(255, 214, 140, 0.24);
+  background:
+    radial-gradient(110% 90% at 100% 0%, rgba(245, 163, 44, 0.22) 0%, rgba(245, 163, 44, 0) 58%),
+    radial-gradient(95% 80% at 0% 100%, rgba(255, 196, 100, 0.14) 0%, rgba(255, 196, 100, 0) 58%),
+    linear-gradient(160deg, rgba(36, 30, 40, 0.84) 0%, rgba(22, 18, 30, 0.8) 100%);
+}
+[data-theme='dark'][data-aurora='zhi'] .hero-ledger {
+  --au-a: rgba(45, 212, 191, 0.28);
+  --au-b: rgba(56, 189, 248, 0.24);
+  background:
+    radial-gradient(110% 90% at 100% 0%, rgba(45, 212, 191, 0.2) 0%, rgba(45, 212, 191, 0) 58%),
+    radial-gradient(95% 80% at 0% 100%, rgba(56, 189, 248, 0.14) 0%, rgba(56, 189, 248, 0) 58%),
+    linear-gradient(160deg, rgba(20, 34, 44, 0.84) 0%, rgba(14, 22, 32, 0.8) 100%);
+}
+[data-theme='dark'][data-aurora='cha'] .hero-ledger {
+  --au-a: rgba(155, 124, 255, 0.32);
+  --au-b: rgba(196, 181, 253, 0.22);
+  background:
+    radial-gradient(110% 90% at 100% 0%, rgba(155, 124, 255, 0.26) 0%, rgba(155, 124, 255, 0) 58%),
+    radial-gradient(95% 80% at 0% 100%, rgba(120, 90, 255, 0.16) 0%, rgba(120, 90, 255, 0) 58%),
+    linear-gradient(160deg, rgba(30, 26, 60, 0.84) 0%, rgba(18, 16, 38, 0.8) 100%);
+}
+[data-theme='dark'][data-aurora='tong'] .hero-ledger {
+  --au-a: rgba(255, 138, 92, 0.3);
+  --au-b: rgba(244, 114, 182, 0.24);
+  background:
+    radial-gradient(110% 90% at 100% 0%, rgba(255, 138, 92, 0.22) 0%, rgba(255, 138, 92, 0) 58%),
+    radial-gradient(95% 80% at 0% 100%, rgba(244, 114, 182, 0.14) 0%, rgba(244, 114, 182, 0) 58%),
+    linear-gradient(160deg, rgba(40, 26, 36, 0.84) 0%, rgba(26, 16, 26, 0.8) 100%);
+}
+[data-theme='dark'][data-aurora='yan'] .hero-ledger {
+  --au-a: rgba(244, 114, 182, 0.3);
+  --au-b: rgba(251, 191, 36, 0.24);
+  background:
+    radial-gradient(110% 90% at 100% 0%, rgba(244, 114, 182, 0.22) 0%, rgba(244, 114, 182, 0) 58%),
+    radial-gradient(95% 80% at 0% 100%, rgba(251, 191, 36, 0.14) 0%, rgba(251, 191, 36, 0) 58%),
+    linear-gradient(160deg, rgba(40, 24, 34, 0.84) 0%, rgba(24, 16, 24, 0.8) 100%);
+}
+.aurora-tile {
+  background: var(--glass-tile);
+}
+
+/* 拾光签：记账庆祝里翻入的签纸 */
+.fortune-slip {
+  position: relative;
+  background: linear-gradient(180deg, #fffaf0 0%, #f8ecd4 100%);
+  border: 1px solid rgba(181, 118, 26, 0.32);
+  box-shadow:
+    0 20px 44px -18px rgba(120, 80, 30, 0.5),
+    inset 0 1px 0 #fff;
+}
+.fortune-slip::before,
+.fortune-slip::after {
+  content: '';
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border: 0 solid rgba(181, 118, 26, 0.45);
+  pointer-events: none;
+}
+.fortune-slip::before {
+  left: 9px;
+  top: 9px;
+  border-width: 1px 0 0 1px;
+}
+.fortune-slip::after {
+  right: 9px;
+  bottom: 9px;
+  border-width: 0 1px 1px 0;
+}
+[data-theme='dark'] .fortune-slip {
+  background: linear-gradient(180deg, #2b2452 0%, #1a1636 100%);
+  border-color: rgba(255, 212, 138, 0.36);
+  box-shadow:
+    0 22px 48px -16px rgba(0, 0, 0, 0.8),
+    0 0 24px -6px rgba(255, 196, 100, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+[data-theme='dark'] .fortune-slip::before,
+[data-theme='dark'] .fortune-slip::after {
+  border-color: rgba(255, 212, 138, 0.45);
+}
+/* 星图里收藏的拾光签 */
+.fortune-mini {
+  background: rgba(255, 250, 236, 0.85);
+  box-shadow: inset 0 0 0 1px rgba(181, 118, 26, 0.24);
+}
+[data-theme='dark'] .fortune-mini {
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 212, 138, 0.2);
+}
+/* 幸运流星：金色光头 + 长尾 */
+.lucky-meteor {
+  position: fixed;
+  z-index: 86;
+  width: 260px;
+  height: 3px;
+  border-radius: 3px;
+  pointer-events: none;
+  transform-origin: 0 50%;
+  background: linear-gradient(90deg, #fff 0%, #ffe39a 16%, rgba(245, 163, 44, 0.65) 42%, rgba(245, 163, 44, 0) 100%);
+  box-shadow: 0 0 16px 3px rgba(255, 196, 100, 0.65);
+  will-change: transform, opacity;
+}
+.lucky-meteor::before {
+  content: '';
+  position: absolute;
+  left: -5px;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  margin-top: -5.5px;
+  border-radius: 9999px;
+  background: #fff;
+  box-shadow: 0 0 18px 6px rgba(255, 220, 140, 0.95);
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-aurora] .hero-ledger::before {
+    animation: none;
+  }
+}

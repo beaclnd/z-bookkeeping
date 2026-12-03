@@ -4,8 +4,11 @@ import { sign, verify } from 'hono/jwt';
 import { HTTPException } from 'hono/http-exception';
 import { hashPassword, verifyPassword, randomCode, safeEqual } from './crypto';
 import { DEFAULT_CATEGORIES, MEMBER_COLORS } from './defaults';
-import { buildMonthlyWrapped, resolveToday } from './gamification';
+import { resolveToday } from './gamification';
+import { buildMonthlyWrapped } from './wrapped';
 import { syncStarmap, validBreezeDate, validEvent } from './starmap';
+import { FORTUNES, LUCKY_METEOR_RATE } from '../src/lib/fortunes';
+import { CONSTELLATIONS, DAILY_MOTE_CAP, starsOf } from '../src/lib/stars';
 
 type Env = {
   Bindings: {
@@ -13,6 +16,8 @@ type Env = {
     JWT_SECRET: string;
     ALLOWED_HOST?: string;
     CREATE_FAMILY_PASSCODE?: string;
+    /** 仅本地测试用：覆盖幸运流星概率（0–1），生产环境不设置 */
+    FORTUNE_RATE?: string;
   };
   Variables: { uid: number; fid: number };
 };
@@ -196,9 +201,9 @@ app.get('/auth/session', async (c) => {
   const db = c.env.DB;
   const [user, family, members] = await Promise.all([
     db
-      .prepare('SELECT id, username, nickname, color, role, visibility FROM users WHERE id = ?')
+      .prepare('SELECT id, username, nickname, color, role, visibility, calm_mode AS calmMode, aurora FROM users WHERE id = ?')
       .bind(uid)
-      .first<{ id: number; username: string; nickname: string; color: string; role: string; visibility: string }>(),
+      .first<{ id: number; username: string; nickname: string; color: string; role: string; visibility: string; calmMode: number | boolean; aurora: string }>(),
     db
       .prepare('SELECT id, name, invite_code AS inviteCode, monthly_budget AS monthlyBudget FROM families WHERE id = ?')
       .bind(fid)
@@ -212,6 +217,7 @@ app.get('/auth/session', async (c) => {
     deleteCookie(c, COOKIE, { path: '/' });
     return c.json({ session: null });
   }
+  user.calmMode = user.calmMode === 1;
   return c.json({ session: { user, family, members: members.results } });
 });
 
@@ -314,9 +320,9 @@ app.get('/me', async (c) => {
   const db = c.env.DB;
   const [user, family, members] = await Promise.all([
     db
-      .prepare('SELECT id, username, nickname, color, role, visibility FROM users WHERE id = ?')
+      .prepare('SELECT id, username, nickname, color, role, visibility, calm_mode AS calmMode, aurora FROM users WHERE id = ?')
       .bind(c.get('uid'))
-      .first<{ id: number; username: string; nickname: string; color: string; role: string; visibility: string }>(),
+      .first<{ id: number; username: string; nickname: string; color: string; role: string; visibility: string; calmMode: number | boolean; aurora: string }>(),
     db
       .prepare('SELECT id, name, invite_code AS inviteCode, monthly_budget AS monthlyBudget FROM families WHERE id = ?')
       .bind(c.get('fid'))
@@ -330,6 +336,7 @@ app.get('/me', async (c) => {
     deleteCookie(c, COOKIE, { path: '/' });
     throw fail('账号不存在', 401);
   }
+  user.calmMode = user.calmMode === 1;
   return c.json({
     user,
     family,
@@ -348,12 +355,30 @@ app.put('/me', async (c) => {
   } else if (typeof b.shareDetails === 'boolean') {
     visibility = b.shareDetails ? 'details' : 'total';
   }
-  if (nickname === null && color === null && visibility === null) throw fail('没有需要修改的内容');
+  const calmMode = typeof b.calmMode === 'boolean' ? (b.calmMode ? 1 : 0) : null;
+  let aurora: string | null = null;
+  if (b.aurora !== undefined) {
+    if (b.aurora === '') aurora = '';
+    else {
+      const spec = CONSTELLATIONS.find((x) => x.id === b.aurora);
+      if (!spec) throw fail('极光主题无效');
+      // 只有集齐对应星座才能使用它的极光主题
+      const ids = starsOf(spec.id).map((x) => x.id);
+      const row = await c.env.DB.prepare(
+        `SELECT COUNT(*) AS n FROM star_unlocks WHERE user_id = ? AND star_id IN (${ids.map(() => '?').join(',')})`,
+      )
+        .bind(c.get('uid'), ...ids)
+        .first<{ n: number }>();
+      if ((row?.n ?? 0) < ids.length) throw fail(`集齐${spec.name}后才能使用这套极光`, 403);
+      aurora = spec.id;
+    }
+  }
+  if (nickname === null && color === null && visibility === null && calmMode === null && aurora === null) throw fail('没有需要修改的内容');
   const shareDetails = visibility === null ? null : visibility === 'details' ? 1 : 0;
   await c.env.DB.prepare(
-    'UPDATE users SET nickname = COALESCE(?, nickname), color = COALESCE(?, color), visibility = COALESCE(?, visibility), share_details = COALESCE(?, share_details) WHERE id = ?',
+    'UPDATE users SET nickname = COALESCE(?, nickname), color = COALESCE(?, color), visibility = COALESCE(?, visibility), share_details = COALESCE(?, share_details), calm_mode = COALESCE(?, calm_mode), aurora = COALESCE(?, aurora) WHERE id = ?',
   )
-    .bind(nickname, color, visibility, shareDetails, c.get('uid'))
+    .bind(nickname, color, visibility, shareDetails, calmMode, aurora, c.get('uid'))
     .run();
   return c.json({ ok: true });
 });
@@ -543,6 +568,25 @@ app.get('/transactions', async (c) => {
   });
 });
 
+/**
+ * 幸运流星：计入「今日之光」的记账（当天前 3 笔）约 6% 概率划过，每天最多一张、优先送还没收藏的签。
+ * 静心模式下不抽取。与金额无关，也不影响任何进度
+ */
+async function drawFortune(c: C, uid: number, todayStr: string, todayRecords: number, owned: { id: string; date: string }[]) {
+  if (todayRecords < 1 || todayRecords > DAILY_MOTE_CAP) return null;
+  if (owned.some((f) => f.date === todayStr)) return null;
+  const rate = Number(c.env.FORTUNE_RATE ?? '') || LUCKY_METEOR_RATE;
+  if (Math.random() >= rate) return null;
+  const me = await c.env.DB.prepare('SELECT calm_mode AS calm FROM users WHERE id = ?').bind(uid).first<{ calm: number }>();
+  if (me?.calm === 1) return null;
+  const ownedIds = new Set(owned.map((f) => f.id));
+  const pool = FORTUNES.filter((f) => !ownedIds.has(f.id));
+  if (pool.length === 0) return null;
+  const card = pool[Math.floor(Math.random() * pool.length)];
+  await c.env.DB.prepare('INSERT OR IGNORE INTO fortune_cards (user_id, card_id, got_on) VALUES (?, ?, ?)').bind(uid, card.id, todayStr).run();
+  return card.id;
+}
+
 app.post('/transactions', async (c) => {
   const tx = parseTx(await readJson(c));
   await assertCategory(c, tx.categoryId, tx.type);
@@ -570,7 +614,13 @@ app.post('/transactions', async (c) => {
     }
 
     try {
-      const result = await syncStarmap(c.env.DB, uid, fid, resolveToday(tx.today));
+      const todayStr = resolveToday(tx.today);
+      const result = await syncStarmap(c.env.DB, uid, fid, todayStr);
+      const fortune = tx.date === todayStr ? await drawFortune(c, uid, todayStr, result.starmap.todayRecords, result.starmap.fortunes ?? []) : null;
+      if (fortune) {
+        result.starmap.fortunes = [...(result.starmap.fortunes ?? []), { id: fortune, date: todayStr }];
+        return c.json({ id: row?.id, ...result, fortune });
+      }
       return c.json({ id: row?.id, ...result });
     } catch {
       return c.json(row);

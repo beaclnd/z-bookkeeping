@@ -22,7 +22,14 @@
         if (m) m.setAttribute('content', t === 'dark' ? '#090913' : '#f5f3ee');
         // 路径：有本地会话缓存 → app（问候 + 光幕升起）；否则 → auth（光丝织卡 + 晨光显影）
         var cached = false;
-        try { cached = !!localStorage.getItem('zb:v1:session'); } catch (e) {}
+        try {
+          var ss = localStorage.getItem('zb:v1:session');
+          cached = !!ss;
+          // 静心模式与极光主题先按缓存设置，首帧就不出现光尘 / 不闪默认配色
+          var su = ss && JSON.parse(ss).user;
+          if (su && su.calmMode) root.dataset.calm = '';
+          if (su && su.aurora) root.dataset.aurora = su.aurora;
+        } catch (e) {}
         root.dataset.boot = cached ? 'app' : 'auth';
         // 开场档位：首次 / 开场版本更新 → full；每天第一次 → medium；其余 → quick（与 src/lib/boot.ts 协同）
         var V = '2026.11-dawn', d = new Date();

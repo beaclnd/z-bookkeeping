@@ -67,6 +67,19 @@ function calcWeek(start: string, txDays: Set<string>, breezeDays: Set<string>, t
   return { start, days, litCount, achieved: litCount >= LIGHT_WEEK_THRESHOLD };
 }
 
+/**
+ * 家庭月相（前后端口径一致，画报也复用）：按「离满月的进度」盈满。
+ * 满月：全家点亮 ≥ 当月 80% 的天数；或月份已结束、支出不超预算且点亮 ≥ 15 天
+ */
+export function moonFrom(month: string, litDays: number, completed: boolean, budget: number, monthExpense: number): MoonInfo {
+  const days = daysInMonthOf(month);
+  const target = Math.ceil(days * FULL_MOON_RATIO);
+  const byDays = litDays >= target;
+  const byBudget = completed && budget > 0 && monthExpense <= budget && litDays >= FULL_MOON_BUDGET_DAYS;
+  const full = byDays || byBudget;
+  return { month, litDays, days, illumination: full ? 1 : Math.min(1, litDays / target), full };
+}
+
 export async function syncStarmap(db: D1Database, uid: number, fid: number, todayStr: string): Promise<StarmapResult> {
   const yesterday = shiftDate(todayStr, -1);
   const curMonth = monthOf(todayStr);
@@ -89,6 +102,7 @@ export async function syncStarmap(db: D1Database, uid: number, fid: number, toda
     famLitTxRes,
     famLitBreezeRes,
     famMonthExpRes,
+    fortuneRes,
   ] = await db.batch([
     db
       .prepare(
@@ -155,6 +169,8 @@ export async function syncStarmap(db: D1Database, uid: number, fid: number, toda
     db
       .prepare("SELECT substr(occurred_on, 1, 7) AS m, SUM(amount) AS total FROM transactions WHERE family_id = ? AND type = 'expense' GROUP BY m")
       .bind(fid),
+    // ---- 拾光签收藏 ----
+    db.prepare('SELECT card_id AS id, got_on AS date FROM fortune_cards WHERE user_id = ? ORDER BY got_on, card_id').bind(uid),
   ]);
 
   // ---------- 基础数据 ----------
@@ -329,14 +345,9 @@ export async function syncStarmap(db: D1Database, uid: number, fid: number, toda
   }
   // 月相：按全家点亮天数盈满；完整月份在月末判定是否成为满月
   const moonOf = (month: string, completed: boolean): MoonInfo => {
-    const days = daysInMonthOf(month);
     let litDays = 0;
     for (const d of famLit) if (monthOf(d) === month) litDays += 1;
-    const byDays = litDays >= Math.ceil(days * FULL_MOON_RATIO);
-    const byBudget = completed && budget > 0 && (famMonthExp.get(month) ?? 0) <= budget && litDays >= FULL_MOON_BUDGET_DAYS;
-    const full = byDays || byBudget;
-    // 月相按「离满月还差多少」盈满：点亮天数 / 满月所需天数，成为满月即是整轮
-    return { month, litDays, days, illumination: full ? 1 : Math.min(1, litDays / Math.ceil(days * FULL_MOON_RATIO)), full };
+    return moonFrom(month, litDays, completed, budget, famMonthExp.get(month) ?? 0);
   };
   const famFirst = [...famLit].sort()[0];
   const pastMoons: MoonInfo[] = [];
@@ -456,6 +467,7 @@ export async function syncStarmap(db: D1Database, uid: number, fid: number, toda
     reviewPending,
     backfilled,
     family,
+    fortunes: fortuneRes.results as { id: string; date: string }[],
   };
   return { starmap, newlyStars };
 }

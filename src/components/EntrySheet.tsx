@@ -740,7 +740,7 @@ export default function EntrySheet() {
     celebrate({ icon: selected.icon, name: selected.name, color: selected.color, type, amount: cents, from });
     closeEntry();
 
-    api<{ id?: number; starmap?: StarmapData; newlyStars?: string[] }>('/transactions', 'POST', {
+    api<{ id?: number; starmap?: StarmapData; newlyStars?: string[]; fortune?: string }>('/transactions', 'POST', {
       type,
       amount: cents,
       categoryId,
@@ -755,7 +755,8 @@ export default function EntrySheet() {
           const newly = applyStarmap({ starmap: res.starmap, newlyStars: res.newlyStars ?? [] });
           // 今天记在今天的前 3 笔，各汇入一缕「今日之光」光粒；新点亮的星随之弹出
           const mote = date === todayStr && res.starmap.todayRecords <= DAILY_MOTE_CAP ? res.starmap.todayRecords : undefined;
-          if (mote || newly.length) patchBurst({ newlyStars: newly, mote, weekLit: res.starmap.light.thisWeek.litCount });
+          // 幸运流星：服务端抽中的拾光签随庆祝一起出现
+          if (mote || newly.length || res.fortune) patchBurst({ newlyStars: newly, mote, weekLit: res.starmap.light.thisWeek.litCount, fortune: res.fortune });
         }
         bump();
         // 明细页刷新后会主动清理；兜底清理（例如当时不在明细页、或记在其他月份）
