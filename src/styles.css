@@ -2072,9 +2072,9 @@ input[type='date']::-webkit-calendar-picker-indicator { cursor: pointer; }
 }
 @keyframes mote-float {
   0% { opacity: 0; transform: translate3d(0, 0, 0) scale(0.6); }
-  20% { opacity: 0.95; }
-  50% { opacity: 0.55; transform: translate3d(var(--dx), -38px, 0) scale(1); }
-  75% { opacity: 0.9; }
+  20% { opacity: 0.8; }
+  50% { opacity: 0.45; transform: translate3d(var(--dx), -38px, 0) scale(1); }
+  75% { opacity: 0.75; }
   100% { opacity: 0; transform: translate3d(calc(var(--dx) * -0.4), -84px, 0) scale(0.7); }
 }
 /* 开场光幕期间光尘先不出现，跟随页面一起浮现 */
