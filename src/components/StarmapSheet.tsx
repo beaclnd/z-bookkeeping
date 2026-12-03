@@ -28,6 +28,11 @@ const DUST: [number, number, number, number, number][] = [
   [92, 34, 10.5, -3, 3], [16, 84, 11.5, -9.5, 5],
 ];
 
+/** 夜空亮星：[left%, top%, 星芒长 px, 周期 s, 延迟 s] */
+const FLARES: [number, number, number, number, number][] = [
+  [16, 9, 22, 4.2, -1], [82, 16, 28, 5.6, -3], [58, 34, 18, 3.8, -2.2], [10, 52, 20, 5, -4], [90, 62, 24, 4.6, -0.6], [38, 78, 18, 5.2, -2.8],
+];
+
 /** 盖天图式的同心圆与放射线（仅浅色星图纸显示） */
 function PaperChart() {
   const rays = Array.from({ length: 12 }, (_, i) => {
@@ -49,35 +54,40 @@ function PaperChart() {
   );
 }
 
-/** 深色夜空：星图打开后不久划过第一颗流星，之后每 6–12 秒一颗（WAAPI，仅 transform / opacity） */
+/** 深色夜空：星图打开后不到 2 秒划过第一颗流星，之后每 3.5–7 秒一颗、偶尔两颗连发（WAAPI，仅 transform / opacity） */
 function useShootingStars(open: boolean, host: React.RefObject<HTMLDivElement | null>) {
   useEffect(() => {
     if (!open || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const fireOne = () => {
+      const el = host.current;
+      if (!el || document.documentElement.dataset.theme !== 'dark' || document.hidden) return;
+      const star = document.createElement('i');
+      star.className = 'shooting-star';
+      const w = el.clientWidth;
+      star.style.left = `${w * (0.3 + Math.random() * 0.65)}px`;
+      star.style.top = `${16 + Math.random() * 280}px`;
+      el.appendChild(star);
+      const dist = 240 + Math.random() * 160;
+      const angle = -(22 + Math.random() * 14);
+      const anim = star.animate(
+        [
+          { transform: `rotate(${angle}deg) translate3d(0, 0, 0) scaleX(0.2)`, opacity: 0 },
+          { transform: `rotate(${angle}deg) translate3d(${-dist * 0.3}px, 0, 0) scaleX(1)`, opacity: 1, offset: 0.22 },
+          { transform: `rotate(${angle}deg) translate3d(${-dist}px, 0, 0) scaleX(0.5)`, opacity: 0 },
+        ],
+        { duration: 1000 + Math.random() * 300, easing: 'cubic-bezier(0.3, 0, 0.6, 1)' },
+      );
+      const done = () => star.remove();
+      anim.finished.then(done, done);
+    };
     let timer = 0;
     const fire = () => {
-      const el = host.current;
-      if (el && document.documentElement.dataset.theme === 'dark' && !document.hidden) {
-        const star = document.createElement('i');
-        star.className = 'shooting-star';
-        const w = el.clientWidth;
-        star.style.left = `${w * (0.35 + Math.random() * 0.55)}px`;
-        star.style.top = `${20 + Math.random() * 120}px`;
-        el.appendChild(star);
-        const dist = 240 + Math.random() * 140;
-        const anim = star.animate(
-          [
-            { transform: 'rotate(-28deg) translate3d(0, 0, 0) scaleX(0.2)', opacity: 0 },
-            { transform: `rotate(-28deg) translate3d(${-dist * 0.3}px, 0, 0) scaleX(1)`, opacity: 1, offset: 0.25 },
-            { transform: `rotate(-28deg) translate3d(${-dist}px, 0, 0) scaleX(0.6)`, opacity: 0 },
-          ],
-          { duration: 1100, easing: 'cubic-bezier(0.3, 0, 0.6, 1)' },
-        );
-        const done = () => star.remove();
-        anim.finished.then(done, done);
-      }
-      timer = window.setTimeout(fire, 6000 + Math.random() * 6000);
+      fireOne();
+      // 三成概率紧跟一颗「伴星」
+      if (Math.random() < 0.3) window.setTimeout(fireOne, 260 + Math.random() * 300);
+      timer = window.setTimeout(fire, 3500 + Math.random() * 3500);
     };
-    timer = window.setTimeout(fire, 1200 + Math.random() * 1200);
+    timer = window.setTimeout(fire, 900 + Math.random() * 900);
     return () => window.clearTimeout(timer);
   }, [open, host]);
 }
@@ -133,9 +143,17 @@ function ConstellationCard({ spec, unlocks, index }: { spec: ConstellationSpec; 
         litIds={litIds}
         freshIds={freshIds}
         selectedId={selectedId}
-        onSelect={(id) => {
+        onSelect={(id, el) => {
           navigator.vibrate?.(4);
           setSelectedId(id);
+          // 点星迸光：点亮的星迸出星座色光尘，未点亮的星只溅起几点淡墨 / 微光
+          const r = el.getBoundingClientRect();
+          const lit = litIds.has(id);
+          void import('../lib/fx').then((fx) =>
+            lit
+              ? fx.starDust(r.left + r.width / 2, r.top + r.height / 2, spec.color, spec.ink)
+              : fx.sparkBurst(r.left + r.width / 2, r.top + r.height / 2, { count: 6, colors: ['#d8cfc0', '#b9ad98'], spread: 34, gravity: 20, size: [3, 6], duration: 600 }),
+          );
         }}
         className="mx-auto my-2 w-full max-w-[320px]"
       />
@@ -233,6 +251,36 @@ export default function StarmapSheet({ open, onClose, review }: { open: boolean;
   );
 
   useShootingStars(open, skyRef);
+
+  // 星座卡进入视野：data-seen 触发一次星星依次弹亮（每次打开重置）；data-inview 控制流光等常驻动效只在可见时运行
+  useEffect(() => {
+    const sc = scrollRef.current;
+    if (!open || !sc || typeof IntersectionObserver === 'undefined') return;
+    const cards = [...sc.querySelectorAll<HTMLElement>('.starmap-card')];
+    // data-pending：等待入场（星星先隐藏）。只有观察器可用时才设置，旧设备上星星照常显示
+    cards.forEach((c) => {
+      c.dataset.pending = '';
+      delete c.dataset.seen;
+      delete c.dataset.inview;
+    });
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          const el = e.target as HTMLElement;
+          if (e.isIntersecting) {
+            el.dataset.inview = '';
+            if (el.dataset.pending !== undefined) {
+              delete el.dataset.pending;
+              el.dataset.seen = '';
+            }
+          } else delete el.dataset.inview;
+        }
+      },
+      { root: sc, threshold: 0.2 },
+    );
+    cards.forEach((c) => io.observe(c));
+    return () => io.disconnect();
+  }, [open]);
 
   // 天幕视差：内容滚动时天幕只移动约 1/8，形成景深（rAF 合并，直接写 transform）
   useEffect(() => {
@@ -480,10 +528,23 @@ export default function StarmapSheet({ open, onClose, review }: { open: boolean;
         >
           {/* 天幕（随滚动缓慢视差）：深色为夜空星点与闪烁层，浅色为星图纸的盖天图、纸纹、光束与金粉 */}
           <div ref={skyRef} aria-hidden="true" className="starmap-backdrop">
+            {/* 深色：星云、极光、三层闪烁星点与几颗带十字星芒的亮星；浅色：晨晖、淡金云气 */}
+            <span className="sky-nebula nb-a" />
+            <span className="sky-nebula nb-b" />
+            <span className="sky-nebula nb-c" />
+            <span className="sky-aurora" />
             <span className="starmap-sky" />
             <span className="starmap-twinkle tw-a" />
             <span className="starmap-twinkle tw-b" />
+            <span className="starmap-twinkle tw-c" />
+            {FLARES.map((f, i) => (
+              <span key={i} className="sky-flare" style={{ left: `${f[0]}%`, top: `${f[1]}%`, '--fs': `${f[2]}px`, '--fd': `${f[3]}s`, '--fl': `${f[4]}s` } as CSSProperties} />
+            ))}
+            <span className="paper-dawn" />
+            <span className="paper-cloud pc-a" />
+            <span className="paper-cloud pc-b" />
             <PaperChart />
+            <span className="paper-beam pb-slow" />
             <span className="paper-beam">
               {DUST.map((d, i) => (
                 <i key={i} style={{ left: `${d[0]}%`, top: `${d[1]}%`, '--d': `${d[2]}s`, '--dl': `${d[3]}s`, '--sz': `${d[4]}px` } as CSSProperties} />

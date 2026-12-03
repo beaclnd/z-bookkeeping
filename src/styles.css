@@ -1161,7 +1161,7 @@ a:focus:not(:focus-visible) {
 }
 .starmap-card {
   position: relative;
-  background: rgba(255, 253, 247, 0.74);
+  background: rgba(255, 253, 247, 0.58);
   box-shadow:
     inset 0 0 0 1px rgba(110, 84, 40, 0.14),
     inset 0 1px 0 rgba(255, 255, 255, 0.9),
@@ -1315,6 +1315,302 @@ html:not([data-theme='dark']) .starmap-surface .moon-cinnabar {
 .starmap-surface:not([data-open]) .star-halo,
 .starmap-surface:not([data-open]) .moon-full::before {
   animation-play-state: paused;
+}
+/* ---- 星图加强：星线流光 · 星芒 · 入场弹亮 ---- */
+.constellation-art {
+  container-type: size;
+}
+.line-spark {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: radial-gradient(circle, #fff 0%, #fff 22%, currentColor 55%, transparent 78%);
+  box-shadow: 0 0 12px 3px currentColor;
+  opacity: 0;
+  animation: line-spark 4.2s linear infinite;
+  animation-delay: calc(var(--i) * 0.55s + 0.6s);
+  will-change: transform, opacity;
+}
+@keyframes line-spark {
+  0% { opacity: 0; transform: translate3d(0, 0, 0) scale(0.5); }
+  5% { opacity: 1; }
+  30% { opacity: 1; transform: translate3d(calc(var(--dx) * 1cqw), calc(var(--dy) * 1cqh), 0) scale(1); }
+  38%, 100% { opacity: 0; transform: translate3d(calc(var(--dx) * 1cqw), calc(var(--dy) * 1cqh), 0) scale(0.5); }
+}
+/* 点亮的星：缓慢旋转、明灭的十字星芒 */
+.star-flare {
+  position: absolute;
+  inset: -9px;
+  pointer-events: none;
+  animation: flare-spin 12s linear infinite;
+  animation-delay: calc(var(--k) * -1.7s);
+}
+.star-flare::before,
+.star-flare::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1.5px;
+  margin-top: -0.75px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent 0%, currentColor 30%, #fff 50%, currentColor 70%, transparent 100%);
+  animation: flare-pulse 2.6s ease-in-out infinite alternate;
+  animation-delay: calc(var(--k) * -0.45s);
+}
+.star-flare::after {
+  transform: rotate(90deg);
+  animation-delay: calc(var(--k) * -0.45s - 1.3s);
+}
+html:not([data-theme='dark']) .starmap-surface .star-flare {
+  opacity: 0.75;
+}
+@keyframes flare-spin {
+  to { transform: rotate(1turn); }
+}
+@keyframes flare-pulse {
+  from { opacity: 0.2; }
+  to { opacity: 1; }
+}
+/* 星座卡进入视野时，星星依次弹亮（data-pending 只在观察器可用时由脚本设置） */
+@media (prefers-reduced-motion: no-preference) {
+  .starmap-card[data-pending] .star-node[data-lit] .star-core,
+  .starmap-card[data-pending] .star-halo,
+  .starmap-card[data-pending] .star-flare,
+  .starmap-card[data-pending] .line-spark {
+    opacity: 0;
+  }
+  .starmap-card[data-seen] .star-node[data-lit]:not([data-fresh]) .star-core {
+    animation: star-pop-in 0.7s var(--ease-spring) calc(var(--k) * 90ms + 120ms) backwards;
+  }
+  .starmap-card[data-seen] .star-halo {
+    animation:
+      fade-in-op 0.8s ease-out calc(var(--k) * 90ms + 220ms) both,
+      star-breathe 3.2s ease-in-out calc(var(--k) * 90ms + 1020ms) infinite alternate;
+  }
+  .starmap-card[data-seen] .star-flare {
+    animation:
+      fade-in-op 0.7s ease-out calc(var(--k) * 90ms + 380ms) backwards,
+      flare-spin 12s linear calc(var(--k) * -1.7s) infinite;
+  }
+}
+@keyframes star-pop-in {
+  0% { opacity: 0; transform: scale(0) rotate(-70deg); }
+  60% { opacity: 1; transform: scale(1.7) rotate(12deg); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes fade-in-op {
+  from { opacity: 0; }
+}
+/* 滑出视野的星座卡：常驻动效暂停（只在观察器生效后才判断） */
+.starmap-card[data-seen]:not([data-inview]) .line-spark,
+.starmap-card[data-seen]:not([data-inview]) .star-flare,
+.starmap-card[data-seen]:not([data-inview]) .star-flare::before,
+.starmap-card[data-seen]:not([data-inview]) .star-flare::after,
+.starmap-card[data-seen]:not([data-inview]) .star-halo {
+  animation-play-state: paused;
+}
+
+/* ---- 深色夜空加强：星云、极光、第三层闪烁、十字亮星、流星头部光晕 ---- */
+.sky-nebula,
+.sky-aurora,
+.sky-flare,
+.starmap-twinkle.tw-c {
+  display: none;
+}
+[data-theme='dark'] .sky-nebula,
+[data-theme='dark'] .sky-aurora,
+[data-theme='dark'] .sky-flare,
+[data-theme='dark'] .starmap-twinkle.tw-c {
+  display: block;
+}
+.sky-nebula {
+  position: absolute;
+  aspect-ratio: 1;
+  border-radius: 9999px;
+  will-change: transform, opacity;
+}
+.sky-nebula.nb-a {
+  left: -24%;
+  top: 0;
+  width: 92%;
+  background: radial-gradient(circle, rgba(140, 92, 255, 0.42) 0%, rgba(140, 92, 255, 0) 66%);
+  animation: nebula-a 22s ease-in-out infinite alternate;
+}
+.sky-nebula.nb-b {
+  right: -28%;
+  top: 26%;
+  width: 84%;
+  background: radial-gradient(circle, rgba(236, 84, 168, 0.28) 0%, rgba(236, 84, 168, 0) 66%);
+  animation: nebula-b 28s ease-in-out infinite alternate;
+}
+.sky-nebula.nb-c {
+  left: -10%;
+  top: 56%;
+  width: 88%;
+  background: radial-gradient(circle, rgba(36, 180, 200, 0.28) 0%, rgba(36, 180, 200, 0) 66%);
+  animation: nebula-c 25s ease-in-out infinite alternate;
+}
+@keyframes nebula-a {
+  from { transform: translate3d(0, 0, 0) scale(1); opacity: 0.75; }
+  to { transform: translate3d(22%, 10%, 0) scale(1.2); opacity: 1; }
+}
+@keyframes nebula-b {
+  from { transform: translate3d(0, 0, 0) scale(1.1); opacity: 1; }
+  to { transform: translate3d(-20%, 12%, 0) scale(0.9); opacity: 0.7; }
+}
+@keyframes nebula-c {
+  from { transform: translate3d(0, 0, 0) scale(0.95); opacity: 0.7; }
+  to { transform: translate3d(18%, -10%, 0) scale(1.15); opacity: 1; }
+}
+.sky-aurora {
+  position: absolute;
+  left: -40%;
+  top: -10px;
+  width: 180%;
+  height: 190px;
+  background: linear-gradient(90deg, rgba(110, 255, 210, 0) 0%, rgba(110, 255, 210, 0.26) 22%, rgba(140, 120, 255, 0.3) 46%, rgba(255, 120, 200, 0.22) 70%, rgba(255, 120, 200, 0) 92%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 30%, rgba(0, 0, 0, 0.5) 62%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 30%, rgba(0, 0, 0, 0.5) 62%, transparent 100%);
+  animation: aurora-sway 14s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+@keyframes aurora-sway {
+  from { transform: translate3d(-12%, 0, 0) skewX(-8deg); opacity: 0.55; }
+  to { transform: translate3d(12%, 6px, 0) skewX(8deg); opacity: 1; }
+}
+.starmap-twinkle.tw-c {
+  background-image:
+    radial-gradient(2px 2px at 30% 22%, #fff 50%, transparent 51%),
+    radial-gradient(1.6px 1.6px at 76% 44%, #ffe7b0 50%, transparent 51%),
+    radial-gradient(2px 2px at 12% 70%, #d9ceff 50%, transparent 51%),
+    radial-gradient(1.8px 1.8px at 64% 90%, #fff 50%, transparent 51%),
+    radial-gradient(1.6px 1.6px at 46% 6%, #fff 50%, transparent 51%),
+    radial-gradient(2px 2px at 90% 4%, #ffd6e6 50%, transparent 51%);
+  animation: twinkle 2.6s ease-in-out 0.6s infinite alternate;
+}
+.sky-flare {
+  position: absolute;
+  width: calc(var(--fs) * 2);
+  height: calc(var(--fs) * 2);
+  margin: calc(var(--fs) * -1) 0 0 calc(var(--fs) * -1);
+  pointer-events: none;
+  animation: sky-flare var(--fd) ease-in-out var(--fl) infinite;
+  will-change: transform, opacity;
+}
+.sky-flare::before,
+.sky-flare::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1.5px;
+  margin-top: -0.75px;
+  background: linear-gradient(90deg, transparent, rgba(255, 248, 230, 0.9) 45%, #fff 50%, rgba(255, 248, 230, 0.9) 55%, transparent);
+}
+.sky-flare::after {
+  transform: rotate(90deg);
+}
+.sky-flare {
+  background: radial-gradient(circle, #fff 0%, rgba(255, 240, 210, 0.85) 6%, rgba(200, 180, 255, 0.25) 16%, transparent 30%);
+}
+@keyframes sky-flare {
+  0%, 100% { opacity: 0.15; transform: scale(0.5) rotate(0deg); }
+  50% { opacity: 1; transform: scale(1) rotate(45deg); }
+}
+.shooting-star::before {
+  content: '';
+  position: absolute;
+  left: -3px;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 9999px;
+  background: #fff;
+  box-shadow: 0 0 12px 4px rgba(255, 240, 210, 0.9);
+}
+
+/* ---- 星图纸加强：晨晖、淡金云气、第二道慢光束 ---- */
+.paper-dawn {
+  position: absolute;
+  left: -10%;
+  right: -10%;
+  top: -60px;
+  height: 300px;
+  background: radial-gradient(60% 100% at 28% 0%, rgba(255, 206, 136, 0.6) 0%, rgba(255, 214, 150, 0.22) 45%, rgba(255, 214, 150, 0) 72%);
+  animation: dawn-breathe 7s ease-in-out infinite alternate;
+  will-change: opacity;
+}
+@keyframes dawn-breathe {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+.paper-cloud {
+  position: absolute;
+  width: 86%;
+  height: 170px;
+  border-radius: 9999px;
+  background: radial-gradient(closest-side, rgba(210, 160, 80, 0.2) 0%, rgba(210, 160, 80, 0.08) 55%, rgba(210, 160, 80, 0) 100%);
+  will-change: transform;
+}
+.paper-cloud.pc-a {
+  left: -24%;
+  top: 22%;
+  animation: cloud-a 30s ease-in-out infinite alternate;
+}
+.paper-cloud.pc-b {
+  right: -28%;
+  top: 58%;
+  animation: cloud-b 36s ease-in-out infinite alternate;
+}
+@keyframes cloud-a {
+  to { transform: translate3d(44%, 6%, 0) scale(1.1); }
+}
+@keyframes cloud-b {
+  to { transform: translate3d(-48%, -8%, 0) scale(0.92); }
+}
+.paper-beam.pb-slow {
+  left: 20%;
+  width: 46%;
+  background: linear-gradient(98deg, rgba(255, 250, 235, 0) 25%, rgba(255, 250, 236, 0.75) 50%, rgba(255, 250, 235, 0) 75%);
+  animation: beam-sweep 40s ease-in-out -12s infinite alternate-reverse;
+}
+[data-theme='dark'] .paper-dawn,
+[data-theme='dark'] .paper-cloud {
+  display: none;
+}
+/* 星图关闭期间，新增的常驻动效同样暂停 */
+.starmap-surface:not([data-open]) .sky-nebula,
+.starmap-surface:not([data-open]) .sky-aurora,
+.starmap-surface:not([data-open]) .sky-flare,
+.starmap-surface:not([data-open]) .paper-dawn,
+.starmap-surface:not([data-open]) .paper-cloud,
+.starmap-surface:not([data-open]) .line-spark,
+.starmap-surface:not([data-open]) .star-flare,
+.starmap-surface:not([data-open]) .star-flare::before,
+.starmap-surface:not([data-open]) .star-flare::after {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sky-nebula,
+  .sky-aurora,
+  .sky-flare,
+  .paper-dawn,
+  .paper-cloud,
+  .star-flare,
+  .star-flare::before,
+  .star-flare::after {
+    animation: none;
+  }
+  .line-spark {
+    display: none;
+  }
 }
 /* 本周光谱格 */
 .spectrum-cell {

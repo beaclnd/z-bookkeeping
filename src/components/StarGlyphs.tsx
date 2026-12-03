@@ -59,8 +59,9 @@ export function LightDots({ days, size = 6, gap = 3, className = '' }: { days: {
 }
 
 /**
- * 星座图：点亮的星带呼吸光晕，两端都点亮的连线以光色连起；未点亮的星为剪影。
- * 只动 transform / opacity（光晕呼吸、新星点亮），不逐帧重绘。
+ * 星座图：点亮的星带呼吸光晕与旋转星芒，两端都点亮的连线以光色连起、并有光点沿线流过；未点亮的星为剪影。
+ * 只动 transform / opacity（光晕呼吸、星芒、流光、入场弹亮），不逐帧重绘。
+ * 容器设为 size 容器：流光的位移用 cqw / cqh 表达，随卡片宽度自适应
  */
 export function ConstellationArt({
   spec,
@@ -75,13 +76,13 @@ export function ConstellationArt({
   /** 本次刚点亮的星（播放一次点亮动画） */
   freshIds?: Set<string>;
   selectedId?: string | null;
-  onSelect?: (starId: string) => void;
+  onSelect?: (starId: string, el: HTMLElement) => void;
   className?: string;
 }) {
   const stars = starsOf(spec.id);
   const { points, lines } = spec.layout;
   return (
-    <div className={`relative ${className}`} style={{ aspectRatio: '100 / 64', '--ci': spec.ink } as CSSProperties}>
+    <div className={`constellation-art relative ${className}`} style={{ aspectRatio: '100 / 64', '--ci': spec.ink } as CSSProperties}>
       <svg viewBox="0 0 100 64" className="absolute inset-0 size-full overflow-visible" aria-hidden="true">
         {lines.map(([a, b]) => {
           const on = litIds.has(stars[a]?.id) && litIds.has(stars[b]?.id);
@@ -102,6 +103,26 @@ export function ConstellationArt({
           );
         })}
       </svg>
+      {/* 星线流光：沿每条点亮的连线流过一颗光点，依次接力 */}
+      {lines
+        .filter(([a, b]) => litIds.has(stars[a]?.id) && litIds.has(stars[b]?.id))
+        .map(([a, b], i) => (
+          <span
+            key={`spark-${a}-${b}`}
+            aria-hidden="true"
+            className="line-spark"
+            style={
+              {
+                left: `${points[a][0]}%`,
+                top: `${(points[a][1] / 64) * 100}%`,
+                '--dx': points[b][0] - points[a][0],
+                '--dy': ((points[b][1] - points[a][1]) / 64) * 100,
+                '--i': i,
+                color: spec.color,
+              } as CSSProperties
+            }
+          />
+        ))}
       {stars.map((s, i) => {
         const [x, y] = points[i];
         const lit = litIds.has(s.id);
@@ -111,16 +132,17 @@ export function ConstellationArt({
           <button
             key={s.id}
             type="button"
-            onClick={() => onSelect?.(s.id)}
+            onClick={(e) => onSelect?.(s.id, e.currentTarget)}
             aria-label={`${s.name}${lit ? '（已点亮）' : '（未点亮）'}`}
             aria-pressed={selected}
             className="star-node absolute grid size-11 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full"
-            style={{ left: `${x}%`, top: `${(y / 64) * 100}%`, color: spec.color } as CSSProperties}
+            style={{ left: `${x}%`, top: `${(y / 64) * 100}%`, color: spec.color, '--k': i } as CSSProperties}
             data-lit={lit || undefined}
             data-fresh={fresh || undefined}
             data-selected={selected || undefined}
           >
-            {lit && <span aria-hidden="true" className="star-halo" style={{ background: `radial-gradient(circle, ${spec.color}66 0%, transparent 68%)` }} />}
+            {lit && <span aria-hidden="true" className="star-halo" style={{ background: `radial-gradient(circle, ${spec.color}80 0%, transparent 68%)` }} />}
+            {lit && <span aria-hidden="true" className="star-flare" />}
             {selected && <span aria-hidden="true" className="star-sel-ring" />}
             <StarGlyph color={spec.color} ink={spec.ink} lit={lit} size={lit ? 17 : 12} className={lit ? 'star-core relative' : 'relative text-fg'} />
           </button>

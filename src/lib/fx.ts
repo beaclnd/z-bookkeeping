@@ -120,10 +120,14 @@ export function sparkBurst(
 }
 
 /** 一圈光尘向外扩散后缓缓飘落（星星点亮） */
-export function starDust(x: number, y: number, color: string) {
+export function starDust(x: number, y: number, color: string, ink?: string) {
   if (reduced()) return;
-  sparkBurst(x, y, { count: 14, colors: [color, '#fff3d6', color], spread: 110, gravity: 30, size: [6, 12], duration: 1100 });
-  sparkBurst(x, y, { count: 10, colors: ['#fffaf0', color], spread: 52, gravity: 110, size: [4, 7], duration: 1900, delay: 240 });
+  // 浅色纸面上淡色粒子会看不见：改用星座光色 + 深色 + 金箔色
+  const light = document.documentElement.dataset.theme !== 'dark';
+  const outer = light ? [color, ink ?? color, '#e8a33a'] : [color, '#fff3d6', color];
+  const inner = light ? [ink ?? color, '#d48a1c'] : ['#fffaf0', color];
+  sparkBurst(x, y, { count: 14, colors: outer, spread: 110, gravity: 30, size: [6, 12], duration: 1100 });
+  sparkBurst(x, y, { count: 10, colors: inner, spread: 52, gravity: 110, size: [4, 7], duration: 1900, delay: 240 });
 }
 
 /** 光尘从顶部缓缓洒落（满月 / 集齐星座，最隆重的一档） */
