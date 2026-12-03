@@ -260,11 +260,9 @@ export async function buildMonthlyWrapped(
     // 家庭月相：所有成员只计「哪天有人记过」（不涉及金额，私密成员也贡献天数）
     db
       .prepare(
-        `SELECT COUNT(*) AS n FROM (
-           SELECT occurred_on FROM transactions WHERE family_id = ?1 AND occurred_on >= ?2 AND occurred_on < ?3 AND occurred_on <= ?4
-           UNION
-           SELECT occurred_on FROM daily_checkins WHERE family_id = ?1 AND occurred_on >= ?2 AND occurred_on < ?3 AND occurred_on <= ?4
-         )`,
+        `SELECT occurred_on AS d FROM transactions WHERE family_id = ?1 AND occurred_on >= ?2 AND occurred_on < ?3 AND occurred_on <= ?4
+         UNION
+         SELECT occurred_on AS d FROM daily_checkins WHERE family_id = ?1 AND occurred_on >= ?2 AND occurred_on < ?3 AND occurred_on <= ?4`,
       )
       .bind(fid, start, end, todayStr),
     db
@@ -448,7 +446,14 @@ export async function buildMonthlyWrapped(
   });
 
   // 画报底部：本月点亮的星（范围包含自己时）与家庭月相
-  const famLitAll = (famLitAllRes.results as { n: number }[])[0]?.n ?? 0;
+  const famLitDays = new Set((famLitAllRes.results as { d: string }[]).map((r) => r.d));
+  const famLitAll = famLitDays.size;
+  // 月相逐日刻记（1 = 全家有人点亮，. = 没有，- = 还没到），画报里拖动时间轴时月亮随之变圆
+  let moonMarks = '';
+  for (let day = 1; day <= totalDaysInMonth; day++) {
+    const d = `${month}-${String(day).padStart(2, '0')}`;
+    moonMarks += d > todayStr ? '-' : famLitDays.has(d) ? '1' : '.';
+  }
   const famExpAll = (famExpAllRes.results as { total: number | null }[])[0]?.total ?? 0;
   const moon = moonFrom(month, famLitAll, month < curMonth, budget, famExpAll);
   const stars = includesMe ? (monthStarsRes.results as { id: string; date: string }[]) : [];
@@ -475,6 +480,7 @@ export async function buildMonthlyWrapped(
     breezeDays,
     stars,
     moon,
+    moonMarks,
     dayMarks,
     spectrum,
     coLitWeekdays,

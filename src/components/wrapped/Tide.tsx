@@ -1,5 +1,6 @@
-import { useId, type CSSProperties } from 'react';
-import { TEAL } from '../../lib/wrappedScene';
+import { useId, useRef, useState, type CSSProperties } from 'react';
+import { GOLD, TEAL } from '../../lib/wrappedScene';
+import { useDeckGesture } from './Deck';
 
 const LABELS = ['一', '二', '三', '四', '五', '六', '日'];
 /** 周一在前的顺序 → 服务端周日在前的下标 */
@@ -39,10 +40,33 @@ function Orb({ x, y, r, gid }: { x: number; y: number; r: number; gid: string })
 
 /**
  * 生活潮汐：一周七天化作一道有厚度的立体水带，记得多的那天浪头最高；
- * 家人同频最多的几天，浪面上悬着一对双星
+ * 家人同频最多的几天，浪面上悬着一对双星。手指在浪上左右划，浮标沿浪面漂到那一天，松手泛起一圈涟漪
  */
 export function Tide({ weekdayCounts, coLitWeekdays }: { weekdayCounts: number[]; coLitWeekdays?: number[] }) {
   const gid = useId().replace(/:/g, '');
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [bx, setBx] = useState<number | null>(null);
+  const [ripple, setRipple] = useState(0);
+  const from = useRef(0);
+  /** 屏幕横坐标 → 浪面横坐标 */
+  const toX = (clientX: number) => {
+    const r = boxRef.current?.getBoundingClientRect();
+    if (!r || !r.width) return 0;
+    return ((clientX - r.left) / r.width) * (W + dx) - dx * 0.5;
+  };
+  useDeckGesture(boxRef, 'x', {
+    down(e) {
+      from.current = toX(e.clientX);
+    },
+    move(ddx) {
+      const r = boxRef.current?.getBoundingClientRect();
+      const k = r && r.width ? (W + dx) / r.width : 1;
+      setBx(Math.max(4, Math.min(W - 4, from.current + ddx * k)));
+    },
+    end() {
+      setRipple((n) => n + 1);
+    },
+  });
   const W = 300;
   const base = 128;
   const dx = 22;
@@ -61,7 +85,24 @@ export function Tide({ weekdayCounts, coLitWeekdays }: { weekdayCounts: number[]
         .slice(0, 3)
     : [];
 
+  // 浮标：默认停在浪头最高的那天
+  const bxv = bx ?? pts[peak][0];
+  const wi = Math.max(0, Math.min(6, Math.round((bxv - 12) / ((W - 24) / 6))));
+  let near = F[0];
+  for (const p of F) if (Math.abs(p[0] - bxv) < Math.abs(near[0] - bxv)) near = p;
+  const by = near[1] + dy * 0.5;
+  const bxx = near[0] + dx * 0.5;
+  const tagX = Math.max(58, Math.min(W + dx - 58, bxx));
+
   return (
+    <div
+      ref={boxRef}
+      className="td-drag"
+      onClick={(e) => {
+        setBx(Math.max(4, Math.min(W - 4, toX(e.clientX))));
+        setRipple((n) => n + 1);
+      }}
+    >
     <svg viewBox={`0 -40 ${W + dx} ${base + 62}`} className="td-svg" aria-hidden="true">
       <defs>
         <linearGradient id={`${gid}t`} x1="0" y1="0" x2="0" y2="1">
@@ -80,6 +121,11 @@ export function Tide({ weekdayCounts, coLitWeekdays }: { weekdayCounts: number[]
         <radialGradient id={`${gid}h`}>
           <stop offset="0" stopColor={FAMILY.color} stopOpacity=".45" />
           <stop offset="1" stopColor={FAMILY.color} stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={`${gid}g`} cx=".36" cy=".3" r=".8">
+          <stop offset="0" stopColor="#fff" />
+          <stop offset=".32" stopColor={GOLD.color} />
+          <stop offset="1" stopColor={GOLD.ink} />
         </radialGradient>
         <filter id={`${gid}b`} x="-20%" y="-50%" width="140%" height="200%">
           <feGaussianBlur stdDeviation="6" />
@@ -107,16 +153,23 @@ export function Tide({ weekdayCounts, coLitWeekdays }: { weekdayCounts: number[]
           </g>
         );
       })}
-      {vals[peak] > 0 && (
-        <text x={Math.min(W - 40, Math.max(60, pts[peak][0] + 10))} y={pts[peak][1] - (twins.some((t) => t.pos === peak) ? 44 : 22)} className="td-crest">
-          周{LABELS[peak]}浪最高 · {vals[peak]} 笔
+      {ripple > 0 && <ellipse key={ripple} cx={bxx} cy={by + 4} rx="12" ry="3.6" className="td-ripple" />}
+      <ellipse cx={bxx} cy={by + 4} rx="11" ry="3.2" fill="#0b6e64" opacity=".35" />
+      <line x1={bxx} y1={by + 2} x2={bxx} y2={by - 26} className="td-mast" />
+      <circle cx={bxx} cy={by - 30} r="7" fill={`url(#${gid}g)`} />
+      <ellipse cx={bxx - 2.2} cy={by - 32.6} rx="2.4" ry="1.5" fill="#fff" opacity=".8" />
+      <g transform={`translate(${tagX.toFixed(1)} ${(by - 50).toFixed(1)})`} className="td-tag">
+        <rect x="-56" y="-22" width="112" height="26" rx="9" />
+        <text y="-4">
+          周{LABELS[wi]} · {vals[wi]} 笔{wi === peak && vals[peak] > 0 ? ' · 浪最高' : ''}
         </text>
-      )}
+      </g>
       {LABELS.map((w, i) => (
-        <text key={w} x={pts[i][0]} y={base + 18} className={`td-day${i === peak && vals[peak] > 0 ? ' td-day-peak' : ''}`}>
+        <text key={w} x={pts[i][0]} y={base + 18} className={`td-day${i === wi ? ' td-day-peak' : ''}`}>
           {w}
         </text>
       ))}
     </svg>
+    </div>
   );
 }

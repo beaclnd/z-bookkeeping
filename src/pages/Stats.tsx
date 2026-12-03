@@ -34,7 +34,8 @@ import SwipeTxRow from '../components/SwipeTxRow';
 import { WaxEnvelopeMark } from '../components/GamificationGlyphs';
 import type { AnnualStats, Stats as StatsData, Transaction, TransactionsResponse, TxType } from '../types';
 
-const MonthlyWrappedModal = lazy(() => import('../components/MonthlyWrappedModal'));
+const loadWrapped = () => import('../components/MonthlyWrappedModal');
+const MonthlyWrappedModal = lazy(loadWrapped);
 
 /** 数据未变化时保留原引用：React 跳过整页（含图表）重渲染，入场动画不被打断 */
 function keepIfSame<T>(next: T) {
@@ -868,6 +869,8 @@ export default function Stats() {
           {!viewingTotalsOnlyMember && (data.expense > 0 || data.income > 0) && (
             <button
               type="button"
+              // 手指一按下就预加载画报代码，松手时已就绪
+              onPointerDown={() => void loadWrapped()}
               onClick={() => {
                 navigator.vibrate?.(5);
                 setWrappedMounted(true);
@@ -883,7 +886,7 @@ export default function Stats() {
                   <div className="truncate text-xs font-bold text-fg">
                     {month === thisMonth() ? '本月拾光画报 · 实时预览' : `${Number(month.slice(5))}月拾光画报 · 拆阅纪念`}
                   </div>
-                  <div className="truncate text-[11px] text-muted">拾光长卷 · 星盘、光谱、潮汐与藏书票</div>
+                  <div className="truncate text-[11px] text-muted">上滑翻阅 · 星盘、光谱、潮汐与藏书票</div>
                 </div>
               </div>
               <span className="flex shrink-0 items-center gap-0.5 rounded-full bg-accent/12 px-2.5 py-1 text-[11px] font-semibold text-accent">

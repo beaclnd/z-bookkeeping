@@ -1,4 +1,4 @@
-import { useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { forwardRef } from 'react';
 import { STAR_PATH } from '../../lib/wrappedScene';
 
 const CN = ['〇', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
@@ -156,80 +156,25 @@ function Rays() {
 }
 
 /**
- * 开场「拆火漆」：信封带纸张厚度、以透视平放在光里；按住火漆向下拉（或轻点）即拆开。
- * 蜡封裂成两半、碎屑飞向镜头、光束迸出，随后信封淡出、长卷展开（由父组件编排）
+ * 封面「拆火漆」：信封带纸张厚度、以透视平放在光里。上滑即拆封——蜡封沿裂缝随手指分开、封盖掀起、光从缝里透出，
+ * 拉过一段后整页翻走（裂开程度由翻页进度写入 CSS 变量 --c）；轻点火漆则自动拆开翻页
  */
-export function SealIntro({ month, scopeLabel, opening, onOpen }: { month: string; scopeLabel: string; opening: boolean; onOpen: (x: number, y: number) => void }) {
-  const sealRef = useRef<HTMLButtonElement>(null);
-  const flapRef = useRef<SVGSVGElement>(null);
-  const drag = useRef<{ y: number; moved: boolean } | null>(null);
-  const firedRef = useRef(false);
-
-  const fire = () => {
-    if (firedRef.current) return;
-    firedRef.current = true;
-    navigator.vibrate?.(10);
-    const r = sealRef.current?.getBoundingClientRect();
-    onOpen(r ? r.left + r.width / 2 : window.innerWidth / 2, r ? r.top + r.height / 2 : window.innerHeight / 2);
-  };
-  const reset = () => {
-    const seal = sealRef.current;
-    const flap = flapRef.current;
-    if (seal) {
-      seal.style.transition = 'transform .35s cubic-bezier(.22,1,.36,1)';
-      seal.style.transform = '';
-    }
-    if (flap) {
-      flap.style.transition = 'transform .35s cubic-bezier(.22,1,.36,1)';
-      flap.style.transform = '';
-    }
-  };
-  const onDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
-    if (firedRef.current) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { y: e.clientY, moved: false };
-  };
-  const onMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
-    const g = drag.current;
-    if (!g) return;
-    const dy = Math.max(0, Math.min(96, e.clientY - g.y));
-    if (dy > 4) g.moved = true;
-    const seal = sealRef.current;
-    const flap = flapRef.current;
-    if (seal) {
-      seal.style.transition = 'none';
-      seal.style.transform = `translateZ(44px) translateY(${dy.toFixed(1)}px) scale(1.22)`;
-    }
-    if (flap) {
-      flap.style.transition = 'none';
-      flap.style.transform = `translateZ(1px) rotateX(${(18 + dy * 0.16).toFixed(1)}deg)`;
-    }
-    if (dy > 62) {
-      drag.current = null;
-      fire();
-    }
-  };
-  const onUp = () => {
-    const g = drag.current;
-    drag.current = null;
-    if (!g) return;
-    if (!g.moved) fire();
-    else if (!firedRef.current) reset();
-  };
-
+export const SealCover = forwardRef<HTMLDivElement, { month: string; scopeLabel: string; onOpen: () => void }>(function SealCover(
+  { month, scopeLabel, onOpen },
+  ref,
+) {
   const [y] = month.split('-');
   return (
-    <div className="si" data-open={opening || undefined}>
+    <div ref={ref} className="si">
       <div className="si-spot" />
       <div className="si-title">
         <div className="eyebrow">{y} · 拾光画报</div>
         <h2 className="font-editorial">{monthCn(month)}</h2>
-        <p>
-          已封存 · 收件人：{scopeLabel === '全家共享' ? '我们家' : scopeLabel.replace('的账本', '')}
-        </p>
+        <p>已封存 · 收件人：{scopeLabel === '全家共享' ? '我们家' : scopeLabel.replace('的账本', '')}</p>
       </div>
       <div className="si-stage">
         <div className="si-floor" />
+        <Rays />
         <div className="si-env">
           <div className="si-slab" />
           <div className="si-slab si-slab-mid" />
@@ -250,7 +195,7 @@ export function SealIntro({ month, scopeLabel, opening, onOpen }: { month: strin
             <path d="M2 230 L160 124 L318 230" fill="none" className="si-hi" transform="translate(0 1.5)" />
             <path d="M12 0 L160 150 L308 0 Z" fill="url(#si-gap)" />
           </svg>
-          <svg ref={flapRef} width="320" height="150" viewBox="0 0 320 150" className="si-flap" aria-hidden="true">
+          <svg width="320" height="150" viewBox="0 0 320 150" className="si-flap" aria-hidden="true">
             <defs>
               <linearGradient id="si-fl" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0" className="si-fl1" />
@@ -260,32 +205,17 @@ export function SealIntro({ month, scopeLabel, opening, onOpen }: { month: strin
             <path d="M12 0 L160 134 L308 0 Z" fill="url(#si-fl)" className="si-edge" />
             <path d="M14 1 L160 132 L306 1" fill="none" className="si-flap-hi" strokeWidth="1.2" />
           </svg>
-          <button
-            ref={sealRef}
-            type="button"
-            className="si-seal"
-            aria-label="拆开画报"
-            onPointerDown={onDown}
-            onPointerMove={onMove}
-            onPointerUp={onUp}
-            onPointerCancel={onUp}
-            onClick={(e) => {
-              // 键盘（Enter / 空格）触发的 click 没有指针坐标
-              if (e.detail === 0) fire();
-            }}
-          >
+          <button type="button" className="si-seal" aria-label="拆开画报" onClick={onOpen}>
             <WaxSeal />
           </button>
           <Chip className="si-chip-1" />
           <Chip className="si-chip-2" />
           <Chip className="si-chip-3" />
         </div>
-        <Rays />
       </div>
-      <div className="si-hint" aria-hidden="true">
-        按住火漆，向下拉开
-        <small>或轻点火漆直接拆开</small>
-      </div>
+      <p className="si-hint" aria-hidden="true">
+        或轻点火漆直接拆开
+      </p>
     </div>
   );
-}
+});

@@ -39,7 +39,8 @@ import { LightDots, StarGlyph } from '../components/StarGlyphs';
 import type { MonthlyWrappedData, Transaction, TransactionsResponse, WeekReview } from '../types';
 
 const StarmapSheet = lazy(() => import('../components/StarmapSheet'));
-const MonthlyWrappedModal = lazy(() => import('../components/MonthlyWrappedModal'));
+const loadWrapped = () => import('../components/MonthlyWrappedModal');
+const MonthlyWrappedModal = lazy(loadWrapped);
 
 /** pending：离线待同步；optimistic：在线已提交、等待写库确认的乐观副本（外观与已同步条目一致） */
 type DisplayTx = (Transaction & { pending?: false }) | (PendingTx & { id: string; pending: true; optimistic?: boolean });
@@ -546,6 +547,8 @@ export default function Home() {
         <div className="glass flex items-center justify-between gap-2 rounded-[22px] p-2.5 pl-3.5 ring-1 ring-accent/22">
           <button
             type="button"
+            // 手指一按下就预加载画报代码，松手时已就绪
+            onPointerDown={() => void loadWrapped()}
             onClick={() => {
               navigator.vibrate?.(6);
               setBannerDismissed(true);
@@ -581,6 +584,7 @@ export default function Home() {
       {!isCurMonth && !viewingFullyPrivateMember && !viewingTotalsOnlyMember && (expense > 0 || income > 0) && (
         <button
           type="button"
+          onPointerDown={() => void loadWrapped()}
           onClick={() => {
             navigator.vibrate?.(5);
             setWrappedMonth(month);

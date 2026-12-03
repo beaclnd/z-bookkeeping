@@ -1,6 +1,7 @@
-import { useId, useState, type CSSProperties } from 'react';
+import { useId, useRef, useState, type CSSProperties } from 'react';
 import { money } from '../../lib/format';
 import type { MonthlyWrappedData } from '../../types';
+import { useDeckGesture } from './Deck';
 
 type Spectrum = NonNullable<MonthlyWrappedData['spectrum']>;
 
@@ -13,11 +14,36 @@ const back = (p: [number, number]): [number, number] => [p[0] + DEPTH[0], p[1] +
 
 /**
  * 光谱棱镜：一束白光穿过玻璃三棱镜，散成各分类的色光打在立起的纸屏上，光带宽度对应占比。
- * 棱镜是有棱面、高光与投影的立体玻璃；点光带或下方的色签可查看该分类的金额与笔数
+ * 棱镜是有棱面、高光与投影的立体玻璃；左右拖动转动棱镜，光扫到哪一色就看哪一类的金额与笔数，也可点光带或色签
  */
 export function Prism({ spectrum }: { spectrum: Spectrum }) {
   const gid = useId().replace(/:/g, '');
   const [sel, setSel] = useState(0);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<SVGGElement>(null);
+  const drag = useRef({ sel0: 0 });
+  const tiltTo = (deg: number, smooth = false) => {
+    const g = bodyRef.current;
+    if (!g) return;
+    g.style.transition = smooth ? 'transform .35s cubic-bezier(.22,1,.36,1)' : 'none';
+    g.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+  };
+  useDeckGesture(boxRef, 'x', {
+    down() {
+      drag.current.sel0 = sel;
+    },
+    move(dx) {
+      const n = Math.max(0, Math.min(spectrum.length - 1, drag.current.sel0 + Math.round(dx / 34)));
+      tiltTo(Math.max(-14, Math.min(14, dx * 0.08)));
+      if (n !== sel) {
+        navigator.vibrate?.(4);
+        setSel(n);
+      }
+    },
+    end() {
+      tiltTo(0, true);
+    },
+  });
   const M1: [number, number] = [(A[0] + C[0]) / 2 + 6, (A[1] + C[1]) / 2 - 3];
   const M2: [number, number] = [(B[0] + C[0]) / 2 + 8, (B[1] + C[1]) / 2 - 4];
   const sx0 = 236;
@@ -38,6 +64,7 @@ export function Prism({ spectrum }: { spectrum: Spectrum }) {
 
   return (
     <div className="pr">
+      <div ref={boxRef} className="pr-drag">
       <svg viewBox="0 -30 334 280" className="pr-svg" aria-hidden="true">
         <defs>
           <linearGradient id={`${gid}bm`} x1="0" x2="1">
@@ -91,6 +118,7 @@ export function Prism({ spectrum }: { spectrum: Spectrum }) {
           <polygon points={`0,${M1[1] + 2} 0,${M1[1] + 14} ${M1[0]},${M1[1] + 2} ${M1[0]},${M1[1] - 2}`} fill="#fffdf6" opacity=".9" filter={`url(#${gid}b)`} />
           <polygon points={`0,${M1[1] + 5} 0,${M1[1] + 10} ${M1[0]},${M1[1] + 1} ${M1[0]},${M1[1] - 1}`} fill={`url(#${gid}bm)`} />
         </g>
+        <g ref={bodyRef} className="pr-body">
         <polygon points={pts([A2, B2, C2])} fill="rgba(255,255,255,.2)" stroke="rgba(120,140,170,.35)" />
         <polygon points={pts([A, A2, B2, B])} fill="rgba(210,190,150,.35)" stroke="rgba(120,90,40,.25)" />
         <polygon points={pts([A, C, C2, A2])} fill="rgba(255,255,255,.3)" stroke="rgba(120,140,170,.3)" />
@@ -100,6 +128,7 @@ export function Prism({ spectrum }: { spectrum: Spectrum }) {
         <polyline points={pts([A, C, B])} fill="none" stroke="#fff" strokeWidth="1.6" strokeOpacity=".95" transform="translate(.8 .8)" />
         <line x1={C[0]} y1={C[1]} x2={C2[0]} y2={C2[1]} stroke="#fff" strokeWidth="1.6" />
         <line x1={C[0] + 6} y1={C[1] + 20} x2={B[0] - 8} y2={B[1] - 12} stroke="#fff" strokeWidth="2.2" strokeOpacity=".8" strokeLinecap="round" />
+        </g>
         {bands.map(({ c, i, y0: a, y1: b }) =>
           b - a >= 11 ? (
             <text key={i} x="262" y={(a + b) / 2 - 1} className={`pr-label${i === sel ? ' pr-label-on' : ''}`}>
@@ -108,6 +137,7 @@ export function Prism({ spectrum }: { spectrum: Spectrum }) {
           ) : null,
         )}
       </svg>
+      </div>
       <div className="pr-chips" role="group" aria-label="支出分类">
         {spectrum.map((c, i) => (
           <button key={c.name} type="button" aria-pressed={i === sel} onClick={() => setSel(i)} className="pr-chip" style={{ '--c': c.color } as CSSProperties}>

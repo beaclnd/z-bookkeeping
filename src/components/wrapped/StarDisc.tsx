@@ -1,5 +1,8 @@
-import { useEffect, useId, useMemo, useRef, type CSSProperties } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { GOLD, TEAL, layoutSpiral, linksOf, parseMarks, type DayNode } from '../../lib/wrappedScene';
+import { useDeckGesture } from './Deck';
+
+const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
 /** 星的分布半径与盘面半径（px） */
 const R = 118;
@@ -9,12 +12,13 @@ const DISC = 134;
  * 本月星盘：真正的 CSS 3D 场景。
  * - 盘面倾斜 58°，每天一颗光球悬在盘上，记得越多升得越高、越大；光柱垂到盘面，盘面上有落点与投影
  * - 光球与光柱始终正对屏幕（反向旋转抵消盘面的倾斜与转动）
- * - 支持滚动驱动动画的浏览器里，星盘随长卷滚动缓缓转动（合成器执行）；进入视口时星星按日期依次升起
- * - 全部只动 transform / opacity；静心模式或减少动态效果时直接呈现最终状态
+ * - 左右拖动转动星盘（松手带惯性），平时缓缓自转；点一颗星看那天记了几笔
+ * - 翻到这一页时星星按日期依次升起；全部只动 transform / opacity，静心模式或减少动态效果时直接呈现最终状态
  */
-export function StarDisc({ month, marks, animate }: { month: string; marks: string; animate: boolean }) {
+export function StarDisc({ month, marks, animate, active }: { month: string; marks: string; animate: boolean; active: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const gid = useId().replace(/:/g, '');
+  const [sel, setSel] = useState(-1);
   const { nodes, links, peak } = useMemo(() => {
     const days = parseMarks(marks);
     const nodes = layoutSpiral(days, R, month);
@@ -25,23 +29,75 @@ export function StarDisc({ month, marks, animate }: { month: string; marks: stri
     return { nodes, links: linksOf(month, days), peak };
   }, [marks, month]);
 
-  // 进入视口才开始依次升起（data-pending 由脚本加上：脚本失效时星星直接可见）
+  // 翻到这一页才依次升起；离开后复位，下次翻回来再升一遍（data-pending 由脚本加上：脚本失效时星星直接可见）
   useEffect(() => {
     const el = ref.current;
-    if (!el || !animate || typeof IntersectionObserver === 'undefined') return;
-    el.dataset.pending = '';
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((e) => e.isIntersecting)) return;
-        delete el.dataset.pending;
-        el.dataset.play = '';
-        io.disconnect();
-      },
-      { threshold: 0.35 },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, [animate]);
+    if (!el || !animate) return;
+    if (!active) {
+      delete el.dataset.play;
+      el.dataset.pending = '';
+      return;
+    }
+    const id = requestAnimationFrame(() => {
+      delete el.dataset.pending;
+      el.dataset.play = '';
+    });
+    return () => cancelAnimationFrame(id);
+  }, [active, animate]);
+  useEffect(() => {
+    if (!active) setSel(-1);
+  }, [active]);
+
+  // 转动：角度写进 --spin，盘面正转、光球与光柱反转；拖动时跟手，松手带惯性，平时每秒自转约 4°
+  const spin = useRef({ rot: -18, v: 0, rot0: 0, lastX: 0, lastT: 0, dragging: false });
+  const selRef = useRef(sel);
+  selRef.current = sel;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.setProperty('--spin', `${spin.current.rot}deg`);
+    if (!active || !animate) return;
+    let raf = 0;
+    let last = performance.now();
+    const tick = (t: number) => {
+      const s = spin.current;
+      const dt = Math.min(48, t - last) / 16.7;
+      last = t;
+      if (!s.dragging) {
+        s.v = Math.abs(s.v) > 0.02 ? s.v * Math.pow(0.95, dt) : 0;
+        s.rot += s.v * dt + (selRef.current < 0 && s.v === 0 ? 0.07 * dt : 0);
+        el.style.setProperty('--spin', `${s.rot.toFixed(2)}deg`);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [active, animate]);
+  useDeckGesture(ref, 'x', {
+    down(e) {
+      const s = spin.current;
+      s.v = 0;
+      s.rot0 = s.rot;
+      s.lastX = e.clientX;
+      s.lastT = e.timeStamp;
+    },
+    move(dx, _dy, e) {
+      const s = spin.current;
+      s.dragging = true;
+      s.v = ((e.clientX - s.lastX) * 0.5) / Math.max(1, (e.timeStamp - s.lastT) / 16.7);
+      s.lastX = e.clientX;
+      s.lastT = e.timeStamp;
+      s.rot = s.rot0 + dx * 0.5;
+      ref.current?.style.setProperty('--spin', `${s.rot.toFixed(2)}deg`);
+    },
+    end() {
+      const s = spin.current;
+      s.dragging = false;
+      if (!animate) s.v = 0;
+    },
+  });
+  const firstWd = new Date(`${month}-01T00:00:00`).getDay();
+  const mo = Number(month.slice(5));
 
   const on = (d: DayNode) => d.state === 'lit' || d.state === 'breeze';
   const colorOf = (d: DayNode) => (d.state === 'breeze' ? TEAL : GOLD);
@@ -49,7 +105,17 @@ export function StarDisc({ month, marks, animate }: { month: string; marks: stri
   let order = 0;
 
   return (
-    <div ref={ref} className="sd" data-still={animate ? undefined : ''} aria-hidden="true">
+    <div
+      ref={ref}
+      className="sd"
+      data-still={animate ? undefined : ''}
+      aria-hidden="true"
+      onClick={(e) => {
+        const hit = (e.target as Element).closest<HTMLElement>('[data-day]');
+        const i = hit ? Number(hit.dataset.day) : -1;
+        setSel((s) => (i === s ? -1 : i));
+      }}
+    >
       <div className="sd-floor" />
       <div className="sd-stage">
         <div className="sd-plane" style={{ width: DISC * 2, height: DISC * 2, marginLeft: -DISC, marginTop: -DISC }}>
@@ -122,7 +188,8 @@ export function StarDisc({ month, marks, animate }: { month: string; marks: stri
             const c = colorOf(d);
             const size = d.state === 'breeze' ? 11 : 10 + d.n * 2.4;
             const k = order++;
-            const label = i === peak ? `${d.day}日 · 最亮` : i === 0 ? '1日' : i === lastIdx ? `${d.day}日` : '';
+            const detail = `${mo}月${d.day}日 ${WEEK[(firstWd + d.day - 1) % 7]} · ${d.state === 'breeze' ? '清风日，一笔没花' : `记了 ${d.n} 笔`}${i === peak ? ' · 最亮' : ''}`;
+            const label = i === sel ? detail : sel >= 0 ? '' : i === peak ? `${d.day}日 · 最亮` : i === 0 ? '1日' : i === lastIdx ? `${d.day}日` : '';
             return (
               <div
                 key={d.day}
@@ -136,8 +203,9 @@ export function StarDisc({ month, marks, animate }: { month: string; marks: stri
                 </div>
                 <div className="sd-lift">
                   <div className="sd-bill">
-                    <span className="sd-orb" />
-                    {label && <span className={`sd-label${i === peak ? ' sd-label-peak' : ''}`}>{label}</span>}
+                    <span className="sd-orb" data-sel={i === sel || undefined} />
+                    <button type="button" className="sd-hit" data-day={i} tabIndex={-1} aria-label={detail} />
+                    {label && <span className={`sd-label${i === sel ? ' sd-label-sel' : i === peak ? ' sd-label-peak' : ''}`}>{label}</span>}
                   </div>
                 </div>
               </div>

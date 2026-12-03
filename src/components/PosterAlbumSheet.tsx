@@ -8,7 +8,7 @@ import { circleOnPlane, personaColors, project, ptsAttr, type Projection } from 
 import { useStore } from '../store';
 import type { AlbumItem } from '../types';
 import { MiniConstellation } from './wrapped/Glyphs';
-import { monthCn, yearCn } from './wrapped/SealIntro';
+import { monthCn, yearCn } from './wrapped/SealCover';
 
 const MonthlyWrappedModal = lazy(() => import('./MonthlyWrappedModal'));
 const MONTHS = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二'];
@@ -123,7 +123,7 @@ function AlbumRing({ year, items, onPick }: { year: string; items: AlbumItem[]; 
   );
 }
 
-/** 「我的 · 画报册」：按年份翻看收进来的藏书票，点一枚徽章即可重温那个月的长卷 */
+/** 「我的 · 画报册」：按年份翻看收进来的藏书票，点一枚徽章即可重温那个月的画报 */
 export default function PosterAlbumSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { session, online, toast } = useStore();
   const uid = session?.user.id ?? 0;
@@ -211,7 +211,7 @@ export default function PosterAlbumSheet({ open, onClose }: { open: boolean; onC
             {pending > 0
               ? `正在把往期画报收进来…还剩 ${pending} 期`
               : yearItems.length
-                ? `已收藏 ${yearItems.length} 个月 · 点徽章重温那个月的长卷`
+                ? `已收藏 ${yearItems.length} 个月 · 点徽章重温那个月的画报`
                 : '还没有收藏'}
           </p>
         </div>

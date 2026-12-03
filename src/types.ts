@@ -259,6 +259,8 @@ export interface MonthlyWrappedData {
   stars?: { id: string; date: string }[];
   /** 本月家庭月相 */
   moon?: MoonInfo | null;
+  /** 家庭月相逐日刻记：1 = 全家有人点亮，. = 没有，- = 还没到 */
+  moonMarks?: string;
   /** 每天一个字符：1–9 = 记了几笔（上限 9），b = 清风日，. = 未点亮，- = 还没到 */
   dayMarks?: string;
   /** 光谱棱镜：前五个支出分类 + 其他（占比按可见分类合计） */

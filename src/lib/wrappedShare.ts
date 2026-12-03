@@ -44,7 +44,7 @@ function orb(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, c: 
   ctx.restore();
 }
 
-/** 立体星盘（与长卷里的同一份布局） */
+/** 立体星盘（与画报里的同一份布局） */
 function drawDisc(ctx: CanvasRenderingContext2D, data: MonthlyWrappedData, dark: boolean, cy: number) {
   const R = 330;
   const P: Projection = { cx: W / 2, cy, a: 58, D: 1700 };
