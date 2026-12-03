@@ -21,7 +21,7 @@ import {
   type NoteHistoryMap,
   type PendingTx,
 } from './lib/offline';
-import { STAR_MAP, CONSTELLATION_MAP } from './lib/stars';
+import { STAR_MAP, STARS, CONSTELLATION_MAP } from './lib/stars';
 import type { Category, Member, Session, StarmapData, StarmapResult, Transaction, User } from './types';
 
 const SaveBurst = lazy(() => import('./components/SaveBurst'));
@@ -157,7 +157,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // 「流光」里程碑：和上一次的星图比较，光周刚达成、月相刚满、星座刚集齐时补一场仪式（等记账庆祝收尾后再播）
+  const prevStarmapRef = useRef<StarmapData | null>(starmap);
   const applyStarmap = useCallback((r: StarmapResult) => {
+    const prev = prevStarmapRef.current;
+    const next = r.starmap;
+    prevStarmapRef.current = next;
+    if (prev) {
+      const weekJustLit = prev.light.thisWeek.start === next.light.thisWeek.start && !prev.light.thisWeek.achieved && next.light.thisWeek.achieved;
+      const moonJustFull =
+        !!prev.family && !!next.family && prev.family.moon.month === next.family.moon.month && !prev.family.moon.full && next.family.moon.full;
+      const litIds = new Set(next.stars.map((s) => s.id));
+      const completed = (r.newlyStars ?? [])
+        .map((id) => STAR_MAP.get(id)?.constellation)
+        .find((c) => c && STARS.filter((s) => s.constellation === c).every((s) => litIds.has(s.id)));
+      if (weekJustLit || moonJustFull || completed) {
+        void import('./lib/fx').then((fx) => {
+          if (weekJustLit) window.setTimeout(fx.weekCeremony, 1850);
+          if (moonJustFull || completed) {
+            const c = completed ? CONSTELLATION_MAP.get(completed) : undefined;
+            window.setTimeout(() => fx.dustShower(c ? { colors: [c.color, '#fff3d6', '#ffd48a'] } : undefined), 2450);
+          }
+        });
+      }
+    }
     setStarmap(r.starmap);
     cacheStarmap(r.starmap);
     if (r.starmap.backfilled > 0) writeBackfillPending(readBackfillPending() + r.starmap.backfilled);
@@ -423,7 +446,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             if (cachedCats.length) setCategories(cachedCats);
             setNoteHistory(readCachedNoteHistory());
             const cachedStar = readCachedStarmap();
-            if (cachedStar) setStarmap(cachedStar);
+            if (cachedStar) {
+              prevStarmapRef.current = cachedStar;
+              setStarmap(cachedStar);
+            }
           }
         } else {
           setSession(null);
@@ -431,6 +457,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           clearUserCaches();
           setPendingTxs([]);
           setNoteHistory({});
+          prevStarmapRef.current = null;
           setStarmap(null);
         }
       } finally {
@@ -541,6 +568,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setPendingTxs([]);
       setOptimisticTxs([]);
       setNoteHistory({});
+      prevStarmapRef.current = null;
       setStarmap(null);
       setMemberFilter(0);
     },

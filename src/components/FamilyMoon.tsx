@@ -31,6 +31,8 @@ export function MoonGlyph({ illumination, size = 40, full = false, className = '
         </radialGradient>
       </defs>
       {full && <circle cx={c} cy={c} r={24} fill={`url(#mh-${uid})`} />}
+      {/* 浅色星图纸：满月外圈一道朱砂虚线，像在星图上圈注（其余场景隐藏） */}
+      {full && <circle className="moon-cinnabar" cx={c} cy={c} r={23} fill="none" stroke="#b8402c" strokeOpacity={0.4} strokeWidth={0.9} strokeDasharray="1.5 2" />}
       <circle cx={c} cy={c} r={r} fill="currentColor" fillOpacity={0.1} stroke="currentColor" strokeOpacity={0.16} strokeWidth={0.8} />
       {k > 0.005 && <path d={lit} fill={`url(#mg-${uid})`} />}
     </svg>

@@ -76,6 +76,9 @@ function Protected() {
         .catch(() => {});
       loadSaveBurst().catch(() => {});
       loadStarmapSheet().catch(() => {});
+      // 「流光」：掬光点按反馈与事件粒子都在空闲时才加载，不占首屏
+      import('./lib/pressGlow').then((m) => m.installPressGlow()).catch(() => {});
+      import('./lib/fx').catch(() => {});
       // 明细页也要预取：从统计 / 家庭等深链接冷启动时，首次切回明细不再等待网络加载分包
       loadHome().catch(() => {});
       loadFamily().catch(() => {});

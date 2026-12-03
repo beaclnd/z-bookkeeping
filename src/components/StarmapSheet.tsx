@@ -19,6 +19,67 @@ function replayClass(el: HTMLElement | null, cls: string) {
 
 const fmtDate = (d: string) => `${d.slice(0, 4)}年${Number(d.slice(5, 7))}月${Number(d.slice(8, 10))}日`;
 
+/** 浅色星图纸光束里的金粉：[left%, top%, 时长 s, 延迟 s, 粒径 px]（固定排布，避免每次渲染随机） */
+const DUST: [number, number, number, number, number][] = [
+  [12, 70, 9, 0, 3], [22, 48, 11, 2.5, 2], [30, 82, 10, 5, 4], [38, 30, 12, 1, 2], [46, 62, 9.5, 3.5, 3],
+  [54, 88, 11, 6, 2], [60, 40, 10.5, 0.8, 3], [68, 72, 12, 4.2, 2], [74, 22, 9, 2, 3], [82, 56, 11.5, 5.6, 2],
+  [18, 26, 10, 7, 2], [50, 14, 12.5, 3, 2], [88, 80, 10, 1.6, 3], [34, 56, 11, 8, 2],
+];
+
+/** 盖天图式的同心圆与放射线（仅浅色星图纸显示） */
+function PaperChart() {
+  const rays = Array.from({ length: 12 }, (_, i) => {
+    const a = (i * Math.PI) / 6;
+    return [210 + 60 * Math.cos(a), 210 + 60 * Math.sin(a), 210 + 210 * Math.cos(a), 210 + 210 * Math.sin(a)].map((v) => v.toFixed(1));
+  });
+  return (
+    <svg className="paper-chart" viewBox="0 0 420 420">
+      {[60, 110, 160, 210].map((r) => (
+        <circle key={r} cx="210" cy="210" r={r} fill="none" stroke="currentColor" strokeOpacity={r === 160 ? 0.1 : 0.06} strokeWidth={r === 160 ? 1 : 0.8} strokeDasharray={r === 110 ? '2 4' : undefined} />
+      ))}
+      {rays.map(([x1, y1, x2, y2], i) => (
+        <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke="currentColor" strokeOpacity="0.05" strokeWidth="0.8" />
+      ))}
+      <circle cx="132" cy="260" r="2" fill="#b5761a" fillOpacity="0.5" />
+      <circle cx="96" cy="300" r="1.4" fill="currentColor" fillOpacity="0.3" />
+      <circle cx="170" cy="330" r="1.6" fill="currentColor" fillOpacity="0.25" />
+    </svg>
+  );
+}
+
+/** 深色夜空：星图打开期间每 15–25 秒随机划过一颗流星（WAAPI，仅 transform / opacity） */
+function useShootingStars(open: boolean, host: React.RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    if (!open || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let timer = 0;
+    const fire = () => {
+      const el = host.current;
+      if (el && document.documentElement.dataset.theme === 'dark' && !document.hidden) {
+        const star = document.createElement('i');
+        star.className = 'shooting-star';
+        const w = el.clientWidth;
+        star.style.left = `${w * (0.35 + Math.random() * 0.55)}px`;
+        star.style.top = `${20 + Math.random() * 120}px`;
+        el.appendChild(star);
+        const dist = 180 + Math.random() * 120;
+        const anim = star.animate(
+          [
+            { transform: 'rotate(-28deg) translate3d(0, 0, 0) scaleX(0.2)', opacity: 0 },
+            { transform: `rotate(-28deg) translate3d(${-dist * 0.3}px, 0, 0) scaleX(1)`, opacity: 1, offset: 0.25 },
+            { transform: `rotate(-28deg) translate3d(${-dist}px, 0, 0) scaleX(0.6)`, opacity: 0 },
+          ],
+          { duration: 1100, easing: 'cubic-bezier(0.3, 0, 0.6, 1)' },
+        );
+        const done = () => star.remove();
+        anim.finished.then(done, done);
+      }
+      timer = window.setTimeout(fire, 15000 + Math.random() * 10000);
+    };
+    timer = window.setTimeout(fire, 2600 + Math.random() * 3000);
+    return () => window.clearTimeout(timer);
+  }, [open, host]);
+}
+
 /** 一个星座：星图 + 选中星的故事 / 线索 */
 function ConstellationCard({ spec, unlocks, index }: { spec: ConstellationSpec; unlocks: Map<string, StarUnlock>; index: number }) {
   const stars = starsOf(spec.id);
@@ -38,16 +99,19 @@ function ConstellationCard({ spec, unlocks, index }: { spec: ConstellationSpec; 
   const complete = litIds.size === stars.length;
 
   return (
-    <section className="starmap-stagger starmap-card rounded-[24px] p-4" style={{ '--s': index + 2 } as CSSProperties}>
+    <section
+      className="starmap-stagger starmap-card rounded-[24px] p-4"
+      style={{ '--s': index + 2, '--c': spec.color, '--ci': spec.ink } as CSSProperties}
+    >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
-            <StarGlyph color={spec.color} size={13} />
+            <StarGlyph color={spec.color} ink={spec.ink} size={13} />
             <h3 className="font-editorial text-[17px] font-bold">{spec.name}</h3>
             <span className="text-[11px] text-muted">{spec.theme}</span>
           </div>
           {complete ? (
-            <div className="mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ background: `${spec.color}26`, color: spec.color }}>
+            <div className="cst-color mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ background: `${spec.color}26` }}>
               称号 · {spec.title}
             </div>
           ) : (
@@ -55,7 +119,7 @@ function ConstellationCard({ spec, unlocks, index }: { spec: ConstellationSpec; 
           )}
         </div>
         <div className="num shrink-0 text-right">
-          <span className="text-lg font-bold" style={{ color: spec.color }}>
+          <span className="cst-color text-lg font-bold">
             {litIds.size}
           </span>
           <span className="text-xs text-muted"> / {stars.length}</span>
@@ -74,9 +138,14 @@ function ConstellationCard({ spec, unlocks, index }: { spec: ConstellationSpec; 
         className="mx-auto my-2 w-full max-w-[320px]"
       />
 
-      <div key={selected.id} className="star-detail rounded-2xl px-3 py-2.5" style={{ background: selLit ? `${spec.color}14` : 'rgba(255,255,255,0.04)' }}>
+      <div
+        key={selected.id}
+        className="star-detail relative rounded-2xl px-3 py-2.5"
+        data-lit={selLit || undefined}
+        style={selLit ? { background: `${spec.color}14` } : undefined}
+      >
         <div className="flex items-center justify-between gap-2">
-          <span className="text-sm font-bold" style={selLit ? { color: spec.color } : undefined}>
+          <span className={`text-sm font-bold ${selLit ? 'cst-color' : ''}`}>
             {selLit || !spec.secret ? selected.name : '隐藏之星'}
           </span>
           <span className="num shrink-0 text-[11px] text-muted">
@@ -84,6 +153,11 @@ function ConstellationCard({ spec, unlocks, index }: { spec: ConstellationSpec; 
           </span>
         </div>
         <p className="mt-1 text-xs leading-relaxed text-muted">{selLit ? selected.story : selected.hint}</p>
+        {selLit && (
+          <span aria-hidden="true" className="paper-stamp">
+            已点亮
+          </span>
+        )}
       </div>
     </section>
   );
@@ -103,16 +177,16 @@ function ReviewCard({ review }: { review: WeekReview }) {
         </span>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-        <div className="rounded-2xl bg-white/[0.05] px-3 py-2.5">
+        <div className="starmap-inset rounded-2xl px-3 py-2.5">
           <div className="text-muted">本周支出</div>
           <div className="num mt-0.5 text-base font-bold">¥{money(review.expense)}</div>
           {ratio !== null && (
-            <div className={`mt-0.5 text-[11px] font-semibold ${ratio <= 1 ? 'text-[#5eead4]' : 'text-[#fda4af]'}`}>
+            <div className={`mt-0.5 text-[11px] font-semibold ${ratio <= 1 ? 'starmap-good' : 'starmap-bad'}`}>
               {ratio <= 1 ? `低于预算节奏 ${Math.round((1 - ratio) * 100)}%` : `超出预算节奏 ${Math.round((ratio - 1) * 100)}%`}
             </div>
           )}
         </div>
-        <div className="rounded-2xl bg-white/[0.05] px-3 py-2.5">
+        <div className="starmap-inset rounded-2xl px-3 py-2.5">
           <div className="text-muted">花得最多的一类</div>
           {review.topCategory ? (
             <div className="mt-0.5 flex items-center gap-1.5">
@@ -137,6 +211,7 @@ export default function StarmapSheet({ open, onClose, review }: { open: boolean;
   const backdropRef = useRef<HTMLDivElement>(null);
   const dragAreaRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const skyRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const dismissingRef = useRef(false);
@@ -154,6 +229,29 @@ export default function StarmapSheet({ open, onClose, review }: { open: boolean;
     },
     [],
   );
+
+  useShootingStars(open, skyRef);
+
+  // 天幕视差：内容滚动时天幕只移动约 1/8，形成景深（rAF 合并，直接写 transform）
+  useEffect(() => {
+    const sc = scrollRef.current;
+    const sky = skyRef.current;
+    if (!open || !sc || !sky || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let raf = 0;
+    const onScroll = () => {
+      if (raf) return;
+      raf = window.requestAnimationFrame(() => {
+        raf = 0;
+        sky.style.transform = `translate3d(0, ${(-Math.min(sc.scrollTop, 2400) * 0.12).toFixed(1)}px, 0)`;
+      });
+    };
+    sky.style.transform = '';
+    sc.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      sc.removeEventListener('scroll', onScroll);
+      window.cancelAnimationFrame(raf);
+    };
+  }, [open]);
 
   /** WAAPI 合成器退场：先送出屏幕，结束后再通知父级 */
   const dismiss = useCallback((fromY = 0, velocity = 0) => {
@@ -358,7 +456,7 @@ export default function StarmapSheet({ open, onClose, review }: { open: boolean;
       <div
         ref={backdropRef}
         aria-hidden="true"
-        className="fixed inset-x-0 top-0 z-[70] h-[100lvh] touch-none bg-black/50"
+        className="starmap-scrim fixed inset-x-0 top-0 z-[70] h-[100lvh] touch-none"
         style={{ willChange: 'opacity', pointerEvents: open ? 'auto' : 'none' }}
         onClick={() => dismiss()}
       />
@@ -373,8 +471,24 @@ export default function StarmapSheet({ open, onClose, review }: { open: boolean;
         className="fixed inset-x-0 bottom-0 z-[75] mx-auto max-w-md outline-none"
         style={{ willChange: 'transform', contain: 'layout style paint', pointerEvents: open ? 'auto' : 'none' }}
       >
-        <div ref={surfaceRef} className="starmap-surface starmap-night relative flex max-h-[90dvh] flex-col overflow-hidden rounded-t-[32px]">
-          <span aria-hidden="true" className="starmap-sky" />
+        <div
+          ref={surfaceRef}
+          className="starmap-surface starmap-night relative flex max-h-[90dvh] flex-col overflow-hidden rounded-t-[32px]"
+          data-open={open || undefined}
+        >
+          {/* 天幕（随滚动缓慢视差）：深色为夜空星点与闪烁层，浅色为星图纸的盖天图、纸纹、光束与金粉 */}
+          <div ref={skyRef} aria-hidden="true" className="starmap-backdrop">
+            <span className="starmap-sky" />
+            <span className="starmap-twinkle tw-a" />
+            <span className="starmap-twinkle tw-b" />
+            <PaperChart />
+            <span className="paper-beam">
+              {DUST.map((d, i) => (
+                <i key={i} style={{ left: `${d[0]}%`, top: `${d[1]}%`, '--d': `${d[2]}s`, '--dl': `${d[3]}s`, '--sz': `${d[4]}px` } as CSSProperties} />
+              ))}
+            </span>
+          </div>
+          <span aria-hidden="true" className="paper-grain" />
 
           <div ref={dragAreaRef} className="relative z-10 cursor-grab touch-none px-4 pt-1 pb-2 active:cursor-grabbing">
             <div aria-hidden="true" className="flex justify-center pt-2 pb-2">
@@ -383,13 +497,21 @@ export default function StarmapSheet({ open, onClose, review }: { open: boolean;
             <div className="starmap-stagger flex items-center justify-between gap-3" style={{ '--s': 0 } as CSSProperties}>
               <div>
                 <div className="eyebrow">光周 · 星座 · 清风</div>
-                <h2 className="font-editorial text-[22px] leading-tight font-bold tracking-tight">拾光星图</h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="font-editorial text-[22px] leading-tight font-bold tracking-tight">拾光星图</h2>
+                  <span aria-hidden="true" className="paper-seal">
+                    <span>拾</span>
+                    <span>光</span>
+                    <span>星</span>
+                    <span>图</span>
+                  </span>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => dismiss()}
                 aria-label="关闭星图"
-                className="grid size-11 shrink-0 place-items-center rounded-full bg-white/[0.08] transition-transform active:scale-90"
+                className="starmap-btn grid size-11 shrink-0 place-items-center rounded-full transition-transform active:scale-90"
               >
                 <X size={18} aria-hidden="true" />
               </button>
@@ -403,7 +525,7 @@ export default function StarmapSheet({ open, onClose, review }: { open: boolean;
                 <div>
                   <div className="text-xs text-muted">连续光周</div>
                   <div className="flex items-baseline gap-1.5">
-                    <span className="font-editorial num text-[40px] leading-none font-extrabold text-[#ffd48a]">{light?.run ?? 0}</span>
+                    <span className="starmap-big font-editorial num text-[40px] leading-none font-extrabold">{light?.run ?? 0}</span>
                     <span className="text-xs text-muted">周</span>
                   </div>
                 </div>
@@ -415,14 +537,14 @@ export default function StarmapSheet({ open, onClose, review }: { open: boolean;
                   </div>
                 </div>
               </div>
-              <div className="mt-1.5 text-xs font-medium text-[#ffe2b0]">{status}</div>
+              <div className="starmap-status mt-1.5 text-xs font-medium">{status}</div>
               {week && (
                 <div className="mt-3 grid grid-cols-7 gap-1.5">
                   {week.days.map((d, i) => (
                     <div key={d.date} className="flex flex-col items-center gap-1">
                       <span className="spectrum-cell grid size-9 place-items-center rounded-xl" data-state={d.state}>
                         {d.state === 'tx' || d.state === 'breeze' ? (
-                          <StarGlyph color={d.state === 'breeze' ? '#2dd4bf' : '#f5a32c'} size={13} />
+                          <StarGlyph color={d.state === 'breeze' ? '#2dd4bf' : '#f5a32c'} ink={d.state === 'breeze' ? '#0b6e64' : '#9a5a06'} size={13} />
                         ) : (
                           <span className="size-1 rounded-full bg-current opacity-30" />
                         )}

@@ -48,6 +48,9 @@ export default function MonthSwipe({
   const nextHint = useTransform(x, [-70, -14], [1, 0]);
   const prevShift = useTransform(x, [0, 90], [-10, 0]);
   const nextShift = useTransform(x, [-90, 0], [0, 10]);
+  // 光泽视差：拖动时卡面上的一道柔光反向平移，像光源停在原处、卡片从光下滑过
+  const sheenX = useTransform(x, [-320, 320], [180, -180]);
+  const sheenOpacity = useTransform(x, [-160, -12, 0, 12, 160], [1, 0.25, 0, 0.25, 1]);
 
   // 直接写 DOM 属性，不触发 React 重渲染
   const setSwiping = (on: boolean) => {
@@ -146,6 +149,11 @@ export default function MonthSwipe({
         className="relative"
       >
         {children}
+        {!reduce && (
+          <span aria-hidden="true" className="swipe-sheen-clip">
+            <m.span className="swipe-sheen" style={{ x: sheenX, opacity: sheenOpacity }} />
+          </span>
+        )}
       </m.div>
     </div>
   );

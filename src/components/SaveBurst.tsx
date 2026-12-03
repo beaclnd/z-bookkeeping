@@ -480,6 +480,35 @@ export default function SaveBurst({ burst }: { burst: BurstPayload | null }) {
     return () => window.clearTimeout(t);
   }, [burst?.id, burst?.mote, burst?.noSpend]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 「流光」粒子：勋章落定时溅起金尘；清风日改为一阵青色微风
+  useEffect(() => {
+    if (!burst) return;
+    const t = window.setTimeout(
+      () =>
+        void import('../lib/fx').then((fx) => {
+          if (burst.noSpend) fx.breezeSweep();
+          else fx.sparkBurst(window.innerWidth / 2, window.innerHeight * 0.18 + MEDAL / 2, { count: 12, spread: 84, gravity: 54 });
+        }),
+      burst.from ? 300 : 160,
+    );
+    return () => window.clearTimeout(t);
+  }, [burst?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 新点亮的星：横幅弹入后，星芒处绽开一圈星座色的光尘
+  const starKey = burst?.newlyStars?.join(',') ?? '';
+  useEffect(() => {
+    if (!starKey) return;
+    const first = STAR_MAP.get(starKey.split(',')[0]);
+    const color = (first && CONSTELLATION_MAP.get(first.constellation)?.color) ?? '#f5a32c';
+    const t = window.setTimeout(() => {
+      const el = document.querySelector('[data-star-pop]');
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      void import('../lib/fx').then((fx) => fx.starDust(r.left + r.width / 2, r.top + r.height / 2, color));
+    }, 420);
+    return () => window.clearTimeout(t);
+  }, [burst?.id, starKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // 勋章从记账面板中所选分类图标的位置飞入舞台中心
   let flyX = 0;
   let flyY = 26;
@@ -787,7 +816,7 @@ export default function SaveBurst({ burst }: { burst: BurstPayload | null }) {
                       style={{ background: `linear-gradient(135deg, #fff3d6, ${color}, ${color}88)` }}
                     >
                       <div className="sheet-surface flex items-center gap-2 rounded-full px-3.5 py-1.5">
-                        <span className="star-pop grid place-items-center">
+                        <span data-star-pop className="star-pop grid place-items-center">
                           <StarGlyph color={color} size={16} />
                         </span>
                         <span className="text-[11px] font-semibold" style={{ color: c?.ink }}>
@@ -845,6 +874,7 @@ function flyMote() {
     target.classList.remove('capsule-catch');
     void target.offsetWidth;
     target.classList.add('capsule-catch');
+    void import('../lib/fx').then((fx) => fx.sparkBurst(tx, ty, { count: 6, spread: 26, gravity: 14, size: [2, 5], duration: 560 }));
   };
   anim.finished.then(done, done);
 }

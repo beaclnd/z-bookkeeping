@@ -5,8 +5,24 @@ import type { LightDayState } from '../types';
 /** 品牌「掬光」四芒星（与徽标、开场同一造型） */
 const STAR_PATH = 'M256 112 C261 156 266 166 308 172 C266 178 261 188 256 232 C251 188 246 178 204 172 C246 166 251 156 256 112Z';
 
-/** 四芒星：白芯渐变至星座光色；lit = false 时只显示淡淡的剪影 */
-export function StarGlyph({ color = '#f5a32c', size = 18, lit = true, className = '' }: { color?: string; size?: number; lit?: boolean; className?: string }) {
+/**
+ * 四芒星：白芯渐变至星座光色；lit = false 时只显示淡淡的剪影。
+ * 浅色星图纸里（见 styles.css）点亮的星多一道星座墨色描边，未点亮的星变为空心墨星
+ */
+export function StarGlyph({
+  color = '#f5a32c',
+  ink,
+  size = 18,
+  lit = true,
+  className = '',
+}: {
+  color?: string;
+  /** 星座深色（浅色星图纸的描边色） */
+  ink?: string;
+  size?: number;
+  lit?: boolean;
+  className?: string;
+}) {
   const uid = useId().replace(/:/g, '');
   return (
     <svg viewBox="200 108 112 128" width={size} height={size * (128 / 112)} aria-hidden="true" className={className}>
@@ -17,7 +33,11 @@ export function StarGlyph({ color = '#f5a32c', size = 18, lit = true, className 
           <stop offset="1" stopColor={lit ? color : 'currentColor'} stopOpacity={lit ? 0.85 : 0.18} />
         </radialGradient>
       </defs>
-      <path d={STAR_PATH} fill={lit ? `url(#sg-${uid})` : 'currentColor'} fillOpacity={lit ? 1 : 0.22} />
+      {lit ? (
+        <path d={STAR_PATH} className="star-lit" fill={`url(#sg-${uid})`} stroke={ink ?? color} strokeWidth={3.5} />
+      ) : (
+        <path d={STAR_PATH} className="star-unlit" fill="currentColor" fillOpacity={0.22} />
+      )}
     </svg>
   );
 }
@@ -61,13 +81,14 @@ export function ConstellationArt({
   const stars = starsOf(spec.id);
   const { points, lines } = spec.layout;
   return (
-    <div className={`relative ${className}`} style={{ aspectRatio: '100 / 64' }}>
+    <div className={`relative ${className}`} style={{ aspectRatio: '100 / 64', '--ci': spec.ink } as CSSProperties}>
       <svg viewBox="0 0 100 64" className="absolute inset-0 size-full overflow-visible" aria-hidden="true">
         {lines.map(([a, b]) => {
           const on = litIds.has(stars[a]?.id) && litIds.has(stars[b]?.id);
           return (
             <line
               key={`${a}-${b}`}
+              className={on ? 'cline-on' : 'cline-off'}
               x1={points[a][0]}
               y1={points[a][1]}
               x2={points[b][0]}
@@ -100,7 +121,8 @@ export function ConstellationArt({
             data-selected={selected || undefined}
           >
             {lit && <span aria-hidden="true" className="star-halo" style={{ background: `radial-gradient(circle, ${spec.color}66 0%, transparent 68%)` }} />}
-            <StarGlyph color={spec.color} lit={lit} size={lit ? 17 : 12} className={lit ? 'star-core relative' : 'relative text-fg'} />
+            {selected && <span aria-hidden="true" className="star-sel-ring" />}
+            <StarGlyph color={spec.color} ink={spec.ink} lit={lit} size={lit ? 17 : 12} className={lit ? 'star-core relative' : 'relative text-fg'} />
           </button>
         );
       })}

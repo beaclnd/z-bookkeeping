@@ -425,6 +425,12 @@ export default function Home() {
             <Card variant="hero" className="!p-5">
               <LightArcWatermark />
               <span key={`sweep-${month}-${memberFilter}`} aria-hidden="true" className="hero-sweep" />
+              {/* 守住预算的完整月份：卡片边缘一圈淡金色流光 */}
+              {showBudget && !isCurMonth && expense > 0 && expense <= budget && (
+                <span aria-hidden="true" className="rim-light">
+                  <i />
+                </span>
+              )}
               <div className="relative flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="eyebrow">{monthPrefix}支出</span>
