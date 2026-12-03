@@ -28,6 +28,16 @@ if (typeof window !== 'undefined') {
   window.addEventListener('pointerdown', (e) => (lastPress = { x: e.clientX, y: e.clientY }), { capture: true, passive: true });
 }
 
+/** 用服务端的收藏状态校正本地画报册缓存（「我的」页的收藏数、画报册离线时都读它） */
+function syncAlbumCache(uid: number, month: string, item: AlbumItem | null) {
+  const list = readCachedAlbum(uid);
+  if (!list && !item) return;
+  const rest = (list ?? []).filter((a) => a.month !== month);
+  const next = item ? [...rest, item].sort((a, b) => a.month.localeCompare(b.month)) : rest;
+  if (list && next.length === list.length && next.every((a, i) => a === list[i] || JSON.stringify(a) === JSON.stringify(list[i]))) return;
+  cacheAlbum(uid, next);
+}
+
 type Props = {
   open: boolean;
   month: string;
@@ -56,7 +66,12 @@ function WrappedDeck({ month, userId = 0, ritual = true, onClose }: Props) {
   const still = calm || reduced;
   const sealed = month < thisMonth();
   const hasCover = ritual && sealed && !still;
-  const [albumItem, setAlbumItem] = useState<AlbumItem | null>(() => readCachedAlbum(uid)?.find((a) => a.month === month) ?? null);
+  // 收藏状态以服务端为准（随画报一起返回）；离线或旧缓存没有这个字段时才看本地画报册缓存
+  const [albumItem, setAlbumItem] = useState<AlbumItem | null>(() => {
+    const cached = readCachedWrapped(month, userId);
+    if (cached && cached.album !== undefined) return cached.album;
+    return readCachedAlbum(uid)?.find((a) => a.month === month) ?? null;
+  });
   const [busy, setBusy] = useState<'' | 'share' | 'collect'>('');
   const [act, setAct] = useState({ cur: 0, peek: -1 });
   const [flipped, setFlipped] = useState(false);
@@ -85,6 +100,10 @@ function WrappedDeck({ month, userId = 0, ritual = true, onClose }: Props) {
         if (!alive) return;
         setData(res);
         cacheWrapped(month, userId, res);
+        if (res.album !== undefined) {
+          setAlbumItem(res.album);
+          syncAlbumCache(uid, month, res.album);
+        }
       })
       .catch((e) => {
         if (alive && !(e instanceof ApiError && e.status === 0)) toast((e as Error).message || '画报加载失败');
@@ -219,9 +238,15 @@ function WrappedDeck({ month, userId = 0, ritual = true, onClose }: Props) {
     setBusy('collect');
     try {
       const { item } = await api<{ item: AlbumItem }>('/wrapped/album', 'POST', { month, userId, today: today() });
-      const list = (readCachedAlbum(uid) ?? []).filter((a) => a.month !== month);
-      cacheAlbum(uid, [...list, item].sort((a, b) => a.month.localeCompare(b.month)));
+      syncAlbumCache(uid, month, item);
       setAlbumItem(item);
+      // 画报缓存里的收藏状态也一并更新，离线再打开时不会退回「未收藏」
+      setData((d) => {
+        if (!d) return d;
+        const next = { ...d, album: item };
+        cacheWrapped(month, userId, next);
+        return next;
+      });
       navigator.vibrate?.(12);
       exlRef.current?.stamp();
       if (!still) void import('../lib/fx').then((fx) => fx.dustShower({ count: 22, duration: 2200 }));

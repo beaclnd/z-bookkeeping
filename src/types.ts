@@ -267,6 +267,8 @@ export interface MonthlyWrappedData {
   spectrum?: { name: string; color: string; total: number; count: number; share: number }[];
   /** 家人同频的日子按星期分布（周日在前，仅多成员家庭） */
   coLitWeekdays?: number[];
+  /** 这一期在我的画报册里的那张藏书票（没收藏为 null；旧缓存里没有这个字段） */
+  album?: AlbumItem | null;
 }
 
 /** 画报册里的一张藏书票 */

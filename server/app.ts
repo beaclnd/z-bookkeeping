@@ -9,6 +9,7 @@ import { buildMonthlyWrapped } from './wrapped';
 import { syncStarmap, validBreezeDate, validEvent } from './starmap';
 import { FORTUNES, LUCKY_METEOR_RATE } from '../src/lib/fortunes';
 import { CONSTELLATIONS, DAILY_MOTE_CAP, starsOf } from '../src/lib/stars';
+import type { AlbumItem } from '../src/types';
 
 type Env = {
   Bindings: {
@@ -1060,8 +1061,12 @@ app.get('/wrapped', async (c) => {
   const userId = Number(c.req.query('userId')) || 0;
   const todayStr = resolveToday(c.req.query('today'));
   await assertWrappedScope(db, fid, uid, userId);
-  const wrapped = await buildMonthlyWrapped(db, { fid, uid, userId, month, todayStr });
-  return c.json(wrapped);
+  // 顺带带上「这一期是否已在我的画报册」：以服务端为准，换设备也不会显示错
+  const [wrapped, album] = await Promise.all([
+    buildMonthlyWrapped(db, { fid, uid, userId, month, todayStr }),
+    db.prepare(`SELECT ${ALBUM_COLUMNS} FROM wrapped_album WHERE user_id = ? AND month = ?`).bind(uid, month).first<AlbumItem>(),
+  ]);
+  return c.json({ ...wrapped, album: album ?? null });
 });
 
 /* ---------------- 画报册 ---------------- */
