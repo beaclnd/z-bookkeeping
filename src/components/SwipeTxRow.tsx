@@ -342,6 +342,7 @@ export default function SwipeTxRow({ canDelete, isOpen, onOpenChange, onTap, onD
         ref={rowRef}
         onMouseDown={onMouseDown}
         onClick={handleClick}
+        data-glow
         style={{ touchAction: canDelete ? 'pan-y' : 'auto', willChange: 'transform' }}
         className="relative flex w-full cursor-pointer items-center gap-3 px-3.5 py-3 text-left select-none"
       >

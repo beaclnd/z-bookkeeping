@@ -425,8 +425,8 @@ export default function Home() {
             <Card variant="hero" className="!p-5">
               <LightArcWatermark />
               <span key={`sweep-${month}-${memberFilter}`} aria-hidden="true" className="hero-sweep" />
-              {/* 守住预算的完整月份：卡片边缘一圈淡金色流光 */}
-              {showBudget && !isCurMonth && expense > 0 && expense <= budget && (
+              {/* 守住预算的完整月份、或本月花销节奏从容：卡片边缘一圈金色流光 */}
+              {showBudget && expense > 0 && (isCurMonth ? paceAhead <= 0 : expense <= budget) && (
                 <span aria-hidden="true" className="rim-light">
                   <i />
                 </span>

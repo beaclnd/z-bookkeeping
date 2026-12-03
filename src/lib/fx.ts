@@ -7,7 +7,7 @@
  * - 系统开启「减少动态效果」时全部跳过
  */
 
-const MAX = 24;
+const MAX = 48;
 
 let layer: HTMLDivElement | null = null;
 const pool: HTMLSpanElement[] = [];
@@ -64,11 +64,14 @@ function spawn(p: Particle) {
     s.height = `${Math.max(1.5, p.size * 0.35)}px`;
     s.marginLeft = `${-p.size * 4.5}px`;
     s.marginTop = `${-p.size * 0.18}px`;
-    s.background = `linear-gradient(90deg, transparent, ${p.color}, transparent)`;
+    s.background = `linear-gradient(90deg, transparent, ${p.color} 40%, #f0fffb 55%, ${p.color} 70%, transparent)`;
+    s.boxShadow = `0 0 10px 1px ${p.color}88`;
   } else {
     s.width = s.height = `${p.size}px`;
     s.marginLeft = s.marginTop = `${-p.size / 2}px`;
-    s.background = `radial-gradient(circle, #fffaf0 0%, ${p.color} 42%, transparent 72%)`;
+    s.background = `radial-gradient(circle, #fffdf6 0%, #fffaf0 22%, ${p.color} 52%, ${p.color}00 78%)`;
+    // 外发光只在创建时栅格化一次，之后只动 transform / opacity
+    s.boxShadow = `0 0 ${Math.round(p.size * 1.1)}px ${Math.round(p.size * 0.3)}px ${p.color}aa`;
   }
   const anim = el.animate(p.frames, { duration: p.duration, delay: p.delay ?? 0, easing: p.easing ?? 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'both' });
   const done = () => give(el);
@@ -84,7 +87,7 @@ export const GOLD = ['#ffd48a', '#f5a32c', '#ffe7b0', '#ffc46b'] as const;
 export function sparkBurst(
   x: number,
   y: number,
-  { count = 10, colors = GOLD, spread = 70, gravity = 46, size = [4, 8], duration = 760, delay = 0 }: {
+  { count = 14, colors = GOLD, spread = 96, gravity = 56, size = [6, 12], duration = 980, delay = 0 }: {
     count?: number;
     colors?: readonly string[];
     spread?: number;
@@ -119,12 +122,12 @@ export function sparkBurst(
 /** 一圈光尘向外扩散后缓缓飘落（星星点亮） */
 export function starDust(x: number, y: number, color: string) {
   if (reduced()) return;
-  sparkBurst(x, y, { count: 8, colors: [color, '#fff3d6', color], spread: 54, gravity: 22, size: [3, 6], duration: 900 });
-  sparkBurst(x, y, { count: 6, colors: ['#fffaf0', color], spread: 26, gravity: 64, size: [2, 4], duration: 1500, delay: 220 });
+  sparkBurst(x, y, { count: 14, colors: [color, '#fff3d6', color], spread: 110, gravity: 30, size: [6, 12], duration: 1100 });
+  sparkBurst(x, y, { count: 10, colors: ['#fffaf0', color], spread: 52, gravity: 110, size: [4, 7], duration: 1900, delay: 240 });
 }
 
 /** 光尘从顶部缓缓洒落（满月 / 集齐星座，最隆重的一档） */
-export function dustShower({ colors = GOLD, count = MAX, duration = 2200 }: { colors?: readonly string[]; count?: number; duration?: number } = {}) {
+export function dustShower({ colors = GOLD, count = 40, duration = 3000 }: { colors?: readonly string[]; count?: number; duration?: number } = {}) {
   if (reduced()) return;
   const w = window.innerWidth;
   const h = window.innerHeight;
@@ -135,7 +138,7 @@ export function dustShower({ colors = GOLD, count = MAX, duration = 2200 }: { co
     spawn({
       x,
       y: rand(-12, h * 0.12),
-      size: rand(3, 7),
+      size: rand(5, 11),
       color: pick(colors),
       duration: duration * rand(0.7, 1),
       delay: rand(0, duration * 0.4),
@@ -155,13 +158,13 @@ export function breezeSweep(color = '#2dd4bf') {
   if (reduced()) return;
   const w = window.innerWidth;
   const h = window.innerHeight;
-  for (let i = 0; i < 9; i++) {
-    const y = h * rand(0.16, 0.6);
+  for (let i = 0; i < 16; i++) {
+    const y = h * rand(0.12, 0.7);
     const lift = rand(-26, 10);
     spawn({
       x: -40,
       y,
-      size: rand(5, 9),
+      size: rand(9, 15),
       color: i % 3 === 0 ? '#a7f3d0' : color,
       shape: 'streak',
       duration: rand(900, 1300),
@@ -193,7 +196,7 @@ export function weekCeremony() {
   capsule.classList.add('week-ceremony');
   const dots = capsule.querySelectorAll('.light-dot');
   dots.forEach((d, i) => {
-    window.setTimeout(() => burstAt(d, { count: 3, spread: 16, gravity: 10, size: [2, 4], duration: 520 }), 90 * i);
+    window.setTimeout(() => burstAt(d, { count: 5, spread: 30, gravity: 18, size: [4, 7], duration: 700 }), 90 * i);
   });
   window.setTimeout(() => capsule.classList.remove('week-ceremony'), 90 * dots.length + 900);
 }

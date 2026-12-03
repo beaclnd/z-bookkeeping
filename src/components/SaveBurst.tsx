@@ -487,7 +487,12 @@ export default function SaveBurst({ burst }: { burst: BurstPayload | null }) {
       () =>
         void import('../lib/fx').then((fx) => {
           if (burst.noSpend) fx.breezeSweep();
-          else fx.sparkBurst(window.innerWidth / 2, window.innerHeight * 0.18 + MEDAL / 2, { count: 12, spread: 84, gravity: 54 });
+          else {
+            const cx = window.innerWidth / 2;
+            const cy = window.innerHeight * 0.18 + MEDAL / 2;
+            fx.sparkBurst(cx, cy, { count: 18, spread: 140, gravity: 70, size: [7, 13] });
+            fx.sparkBurst(cx, cy, { count: 10, spread: 60, gravity: 120, size: [4, 7], duration: 1600, delay: 180 });
+          }
         }),
       burst.from ? 300 : 160,
     );
@@ -874,7 +879,7 @@ function flyMote() {
     target.classList.remove('capsule-catch');
     void target.offsetWidth;
     target.classList.add('capsule-catch');
-    void import('../lib/fx').then((fx) => fx.sparkBurst(tx, ty, { count: 6, spread: 26, gravity: 14, size: [2, 5], duration: 560 }));
+    void import('../lib/fx').then((fx) => fx.sparkBurst(tx, ty, { count: 10, spread: 46, gravity: 24, size: [5, 9], duration: 760 }));
   };
   anim.finished.then(done, done);
 }

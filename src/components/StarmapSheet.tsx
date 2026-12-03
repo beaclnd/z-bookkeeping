@@ -21,9 +21,11 @@ const fmtDate = (d: string) => `${d.slice(0, 4)}年${Number(d.slice(5, 7))}月${
 
 /** 浅色星图纸光束里的金粉：[left%, top%, 时长 s, 延迟 s, 粒径 px]（固定排布，避免每次渲染随机） */
 const DUST: [number, number, number, number, number][] = [
-  [12, 70, 9, 0, 3], [22, 48, 11, 2.5, 2], [30, 82, 10, 5, 4], [38, 30, 12, 1, 2], [46, 62, 9.5, 3.5, 3],
-  [54, 88, 11, 6, 2], [60, 40, 10.5, 0.8, 3], [68, 72, 12, 4.2, 2], [74, 22, 9, 2, 3], [82, 56, 11.5, 5.6, 2],
-  [18, 26, 10, 7, 2], [50, 14, 12.5, 3, 2], [88, 80, 10, 1.6, 3], [34, 56, 11, 8, 2],
+  [12, 70, 9, -1, 5], [22, 48, 11, -6, 3], [30, 82, 10, -3, 6], [38, 30, 12, -8, 4], [46, 62, 9.5, -2, 5],
+  [54, 88, 11, -5, 3], [60, 40, 10.5, -9, 5], [68, 72, 12, -4, 3], [74, 22, 9, -7, 5], [82, 56, 11.5, -1.5, 4],
+  [18, 26, 10, -3.5, 3], [50, 14, 12.5, -10, 4], [88, 80, 10, -6.5, 5], [34, 56, 11, -2.5, 3], [8, 40, 9.5, -8.5, 4],
+  [26, 64, 12, -11, 5], [42, 90, 10, -4.5, 4], [58, 26, 11, -1, 3], [66, 50, 9, -5.5, 6], [78, 86, 12.5, -7.5, 4],
+  [92, 34, 10.5, -3, 3], [16, 84, 11.5, -9.5, 5],
 ];
 
 /** 盖天图式的同心圆与放射线（仅浅色星图纸显示） */
@@ -47,7 +49,7 @@ function PaperChart() {
   );
 }
 
-/** 深色夜空：星图打开期间每 15–25 秒随机划过一颗流星（WAAPI，仅 transform / opacity） */
+/** 深色夜空：星图打开后不久划过第一颗流星，之后每 6–12 秒一颗（WAAPI，仅 transform / opacity） */
 function useShootingStars(open: boolean, host: React.RefObject<HTMLDivElement | null>) {
   useEffect(() => {
     if (!open || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -61,7 +63,7 @@ function useShootingStars(open: boolean, host: React.RefObject<HTMLDivElement | 
         star.style.left = `${w * (0.35 + Math.random() * 0.55)}px`;
         star.style.top = `${20 + Math.random() * 120}px`;
         el.appendChild(star);
-        const dist = 180 + Math.random() * 120;
+        const dist = 240 + Math.random() * 140;
         const anim = star.animate(
           [
             { transform: 'rotate(-28deg) translate3d(0, 0, 0) scaleX(0.2)', opacity: 0 },
@@ -73,9 +75,9 @@ function useShootingStars(open: boolean, host: React.RefObject<HTMLDivElement | 
         const done = () => star.remove();
         anim.finished.then(done, done);
       }
-      timer = window.setTimeout(fire, 15000 + Math.random() * 10000);
+      timer = window.setTimeout(fire, 6000 + Math.random() * 6000);
     };
-    timer = window.setTimeout(fire, 2600 + Math.random() * 3000);
+    timer = window.setTimeout(fire, 1200 + Math.random() * 1200);
     return () => window.clearTimeout(timer);
   }, [open, host]);
 }
