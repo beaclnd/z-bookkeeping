@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BookOpen, Check, ChevronRight, Download, Eye, EyeOff, FileUp, KeyRound, Leaf, Lock, LogOut, Moon, Palette, Pencil, Plus, Shield, Sparkles, Sun, Tags, Upload, X } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
@@ -7,12 +7,15 @@ import { AURORAS, AURORA_MAP } from '../lib/auroras';
 import { decodeCsvFile, parseCsvText, type CsvParseResult } from '../lib/csvImport';
 import { money } from '../lib/format';
 import { readCachedAlbum } from '../lib/offline';
+import { syncAlbum } from '../lib/album';
 import { Avatar, Card, LightArcWatermark, PageTitle, Segmented } from '../components/ui';
 import { StarGlyph } from '../components/StarGlyphs';
 import type { TxType, Visibility } from '../types';
 
 const StarmapSheet = lazy(() => import('../components/StarmapSheet'));
 const PosterAlbumSheet = lazy(() => import('../components/PosterAlbumSheet'));
+/** 本次启动内已后台同步过画报册的账号 */
+const albumSynced = new Set<number>();
 
 const PALETTE = ['#8b5cf6', '#ec4899', '#06b6d4', '#f59e0b', '#10b981', '#6366f1', '#ef4444', '#14b8a6', '#f97316', '#64748b'];
 
@@ -422,7 +425,21 @@ export default function Me() {
   const [starmapMounted, setStarmapMounted] = useState(false);
   const [starmapOpen, setStarmapOpen] = useState(false);
   const [albumOpen, setAlbumOpen] = useState(false);
-  const albumCount = useMemo(() => (albumOpen ? 0 : (readCachedAlbum(session?.user.id ?? 0) ?? []).length), [albumOpen, session?.user.id]);
+  const uid = session?.user.id ?? 0;
+  const [albumCount, setAlbumCount] = useState(() => (readCachedAlbum(uid) ?? []).length);
+  // 每次启动后第一次进「我的」时在后台同步一次画报册（顺带把老用户的往期画报自动补录进来）
+  useEffect(() => {
+    if (!uid || !navigator.onLine || albumSynced.has(uid)) return;
+    albumSynced.add(uid);
+    let alive = true;
+    syncAlbum(uid, (list) => alive && setAlbumCount(list.length)).catch(() => albumSynced.delete(uid));
+    return () => {
+      alive = false;
+    };
+  }, [uid]);
+  useEffect(() => {
+    if (!albumOpen) setAlbumCount((readCachedAlbum(uid) ?? []).length);
+  }, [albumOpen, uid]);
   const litStars = useMemo(() => new Set((starmap?.stars ?? []).map((s) => s.id)), [starmap]);
   const [open, setOpen] = useState<'' | 'profile' | 'privacy' | 'aurora' | 'cats' | 'import' | 'export' | 'password'>('');
   const [profile, setProfile] = useState({ nickname: session?.user.nickname ?? '', color: session?.user.color ?? PALETTE[0] });

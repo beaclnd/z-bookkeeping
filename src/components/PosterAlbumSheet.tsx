@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
-import { api, ApiError } from '../api';
-import { cacheAlbum, readCachedAlbum } from '../lib/offline';
+import { ApiError } from '../api';
+import { syncAlbum } from '../lib/album';
+import { readCachedAlbum } from '../lib/offline';
 import { circleOnPlane, personaColors, project, ptsAttr, type Projection } from '../lib/wrappedScene';
 import { useStore } from '../store';
 import type { AlbumItem } from '../types';
@@ -130,6 +131,7 @@ export default function PosterAlbumSheet({ open, onClose }: { open: boolean; onC
   const years = useMemo(() => [...new Set(items.map((it) => it.month.slice(0, 4)))].sort(), [items]);
   const [year, setYear] = useState(() => years[years.length - 1] ?? String(new Date().getFullYear()));
   const [reopen, setReopen] = useState<AlbumItem | null>(null);
+  const [pending, setPending] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -138,17 +140,22 @@ export default function PosterAlbumSheet({ open, onClose }: { open: boolean; onC
     setItems(readCachedAlbum(uid) ?? []);
     if (!online) return;
     let alive = true;
-    api<{ items: AlbumItem[] }>('/wrapped/album')
-      .then((res) => {
-        if (!alive) return;
-        setItems(res.items);
-        cacheAlbum(uid, res.items);
-        const ys = [...new Set(res.items.map((it) => it.month.slice(0, 4)))].sort();
+    let first = true;
+    // 老用户的往期画报由服务端分批自动补录，补录期间逐轮刷新年轮
+    syncAlbum(uid, (list, left) => {
+      if (!alive) return;
+      setItems(list);
+      setPending(left);
+      if (first) {
+        first = false;
+        const ys = [...new Set(list.map((it) => it.month.slice(0, 4)))].sort();
         if (ys.length) setYear(ys[ys.length - 1]);
-      })
+      }
+    })
       .catch((e) => {
         if (alive && !(e instanceof ApiError && e.status === 0)) toast((e as Error).message || '画报册加载失败');
-      });
+      })
+      .finally(() => alive && setPending(0));
     return () => {
       alive = false;
     };
@@ -200,11 +207,17 @@ export default function PosterAlbumSheet({ open, onClose }: { open: boolean; onC
               </div>
             )}
           </div>
-          <p className="wr-sub">{yearItems.length ? `已收藏 ${yearItems.length} 个月 · 点徽章重温那个月的长卷` : '还没有收藏'}</p>
+          <p className="wr-sub" aria-live="polite">
+            {pending > 0
+              ? `正在把往期画报收进来…还剩 ${pending} 期`
+              : yearItems.length
+                ? `已收藏 ${yearItems.length} 个月 · 点徽章重温那个月的长卷`
+                : '还没有收藏'}
+          </p>
         </div>
         <AlbumRing year={year} items={yearItems} onPick={setReopen} />
         {yearItems.length === 0 ? (
-          <p className="wr-note ar-empty-note">每月初打开上个月的拾光画报，在终幕点「收进画报册」，藏书票就会排进这圈年轮。</p>
+          <p className="wr-note ar-empty-note">每月初打开上个月的拾光画报，在终幕点「收进画报册」，藏书票就会排进这圈年轮；更早的月份会自动收进来。</p>
         ) : (
           <ul className="ar-list">
             {[...yearItems].reverse().map((it) => {

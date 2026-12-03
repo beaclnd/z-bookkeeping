@@ -4,7 +4,7 @@ import { sign, verify } from 'hono/jwt';
 import { HTTPException } from 'hono/http-exception';
 import { hashPassword, verifyPassword, randomCode, safeEqual } from './crypto';
 import { DEFAULT_CATEGORIES, MEMBER_COLORS } from './defaults';
-import { resolveToday } from './gamification';
+import { resolveToday, shiftMonthStr } from './gamification';
 import { buildMonthlyWrapped } from './wrapped';
 import { syncStarmap, validBreezeDate, validEvent } from './starmap';
 import { FORTUNES, LUCKY_METEOR_RATE } from '../src/lib/fortunes';
@@ -1069,11 +1069,58 @@ app.get('/wrapped', async (c) => {
 const ALBUM_COLUMNS = `month, scope_user AS scopeUser, scope_label AS scopeLabel, persona_id AS personaId, glyph, title, basis,
   day_marks AS dayMarks, lit_days AS litDays, collected_on AS collectedOn`;
 
+/** 每次请求最多补录几期：每期画报约 18 条查询，免费版 D1 单次请求上限 50 条，留出余量 */
+const ALBUM_BACKFILL_PER_REQUEST = 2;
+
+/**
+ * 老用户的往期画报自动收进画报册（全家视角，与首页入口一致）。
+ * 补录范围：已封存、且有可见记录（记账或清风打卡）的月份，从加入家庭的那个月起（自己补记的更早月份也算）。
+ * 最近封存的那一期不自动补录，留给用户在长卷终幕亲手盖章收藏；下个月封存后它也会被自动补进来。
+ * 已收藏的月份不覆盖。返回本次之后还剩多少期待补录，客户端据此继续请求
+ */
+async function backfillAlbum(db: D1Database, fid: number, uid: number, todayStr: string) {
+  const latestSealedStart = `${shiftMonthStr(todayStr.slice(0, 7), -1)}-01`;
+  const { results } = await db
+    .prepare(
+      `WITH me AS (SELECT substr(created_at, 1, 7) AS joined FROM users WHERE id = ?2)
+       SELECT m FROM (
+         SELECT substr(t.occurred_on, 1, 7) AS m, t.user_id AS who
+         FROM transactions t JOIN users u ON u.id = t.user_id
+         WHERE t.family_id = ?1 AND t.occurred_on < ?3 AND (t.user_id = ?2 OR u.visibility != 'private')
+         UNION
+         SELECT substr(dc.occurred_on, 1, 7) AS m, dc.user_id AS who
+         FROM daily_checkins dc JOIN users u ON u.id = dc.user_id
+         WHERE dc.family_id = ?1 AND dc.occurred_on < ?3 AND (dc.user_id = ?2 OR u.visibility != 'private')
+       )
+       WHERE (m >= (SELECT joined FROM me) OR who = ?2)
+         AND m NOT IN (SELECT month FROM wrapped_album WHERE user_id = ?2)
+       GROUP BY m ORDER BY m DESC`,
+    )
+    .bind(fid, uid, latestSealedStart)
+    .all<{ m: string }>();
+  const todo = results.map((r) => r.m).filter((m) => MONTH_RE.test(m));
+  const batch = todo.slice(0, ALBUM_BACKFILL_PER_REQUEST);
+  for (const month of batch) {
+    const w = await buildMonthlyWrapped(db, { fid, uid, userId: 0, month, todayStr });
+    if (w.txCount === 0 && w.litDays === 0) continue;
+    await db
+      .prepare(
+        `INSERT INTO wrapped_album (user_id, month, scope_user, scope_label, persona_id, glyph, title, basis, day_marks, lit_days, collected_on)
+         VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, month) DO NOTHING`,
+      )
+      // 自动补录的藏书票记在它封存的那天（次月 1 日）
+      .bind(uid, month, w.scopeLabel, w.persona.id, w.persona.glyph ?? '', w.persona.title, w.persona.basis ?? '', w.dayMarks ?? '', w.litDays, `${shiftMonthStr(month, 1)}-01`)
+      .run();
+  }
+  return todo.length - batch.length;
+}
+
 app.get('/wrapped/album', async (c) => {
-  const { results } = await c.env.DB.prepare(`SELECT ${ALBUM_COLUMNS} FROM wrapped_album WHERE user_id = ? ORDER BY month`)
-    .bind(c.get('uid'))
-    .all();
-  return c.json({ items: results });
+  const db = c.env.DB;
+  const uid = c.get('uid');
+  const pending = await backfillAlbum(db, c.get('fid'), uid, resolveToday(c.req.query('today')));
+  const { results } = await db.prepare(`SELECT ${ALBUM_COLUMNS} FROM wrapped_album WHERE user_id = ? ORDER BY month`).bind(uid).all();
+  return c.json({ items: results, pending });
 });
 
 // 收进画报册：只收已经封存的月份；称号与刻记由服务端按当时的画报重新计算，不信任客户端
