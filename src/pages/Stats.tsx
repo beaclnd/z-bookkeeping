@@ -883,7 +883,7 @@ export default function Stats() {
                   <div className="truncate text-xs font-bold text-fg">
                     {month === thisMonth() ? '本月拾光画报 · 实时预览' : `${Number(month.slice(5))}月拾光画报 · 拆阅纪念`}
                   </div>
-                  <div className="truncate text-[11px] text-muted">4 幕琉璃手账与专属消费称号</div>
+                  <div className="truncate text-[11px] text-muted">拾光长卷 · 星盘、光谱、潮汐与藏书票</div>
                 </div>
               </div>
               <span className="flex shrink-0 items-center gap-0.5 rounded-full bg-accent/12 px-2.5 py-1 text-[11px] font-semibold text-accent">

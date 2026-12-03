@@ -1,16 +1,18 @@
 import { lazy, Suspense, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Check, ChevronRight, Download, Eye, EyeOff, FileUp, KeyRound, Leaf, Lock, LogOut, Moon, Palette, Pencil, Plus, Shield, Sparkles, Sun, Tags, Upload, X } from 'lucide-react';
+import { BookOpen, Check, ChevronRight, Download, Eye, EyeOff, FileUp, KeyRound, Leaf, Lock, LogOut, Moon, Palette, Pencil, Plus, Shield, Sparkles, Sun, Tags, Upload, X } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
 import { CONSTELLATIONS, CONSTELLATION_MAP, STARS, starsOf } from '../lib/stars';
 import { AURORAS, AURORA_MAP } from '../lib/auroras';
 import { decodeCsvFile, parseCsvText, type CsvParseResult } from '../lib/csvImport';
 import { money } from '../lib/format';
+import { readCachedAlbum } from '../lib/offline';
 import { Avatar, Card, LightArcWatermark, PageTitle, Segmented } from '../components/ui';
 import { StarGlyph } from '../components/StarGlyphs';
 import type { TxType, Visibility } from '../types';
 
 const StarmapSheet = lazy(() => import('../components/StarmapSheet'));
+const PosterAlbumSheet = lazy(() => import('../components/PosterAlbumSheet'));
 
 const PALETTE = ['#8b5cf6', '#ec4899', '#06b6d4', '#f59e0b', '#10b981', '#6366f1', '#ef4444', '#14b8a6', '#f97316', '#64748b'];
 
@@ -419,6 +421,8 @@ export default function Me() {
   const { session, refreshSession, patchUser, logout, theme, toggleTheme, toast, bump, starmap, calm, setPrefs } = useStore();
   const [starmapMounted, setStarmapMounted] = useState(false);
   const [starmapOpen, setStarmapOpen] = useState(false);
+  const [albumOpen, setAlbumOpen] = useState(false);
+  const albumCount = useMemo(() => (albumOpen ? 0 : (readCachedAlbum(session?.user.id ?? 0) ?? []).length), [albumOpen, session?.user.id]);
   const litStars = useMemo(() => new Set((starmap?.stars ?? []).map((s) => s.id)), [starmap]);
   const [open, setOpen] = useState<'' | 'profile' | 'privacy' | 'aurora' | 'cats' | 'import' | 'export' | 'password'>('');
   const [profile, setProfile] = useState({ nickname: session?.user.nickname ?? '', color: session?.user.color ?? PALETTE[0] });
@@ -554,6 +558,16 @@ export default function Me() {
 
       <div className="animate-fade-up">
         <div className="glass divide-y divide-black/5 overflow-hidden rounded-3xl dark:divide-white/5">
+          {/* 画报册：每月收进来的藏书票排成一圈立体年轮 */}
+          <Row
+            icon={<BookOpen size={16} />}
+            label="画报册"
+            desc={albumCount ? `已收藏 ${albumCount} 个月的藏书票` : '把每个月的拾光画报收成一圈年轮'}
+            onClick={() => {
+              navigator.vibrate?.(5);
+              setAlbumOpen(true);
+            }}
+          />
           <div>
             <Row
               icon={vis === 'private' ? <Shield size={16} /> : vis === 'total' ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -747,6 +761,11 @@ export default function Me() {
       {starmapMounted && (
         <Suspense fallback={null}>
           <StarmapSheet open={starmapOpen} onClose={() => setStarmapOpen(false)} />
+        </Suspense>
+      )}
+      {albumOpen && (
+        <Suspense fallback={null}>
+          <PosterAlbumSheet open={albumOpen} onClose={() => setAlbumOpen(false)} />
         </Suspense>
       )}
     </div>

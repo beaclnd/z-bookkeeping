@@ -259,4 +259,24 @@ export interface MonthlyWrappedData {
   stars?: { id: string; date: string }[];
   /** 本月家庭月相 */
   moon?: MoonInfo | null;
+  /** 每天一个字符：1–9 = 记了几笔（上限 9），b = 清风日，. = 未点亮，- = 还没到 */
+  dayMarks?: string;
+  /** 光谱棱镜：前五个支出分类 + 其他（占比按可见分类合计） */
+  spectrum?: { name: string; color: string; total: number; count: number; share: number }[];
+  /** 家人同频的日子按星期分布（周日在前，仅多成员家庭） */
+  coLitWeekdays?: number[];
+}
+
+/** 画报册里的一张藏书票 */
+export interface AlbumItem {
+  month: string;
+  scopeUser: number;
+  scopeLabel: string;
+  personaId: string;
+  glyph: string;
+  title: string;
+  basis: string;
+  dayMarks: string;
+  litDays: number;
+  collectedOn: string;
 }

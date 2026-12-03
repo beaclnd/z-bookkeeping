@@ -1041,6 +1041,17 @@ app.post('/starmap/event', async (c) => {
   return c.json(await syncStarmap(c.env.DB, uid, c.get('fid'), todayStr));
 });
 
+/** 查看他人账本的画报前，确认对方在本家庭且未开启完全私密 */
+async function assertWrappedScope(db: D1Database, fid: number, uid: number, userId: number) {
+  if (userId <= 0 || userId === uid) return;
+  const member = await db
+    .prepare('SELECT visibility FROM users WHERE id = ? AND family_id = ?')
+    .bind(userId, fid)
+    .first<{ visibility: string }>();
+  if (!member) throw fail('成员不存在', 404);
+  if (member.visibility === 'private') throw fail('该成员已开启完全私密', 403);
+}
+
 app.get('/wrapped', async (c) => {
   const db = c.env.DB;
   const fid = c.get('fid');
@@ -1048,18 +1059,48 @@ app.get('/wrapped', async (c) => {
   const { month } = monthRange(c.req.query('month'));
   const userId = Number(c.req.query('userId')) || 0;
   const todayStr = resolveToday(c.req.query('today'));
-
-  if (userId > 0 && userId !== uid) {
-    const member = await db
-      .prepare('SELECT visibility FROM users WHERE id = ? AND family_id = ?')
-      .bind(userId, fid)
-      .first<{ visibility: string }>();
-    if (!member) throw fail('成员不存在', 404);
-    if (member.visibility === 'private') throw fail('该成员已开启完全私密', 403);
-  }
-
+  await assertWrappedScope(db, fid, uid, userId);
   const wrapped = await buildMonthlyWrapped(db, { fid, uid, userId, month, todayStr });
   return c.json(wrapped);
+});
+
+/* ---------------- 画报册 ---------------- */
+
+const ALBUM_COLUMNS = `month, scope_user AS scopeUser, scope_label AS scopeLabel, persona_id AS personaId, glyph, title, basis,
+  day_marks AS dayMarks, lit_days AS litDays, collected_on AS collectedOn`;
+
+app.get('/wrapped/album', async (c) => {
+  const { results } = await c.env.DB.prepare(`SELECT ${ALBUM_COLUMNS} FROM wrapped_album WHERE user_id = ? ORDER BY month`)
+    .bind(c.get('uid'))
+    .all();
+  return c.json({ items: results });
+});
+
+// 收进画报册：只收已经封存的月份；称号与刻记由服务端按当时的画报重新计算，不信任客户端
+app.post('/wrapped/album', async (c) => {
+  const db = c.env.DB;
+  const b = await readJson(c);
+  const fid = c.get('fid');
+  const uid = c.get('uid');
+  const todayStr = resolveToday(typeof b.today === 'string' ? b.today : undefined);
+  if (typeof b.month !== 'string' || !MONTH_RE.test(b.month)) throw fail('无效的月份');
+  const month = b.month;
+  if (month >= todayStr.slice(0, 7)) throw fail('这个月还没封存，月末之后再收进画报册');
+  const userId = Number.isInteger(b.userId) && (b.userId as number) > 0 ? (b.userId as number) : 0;
+  await assertWrappedScope(db, fid, uid, userId);
+  const w = await buildMonthlyWrapped(db, { fid, uid, userId, month, todayStr });
+  if (w.txCount === 0 && w.litDays === 0) throw fail('这个月还没有记录，画报是空白的');
+  await db
+    .prepare(
+      `INSERT INTO wrapped_album (user_id, month, scope_user, scope_label, persona_id, glyph, title, basis, day_marks, lit_days, collected_on)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+       ON CONFLICT (user_id, month) DO UPDATE SET scope_user = ?3, scope_label = ?4, persona_id = ?5, glyph = ?6, title = ?7,
+         basis = ?8, day_marks = ?9, lit_days = ?10, collected_on = ?11`,
+    )
+    .bind(uid, month, userId, w.scopeLabel, w.persona.id, w.persona.glyph ?? '', w.persona.title, w.persona.basis ?? '', w.dayMarks ?? '', w.litDays, todayStr)
+    .run();
+  const item = await db.prepare(`SELECT ${ALBUM_COLUMNS} FROM wrapped_album WHERE user_id = ? AND month = ?`).bind(uid, month).first();
+  return c.json({ item });
 });
 
 /* ---------------- 导出 ---------------- */

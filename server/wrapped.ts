@@ -364,8 +364,33 @@ export async function buildMonthlyWrapped(
     else dayStates.push('none');
   }
 
+  // 本月每日刻记（拾光长卷的星盘 / 画报册年轮）：只表达「哪天记了几笔」，不涉及金额
+  const countByDay = new Map((txDatesAllRes.results as { date: string; count: number }[]).map((r) => [r.date, r.count]));
+  const txDaySet = new Set((litTxDaysRes.results as { d: string }[]).map((r) => r.d));
+  const checkinSet = new Set((checkinDaysRes.results as { d: string }[]).map((r) => r.d));
+  let dayMarks = '';
+  for (let day = 1; day <= totalDaysInMonth; day++) {
+    const d = `${month}-${String(day).padStart(2, '0')}`;
+    if (d > todayStr) dayMarks += '-';
+    // 仅开放汇总的成员，笔数不可见：记过账的那天按 1 笔计
+    else if (txDaySet.has(d)) dayMarks += String(Math.min(9, Math.max(1, countByDay.get(d) ?? 1)));
+    else if (checkinSet.has(d)) dayMarks += 'b';
+    else dayMarks += '.';
+  }
+
+  // 光谱棱镜：前五个分类 + 其他；占比按可见分类合计，保证光带合起来正好是一整束光
+  const catTotal = catRows.reduce((s, c) => s + c.total, 0);
+  const shareOf = (v: number) => (catTotal > 0 ? Math.round((v / catTotal) * 1000) / 10 : 0);
+  const spectrum = catRows.slice(0, 5).map((c) => ({ name: c.name, color: c.color, total: c.total, count: c.count, share: shareOf(c.total) }));
+  const rest = catRows.slice(5);
+  if (rest.length > 0) {
+    const total = rest.reduce((s, c) => s + c.total, 0);
+    spectrum.push({ name: '其他', color: '#94a3b8', total, count: rest.reduce((s, c) => s + c.count, 0), share: shareOf(total) });
+  }
+
   // 家庭默契度（仅多成员家庭返回）
   let familySynergy: MonthlyWrappedData['familySynergy'] = null;
+  let coLitWeekdays: number[] | undefined;
   if (members.length >= 2) {
     const coRows = (familyCoLitRes.results as { d: string; activeMembers: number }[]).filter((r) => r.d <= todayStr);
     familySynergy = {
@@ -373,6 +398,12 @@ export async function buildMonthlyWrapped(
       familyLitDays: coRows.length,
       coLitDays: coRows.filter((r) => r.activeMembers >= 2).length,
     };
+    coLitWeekdays = [0, 0, 0, 0, 0, 0, 0];
+    for (const r of coRows) {
+      if (r.activeMembers < 2) continue;
+      const [y, m, d] = r.d.split('-').map(Number);
+      coLitWeekdays[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] += 1;
+    }
   }
 
   // 光周：周日落在本月、且已经过完的周；一周 4 天记账或清风日（清风日每周最多计 3 天）
@@ -444,5 +475,8 @@ export async function buildMonthlyWrapped(
     breezeDays,
     stars,
     moon,
+    dayMarks,
+    spectrum,
+    coLitWeekdays,
   };
 }

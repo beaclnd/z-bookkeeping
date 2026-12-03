@@ -1,6 +1,7 @@
 import type {
   AnnualStats,
   Category,
+  AlbumItem,
   MonthlyWrappedData,
   Session,
   StarmapData,
@@ -32,7 +33,9 @@ const QUEUE_KEY = `${PREFIX}pending_txs`;
 const NOTES_KEY = `${PREFIX}note_history`;
 const STARMAP_KEY = `${PREFIX}starmap1`;
 const STAR_FLAG_PREFIX = `${PREFIX}starflag:`;
-const WRAPPED_PREFIX = `${PREFIX}wrapped2:`;
+// wrapped3：拾光长卷新增每日刻记 / 光谱 / 同频星期，旧缓存不再沿用
+const WRAPPED_PREFIX = `${PREFIX}wrapped3:`;
+const ALBUM_PREFIX = `${PREFIX}album:`;
 const WRAPPED_SEEN_PREFIX = `${PREFIX}wrapped_seen:`;
 const TX_PREFIX = `${PREFIX}tx2:`;
 const STATS_PREFIX = `${PREFIX}stats2:`;
@@ -103,6 +106,10 @@ export const readCachedWrapped = (month: string, userId: number) =>
   readJson<MonthlyWrappedData>(`${WRAPPED_PREFIX}${month}:${userId}`);
 export const cacheWrapped = (month: string, userId: number, data: MonthlyWrappedData) =>
   writeJson(`${WRAPPED_PREFIX}${month}:${userId}`, data);
+
+/** 画报册（按账号缓存，「我的」页入口秒出数量） */
+export const readCachedAlbum = (userId: number) => readJson<AlbumItem[]>(`${ALBUM_PREFIX}${userId}`);
+export const cacheAlbum = (userId: number, items: AlbumItem[]) => writeJson(`${ALBUM_PREFIX}${userId}`, items);
 
 export const isWrappedDismissed = (month: string) => Boolean(readJson<number>(`${WRAPPED_SEEN_PREFIX}${month}`));
 export const markWrappedDismissed = (month: string) => writeJson(`${WRAPPED_SEEN_PREFIX}${month}`, 1);
