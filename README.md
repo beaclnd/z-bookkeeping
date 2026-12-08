@@ -100,7 +100,9 @@ pnpm deploy
 |---|---|---|
 | `JWT_SECRET` | Secret（必填） | 256 位随机密钥，用于签发和校验登录 Cookie |
 | `CREATE_FAMILY_PASSCODE` | Secret（推荐） | 建家口令，配置后仅凭口令可创建新家庭（家人通过邀请码加入不受影响） |
-| `ALLOWED_HOST` | Plain text（推荐） | 允许访问 API 的域名白名单（如 `bookkeeping.beaclnd.tech`，多个用逗号分隔），防止绕过自定义域名直接访问 `*.pages.dev` |
+| `ALLOWED_HOST` | Secret（推荐） | 允许访问 API 的域名白名单（如 `bookkeeping.beaclnd.tech`，多个用逗号分隔），防止绕过自定义域名直接访问 `*.pages.dev` 和各次部署的哈希网址 |
+
+> 仓库里有 `wrangler.toml` 时，每次部署都会按它重写项目的普通环境变量（Plain text），在控制台单独添加的普通变量会被清掉，所以上面三个都要设成 **Secret**。改完变量要从 main 重新触发一次构建才生效；控制台里的「重试部署」沿用旧部署当时的变量，不会带上新值。
 
 此外，后端已内置基于 D1 的全局接口限流（登录 10 次/5 分钟、注册 5 次/10 分钟、改密 5 次/10 分钟）和安全响应头。
 
