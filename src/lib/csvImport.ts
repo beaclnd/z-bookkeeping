@@ -201,6 +201,9 @@ const DATE_HEADERS = ['日期', '时间', '交易时间', '记账日期', 'date'
 const TYPE_HEADERS = ['收支类型', '类型', '收/支', '收支', 'type'];
 const CAT_HEADERS = ['类别', '分类', '交易分类', '类目', 'category'];
 const AMOUNT_HEADERS = ['金额', '金额(元)', '金额（元）', 'amount'];
+/** 本应用导出时会给 = + - @ 开头的单元格加一个单引号防公式注入，导回来时去掉 */
+const unescapeCell = (s: string) => s.replace(/^'(?=[=+\-@])/, '');
+
 const NOTE_HEADERS = ['备注', '说明', '商品', '商品说明', 'note'];
 
 function cleanHeader(h: string): string {
@@ -305,7 +308,7 @@ export function parseCsvText(
     const date = normalizeDate(r[dateIdx] ?? '');
     const type = normalizeType(r[typeIdx] ?? '');
     const amount = normalizeAmount(r[amountIdx] ?? '');
-    const rawCat = (r[catIdx] ?? '').trim();
+    const rawCat = unescapeCell((r[catIdx] ?? '').trim());
     let categoryName = [...(rawCat || '其他')].slice(0, 6).join('');
     if (mergeSynonyms && type === 'expense') {
       const mapped = CATEGORY_SYNONYMS[categoryName];
@@ -314,7 +317,7 @@ export function parseCsvText(
         categoryName = mapped;
       }
     }
-    const note = (noteIdx >= 0 ? r[noteIdx] ?? '' : '').trim().slice(0, 60);
+    const note = unescapeCell((noteIdx >= 0 ? r[noteIdx] ?? '' : '').trim()).slice(0, 60);
 
     if (!date || !type || !amount) {
       skipped++;

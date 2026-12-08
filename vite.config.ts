@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
@@ -43,10 +44,39 @@ function renderFirst(): Plugin {
   };
 }
 
+/**
+ * 内容安全策略（CSP）：public/_headers 里的占位符在构建结束后替换为 dist/index.html 中各段内联脚本 / 样式的 sha256，
+ * 只放行这几段内联代码和同源资源。万一某个依赖被投毒，也无法加载外部脚本或把数据发往其他域名。
+ */
+function cspHashes(): Plugin {
+  let outDir = 'dist';
+  const hash = (code: string) => `'sha256-${createHash('sha256').update(code, 'utf8').digest('base64')}'`;
+  return {
+    name: 'csp-hashes',
+    apply: 'build',
+    configResolved(config) {
+      outDir = config.build.outDir;
+    },
+    closeBundle() {
+      const html = readFileSync(`${outDir}/index.html`, 'utf8');
+      const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => hash(m[1]));
+      const styles = [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => hash(m[1]));
+      const file = `${outDir}/_headers`;
+      const headers = readFileSync(file, 'utf8');
+      if (!headers.includes('{{CSP_SCRIPT_HASHES}}')) throw new Error('public/_headers 缺少 CSP 占位符');
+      writeFileSync(
+        file,
+        headers.replace('{{CSP_SCRIPT_HASHES}}', scripts.join(' ')).replace('{{CSP_STYLE_HASHES}}', styles.join(' ')),
+      );
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
     react(),
     renderFirst(),
+    cspHashes(),
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',

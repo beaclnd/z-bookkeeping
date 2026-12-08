@@ -36,7 +36,18 @@ export async function verifyPassword(password: string, stored: string) {
   return safeEqual(actual, hash);
 }
 
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+/** 128 位随机 id（hex），用作会话 id */
+export function randomId() {
+  return toHex(crypto.getRandomValues(new Uint8Array(16)));
+}
+
+/** 用户不存在时也跑一遍同样代价的哈希，避免靠响应快慢探测用户名是否存在 */
+const DUMMY_HASH = `pbkdf2$${ITERATIONS}$${'0'.repeat(32)}$${'0'.repeat(64)}`;
+export async function burnPasswordCheck(password: string) {
+  await verifyPassword(password, DUMMY_HASH);
+}
+
+const CODE_ALPHABET ='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export function randomCode(len = 6) {
   const bytes = crypto.getRandomValues(new Uint8Array(len));
   return [...bytes].map((b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');

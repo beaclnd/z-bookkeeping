@@ -101,6 +101,8 @@ export default function Family() {
   const expense = stats?.expense ?? 0;
   const budget = family.monthlyBudget;
   const pct = budget ? expense / budget : 0;
+  // 家庭名称和预算只有创建者能改（服务端同样校验）
+  const isOwner = user.role === 'owner';
 
   async function saveFamily(body: Record<string, unknown>, done: () => void) {
     try {
@@ -167,17 +169,19 @@ export default function Family() {
                   <div className="eyebrow">我的家庭 · {members.length} 位成员</div>
                   <div className="font-editorial text-gradient mt-0.5 text-2xl font-bold">{family.name}</div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNameInput(family.name);
-                    setEditingName(true);
-                  }}
-                  className="glass-tile grid size-11 place-items-center rounded-full transition-transform active:scale-90"
-                  aria-label="修改家庭名称"
-                >
-                  <Pencil size={16} aria-hidden="true" />
-                </button>
+                {isOwner && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNameInput(family.name);
+                      setEditingName(true);
+                    }}
+                    className="glass-tile grid size-11 place-items-center rounded-full transition-transform active:scale-90"
+                    aria-label="修改家庭名称"
+                  >
+                    <Pencil size={16} aria-hidden="true" />
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -232,6 +236,11 @@ export default function Family() {
                     <Check size={16} aria-hidden="true" />
                   </button>
                 </form>
+              ) : !isOwner ? (
+                <div>
+                  <div className="text-xs text-muted">月度预算</div>
+                  <div className="num text-lg font-semibold">{budget ? `¥${money(budget)}` : '未设置'}</div>
+                </div>
               ) : (
                 <button
                   type="button"

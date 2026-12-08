@@ -2,7 +2,9 @@ import { Hono, type Context } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { sign, verify } from 'hono/jwt';
 import { HTTPException } from 'hono/http-exception';
-import { hashPassword, verifyPassword, randomCode, safeEqual } from './crypto';
+import { bodyLimit } from 'hono/body-limit';
+import { hashPassword, verifyPassword, randomCode, randomId, safeEqual, burnPasswordCheck } from './crypto';
+import { passwordProblem, csvCell, crossSiteWrite } from './security';
 import { DEFAULT_CATEGORIES, MEMBER_COLORS } from './defaults';
 import { resolveToday, shiftMonthStr } from './gamification';
 import { buildMonthlyWrapped } from './wrapped';
@@ -20,12 +22,19 @@ type Env = {
     /** 仅本地测试用：覆盖幸运流星概率（0–1），生产环境不设置 */
     FORTUNE_RATE?: string;
   };
-  Variables: { uid: number; fid: number };
+  Variables: { uid: number; fid: number; sid: string };
 };
 type C = Context<Env>;
 
 const COOKIE = 'zb_token';
-const MAX_AGE = 60 * 60 * 24 * 30; // 30 天
+/** 会话闲置超过 30 天过期；使用中每天最多顺延一次（一次数据库写入） */
+const SESSION_TTL = 60 * 60 * 24 * 30;
+const SESSION_RENEW_AFTER = 60 * 60 * 24;
+/** 升级前签发的旧令牌（不带会话 id）有效期，用来反推签发时间 */
+const LEGACY_TOKEN_AGE = 60 * 60 * 24 * 30;
+/** 同一用户名 15 分钟内连续输错 10 次，暂停登录到窗口结束 */
+const LOGIN_FAIL_LIMIT = 10;
+const LOGIN_FAIL_WINDOW = 15 * 60;
 const MAX_MEMBERS = 20;
 const USERNAME_RE = /^[\u4e00-\u9fffa-zA-Z0-9_]{1,20}$/;
 const HAS_CJK_RE = /[\u4e00-\u9fff]/;
@@ -38,7 +47,7 @@ const app = new Hono<Env>().basePath('/api');
 
 /* ---------------- 工具函数 ---------------- */
 
-type ErrStatus = 400 | 401 | 403 | 404 | 409 | 429 | 500;
+type ErrStatus = 400 | 401 | 403 | 404 | 409 | 413 | 429 | 500;
 const fail = (message: string, status: ErrStatus = 400) => new HTTPException(status, { message });
 
 app.onError((err, c) => {
@@ -83,15 +92,84 @@ function shiftMonth(month: string, delta: number) {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
-async function issueToken(c: C, uid: number, fid: number) {
-  const token = await sign({ uid, fid, exp: Math.floor(Date.now() / 1000) + MAX_AGE }, secret(c), 'HS256');
+const nowSec = () => Math.floor(Date.now() / 1000);
+
+async function setSessionCookie(c: C, uid: number, sid: string, exp: number) {
+  const token = await sign({ uid, sid, exp }, secret(c), 'HS256');
   setCookie(c, COOKIE, token, {
     httpOnly: true,
     secure: new URL(c.req.url).protocol === 'https:',
     sameSite: 'Lax',
     path: '/',
-    maxAge: MAX_AGE,
+    maxAge: exp - nowSec(),
   });
+}
+
+/** 新建一条会话并写入 Cookie；顺带偶尔清理过期会话 */
+async function startSession(c: C, uid: number) {
+  const sid = randomId();
+  const now = nowSec();
+  await c.env.DB.prepare('INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
+    .bind(sid, uid, now + SESSION_TTL, now)
+    .run();
+  await setSessionCookie(c, uid, sid, now + SESSION_TTL);
+  if (Math.random() < 0.05) {
+    try {
+      c.executionCtx.waitUntil(c.env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now).run().catch(() => {}));
+    } catch {
+      /* ignore when executionCtx unavailable */
+    }
+  }
+  return sid;
+}
+
+function clearSessionCookie(c: C) {
+  deleteCookie(c, COOKIE, { path: '/' });
+}
+
+type Auth = { uid: number; fid: number; sid: string };
+
+/**
+ * 校验登录 Cookie：签名有效且会话仍在库里才算登录。家庭 id 取自数据库而非令牌，成员变动即时生效。
+ * 升级前签发的旧令牌（不带会话 id）若签发时间晚于该账号最近一次改密码，就平滑换成新会话，
+ * 避免一升级全家被迫重新登录（被踢回登录页时前端会清掉尚未同步的离线账目）。
+ */
+async function authenticate(c: C): Promise<Auth | null> {
+  const token = getCookie(c, COOKIE);
+  if (!token) return null;
+  let payload: Record<string, unknown>;
+  try {
+    payload = await verify(token, secret(c), 'HS256');
+  } catch {
+    return null;
+  }
+  const uid = Number(payload.uid);
+  if (!Number.isInteger(uid)) return null;
+  const db = c.env.DB;
+  const now = nowSec();
+
+  if (typeof payload.sid === 'string') {
+    const sid = payload.sid;
+    const row = await db
+      .prepare('SELECT s.expires_at AS exp, u.family_id AS fid FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.user_id = ?')
+      .bind(sid, uid)
+      .first<{ exp: number; fid: number }>();
+    if (!row || row.exp <= now) return null;
+    if (row.exp - now < SESSION_TTL - SESSION_RENEW_AFTER) {
+      await db.prepare('UPDATE sessions SET expires_at = ? WHERE id = ?').bind(now + SESSION_TTL, sid).run();
+      await setSessionCookie(c, uid, sid, now + SESSION_TTL);
+    }
+    return { uid, fid: row.fid, sid };
+  }
+
+  const issuedAt = Number(payload.exp) - LEGACY_TOKEN_AGE;
+  const user = await db
+    .prepare('SELECT family_id AS fid, tokens_valid_after AS validAfter FROM users WHERE id = ?')
+    .bind(uid)
+    .first<{ fid: number; validAfter: number }>();
+  if (!user || !(issuedAt >= user.validAfter)) return null;
+  const sid = await startSession(c, uid);
+  return { uid, fid: user.fid, sid };
 }
 
 function parseTx(b: Record<string, unknown>) {
@@ -128,15 +206,9 @@ async function assertOwnTx(c: C, id: number) {
   if (row.user_id !== c.get('uid')) throw fail('只能修改自己记的账', 403);
 }
 
-/** 基于 D1 的全局限流（跨所有边缘节点生效） */
-async function rateLimit(c: C, bucket: string, limit: number, windowSec: number, subject?: string) {
-  const ip =
-    subject ??
-    c.req.header('cf-connecting-ip') ??
-    c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ??
-    'local';
-  const now = Math.floor(Date.now() / 1000);
-  const key = `${bucket}:${ip}`;
+/** 计数 +1（窗口过期则从 1 重新计），返回当前计数 */
+async function bumpCounter(c: C, key: string, windowSec: number) {
+  const now = nowSec();
   const row = await c.env.DB.prepare(
     `INSERT INTO rate_limits (key, count, window_start) VALUES (?1, 1, ?2)
      ON CONFLICT(key) DO UPDATE SET
@@ -157,11 +229,42 @@ async function rateLimit(c: C, bucket: string, limit: number, windowSec: number,
     }
   }
 
-  if (row && row.count > limit) {
-    const retryAfter = Math.max(1, windowSec - (now - row.window_start));
-    c.header('Retry-After', String(retryAfter));
-    throw fail(`请求过于频繁，请 ${retryAfter} 秒后再试`, 429);
+  return row;
+}
+
+function tooMany(c: C, windowSec: number, windowStart: number): never {
+  const retryAfter = Math.max(1, windowSec - (nowSec() - windowStart));
+  c.header('Retry-After', String(retryAfter));
+  throw fail(`请求过于频繁，请 ${retryAfter} 秒后再试`, 429);
+}
+
+/** 基于 D1 的全局限流（跨所有边缘节点生效） */
+async function rateLimit(c: C, bucket: string, limit: number, windowSec: number, subject?: string) {
+  const ip =
+    subject ??
+    c.req.header('cf-connecting-ip') ??
+    c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ??
+    'local';
+  const row = await bumpCounter(c, `${bucket}:${ip}`, windowSec);
+  if (row && row.count > limit) tooMany(c, windowSec, row.window_start);
+}
+
+/** 按用户名累计登录失败次数：只在输错时计数，防止换 IP 轮番猜同一个账号 */
+const loginFailKey = (username: string) => `login-fail:${username.toLowerCase()}`;
+
+async function assertLoginAllowed(c: C, username: string) {
+  const row = await c.env.DB.prepare('SELECT count, window_start FROM rate_limits WHERE key = ?')
+    .bind(loginFailKey(username))
+    .first<{ count: number; window_start: number }>();
+  if (row && nowSec() - row.window_start < LOGIN_FAIL_WINDOW && row.count >= LOGIN_FAIL_LIMIT) {
+    tooMany(c, LOGIN_FAIL_WINDOW, row.window_start);
   }
+  return Boolean(row);
+}
+
+function checkPassword(password: string, username = '', label = '密码') {
+  const problem = passwordProblem(password, username, label);
+  if (problem) throw fail(problem);
 }
 
 /* ---------------- 域名白名单 & 安全响应头 ---------------- */
@@ -173,11 +276,22 @@ app.use('*', async (c, next) => {
     const reqHost = new URL(c.req.url).hostname.toLowerCase();
     if (!hosts.includes(reqHost)) throw fail('请通过指定域名访问', 403);
   }
+  if (crossSiteWrite(c.req.method, c.req.url, c.req.header('sec-fetch-site'), c.req.header('origin'))) {
+    throw fail('请求来源无效', 403);
+  }
   await next();
   c.header('X-Content-Type-Options', 'nosniff');
   c.header('X-Frame-Options', 'DENY');
   c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+  c.header('Cache-Control', 'no-store');
+  if (new URL(c.req.url).protocol === 'https:') c.header('Strict-Transport-Security', 'max-age=31536000');
 });
+
+/* 请求体上限：批量导入单批 300 条约 60KB，给 1MB；其余接口 32KB 足够 */
+const tooLarge = (c: C) => c.json({ error: '请求内容过大' }, 413);
+const importBodyLimit = bodyLimit({ maxSize: 1024 * 1024, onError: tooLarge });
+const defaultBodyLimit = bodyLimit({ maxSize: 32 * 1024, onError: tooLarge });
+app.use('*', (c, next) => (c.req.path === '/api/transactions/import' ? importBodyLimit(c, next) : defaultBodyLimit(c, next)));
 
 /* ---------------- 认证 ---------------- */
 
@@ -187,18 +301,12 @@ app.get('/auth/config', (c) => {
 
 /** 会话探测：未登录返回 200 { session: null }，避免首次访问在浏览器控制台产生 401 红错 */
 app.get('/auth/session', async (c) => {
-  const token = getCookie(c, COOKIE);
-  if (!token) return c.json({ session: null });
-  let uid: number;
-  let fid: number;
-  try {
-    const payload = await verify(token, secret(c), 'HS256');
-    uid = Number(payload.uid);
-    fid = Number(payload.fid);
-  } catch {
-    deleteCookie(c, COOKIE, { path: '/' });
+  const auth = await authenticate(c);
+  if (!auth) {
+    if (getCookie(c, COOKIE)) clearSessionCookie(c);
     return c.json({ session: null });
   }
+  const { uid, fid } = auth;
   const db = c.env.DB;
   const [user, family, members] = await Promise.all([
     db
@@ -215,7 +323,7 @@ app.get('/auth/session', async (c) => {
       .all<{ id: number; nickname: string; color: string; role: string; visibility: string }>(),
   ]);
   if (!user || !family) {
-    deleteCookie(c, COOKIE, { path: '/' });
+    clearSessionCookie(c);
     return c.json({ session: null });
   }
   user.calmMode = user.calmMode === 1;
@@ -232,7 +340,7 @@ app.post('/auth/register', async (c) => {
     throw fail('纯英文/数字用户名至少 3 位（中文至少 1 个字）');
   }
   const password = typeof b.password === 'string' ? b.password : '';
-  if (password.length < 6 || password.length > 64) throw fail('密码长度需在 6-64 位之间');
+  checkPassword(password, username);
   const nickname = str(b.nickname, '昵称', 1, 12);
 
   if (await db.prepare('SELECT 1 FROM users WHERE username = ?').bind(username).first()) {
@@ -277,25 +385,41 @@ app.post('/auth/register', async (c) => {
     .bind(familyId, username, nickname, hashed, MEMBER_COLORS[n % MEMBER_COLORS.length], role)
     .first<{ id: number }>();
 
-  await issueToken(c, user!.id, familyId);
+  await startSession(c, user!.id);
   return c.json({ ok: true });
 });
 
 app.post('/auth/login', async (c) => {
   await rateLimit(c, 'login', 10, 300);
   const b = await readJson(c);
-  const username = typeof b.username === 'string' ? b.username.trim() : '';
-  const password = typeof b.password === 'string' ? b.password : '';
-  const user = await c.env.DB.prepare('SELECT id, family_id, password FROM users WHERE username = ?')
+  const username = typeof b.username === 'string' ? b.username.trim().slice(0, 20) : '';
+  const password = typeof b.password === 'string' ? b.password.slice(0, 128) : '';
+  if (!username || !password) throw fail('请输入用户名和密码');
+  const hadFailures = await assertLoginAllowed(c, username);
+  const user = await c.env.DB.prepare('SELECT id, password FROM users WHERE username = ?')
     .bind(username)
-    .first<{ id: number; family_id: number; password: string }>();
-  if (!user || !(await verifyPassword(password, user.password))) throw fail('用户名或密码错误', 401);
-  await issueToken(c, user.id, user.family_id);
+    .first<{ id: number; password: string }>();
+  const ok = user ? await verifyPassword(password, user.password) : (await burnPasswordCheck(password), false);
+  if (!user || !ok) {
+    await bumpCounter(c, loginFailKey(username), LOGIN_FAIL_WINDOW);
+    throw fail('用户名或密码错误', 401);
+  }
+  if (hadFailures) await c.env.DB.prepare('DELETE FROM rate_limits WHERE key = ?').bind(loginFailKey(username)).run();
+  await startSession(c, user.id);
   return c.json({ ok: true });
 });
 
-app.post('/auth/logout', (c) => {
-  deleteCookie(c, COOKIE, { path: '/' });
+app.post('/auth/logout', async (c) => {
+  const token = getCookie(c, COOKIE);
+  if (token) {
+    try {
+      const payload = await verify(token, secret(c), 'HS256');
+      if (typeof payload.sid === 'string') await c.env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(payload.sid).run();
+    } catch {
+      /* 令牌已失效，清 Cookie 即可 */
+    }
+  }
+  clearSessionCookie(c);
   return c.json({ ok: true });
 });
 
@@ -303,15 +427,15 @@ app.post('/auth/logout', (c) => {
 
 app.use('*', async (c, next) => {
   if (c.req.path.startsWith('/api/auth/')) return next();
-  const token = getCookie(c, COOKIE);
-  if (!token) throw fail('请先登录', 401);
-  try {
-    const payload = await verify(token, secret(c), 'HS256');
-    c.set('uid', Number(payload.uid));
-    c.set('fid', Number(payload.fid));
-  } catch {
+  if (!getCookie(c, COOKIE)) throw fail('请先登录', 401);
+  const auth = await authenticate(c);
+  if (!auth) {
+    clearSessionCookie(c);
     throw fail('登录已过期，请重新登录', 401);
   }
+  c.set('uid', auth.uid);
+  c.set('fid', auth.fid);
+  c.set('sid', auth.sid);
   await next();
 });
 
@@ -334,7 +458,7 @@ app.get('/me', async (c) => {
       .all<{ id: number; nickname: string; color: string; role: string; visibility: string }>(),
   ]);
   if (!user || !family) {
-    deleteCookie(c, COOKIE, { path: '/' });
+    clearSessionCookie(c);
     throw fail('账号不存在', 401);
   }
   user.calmMode = user.calmMode === 1;
@@ -389,14 +513,21 @@ app.put('/me/password', async (c) => {
   const b = await readJson(c);
   const oldPw = typeof b.oldPassword === 'string' ? b.oldPassword : '';
   const newPw = typeof b.newPassword === 'string' ? b.newPassword : '';
-  if (newPw.length < 6 || newPw.length > 64) throw fail('新密码长度需在 6-64 位之间');
-  const row = await c.env.DB.prepare('SELECT password FROM users WHERE id = ?').bind(c.get('uid')).first<{ password: string }>();
+  const db = c.env.DB;
+  const row = await db.prepare('SELECT username, password FROM users WHERE id = ?').bind(c.get('uid')).first<{ username: string; password: string }>();
+  checkPassword(newPw, row?.username, '新密码');
   if (!row || !(await verifyPassword(oldPw, row.password))) throw fail('原密码错误');
-  await c.env.DB.prepare('UPDATE users SET password = ? WHERE id = ?').bind(await hashPassword(newPw), c.get('uid')).run();
+  // 改密码 = 其他设备全部下线：删掉本账号的其他会话，并让升级前签发的旧令牌失效；当前设备保持登录
+  await db.batch([
+    db.prepare('UPDATE users SET password = ?, tokens_valid_after = ? WHERE id = ?').bind(await hashPassword(newPw), nowSec(), c.get('uid')),
+    db.prepare('DELETE FROM sessions WHERE user_id = ? AND id != ?').bind(c.get('uid'), c.get('sid')),
+  ]);
   return c.json({ ok: true });
 });
 
 app.put('/family', async (c) => {
+  const me = await c.env.DB.prepare('SELECT role FROM users WHERE id = ?').bind(c.get('uid')).first<{ role: string }>();
+  if (me?.role !== 'owner') throw fail('只有家庭创建者可以修改家庭名称和预算', 403);
   const b = await readJson(c);
   const name = b.name === undefined ? null : str(b.name, '家庭名称', 1, 20);
   let budget: number | null = null;
@@ -638,6 +769,8 @@ app.post('/transactions', async (c) => {
 });
 
 app.post('/transactions/import', async (c) => {
+  // 每批 300 条，每小时 100 批 ≈ 3 万条，足够一次导入多年账单
+  await rateLimit(c, 'import', 100, 3600, `u${c.get('uid')}`);
   const b = await readJson(c);
   if (!Array.isArray(b.items)) throw fail('请提供导入数据');
   if (b.items.length === 0) return c.json({ imported: 0, duplicates: 0, createdCategories: [] });
@@ -1169,11 +1302,10 @@ app.get('/export', async (c) => {
     .bind(c.get('fid'), `${year}-01-01`, `${Number(year) + 1}-01-01`, c.get('uid'))
     .all<{ date: string; type: string; category: string; amount: number; note: string; nickname: string }>();
 
-  const esc = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const lines = [
     '日期,类型,分类,金额,备注,记账人',
     ...results.map((r) =>
-      [r.date, r.type === 'income' ? '收入' : '支出', esc(r.category), (r.amount / 100).toFixed(2), esc(r.note), esc(r.nickname)].join(','),
+      [r.date, r.type === 'income' ? '收入' : '支出', csvCell(r.category), (r.amount / 100).toFixed(2), csvCell(r.note), csvCell(r.nickname)].join(','),
     ),
   ];
   return new Response('\uFEFF' + lines.join('\n'), {

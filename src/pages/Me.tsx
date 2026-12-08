@@ -490,7 +490,7 @@ export default function Me() {
       await api('/me/password', 'PUT', pw);
       setPw({ oldPassword: '', newPassword: '' });
       setOpen('');
-      toast('密码已修改');
+      toast('密码已修改，其他设备已退出登录');
     } catch (err) {
       toast((err as Error).message);
     }
@@ -760,7 +760,7 @@ export default function Me() {
                   aria-label="新密码"
                   type="password"
                   autoComplete="new-password"
-                  placeholder="新密码（至少 6 位）"
+                  placeholder="新密码（至少 8 位）"
                   value={pw.newPassword}
                   onChange={(e) => setPw({ ...pw, newPassword: e.target.value })}
                   required

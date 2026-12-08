@@ -187,7 +187,7 @@ export default function Login() {
                     id="login-password"
                     className="glass-input !pr-12"
                     type={showPwd ? 'text' : 'password'}
-                    placeholder="密码（至少 6 位）"
+                    placeholder={mode === 'login' ? '密码' : '密码（至少 8 位）'}
                     autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                     value={form.password}
                     onChange={set('password')}
