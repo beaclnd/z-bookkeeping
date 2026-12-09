@@ -120,7 +120,7 @@ pnpm deploy
 
 > Cloudflare 免费版还可以在控制台加一条边缘限速规则（Security → WAF → Rate limiting rules），在请求到达应用前拦住刷登录接口的流量。
 
-> 升级到含 `0010_sessions.sql` 的版本时，要**先**执行 `pnpm db:migrate:remote` 再部署，否则所有接口都会因缺表报错。升级前签发的旧登录 Cookie 会在首次访问时自动换成新会话，不需要重新登录。
+> 升级到含 `0010_sessions.sql` 的版本时，要**先**执行 `pnpm db:migrate:remote` 再部署，否则所有接口都会因缺表报错。升级前签发的旧登录 Cookie 会在首次访问时自动换成新会话，不需要重新登录。这条兼容通道只接受会话版上线（2026-12-09）之前签发的旧 Cookie，2027-01-08 之后自动关闭（`server/security.ts` 的 `LEGACY_ISSUED_BEFORE`）。
 >
 > `0011_member_management.sql` 同理要先迁移再部署。已有成员都记为正式成员，已有的邀请码从迁移当天起算 7 天有效。
 

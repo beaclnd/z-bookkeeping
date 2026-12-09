@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { passwordProblem, csvCell, crossSiteWrite } from './security.ts';
+import { passwordProblem, csvCell, crossSiteWrite, legacyTokenAcceptable, LEGACY_ISSUED_BEFORE, LEGACY_TOKEN_AGE } from './security.ts';
 
 test('密码：长度 8-64', () => {
   assert.match(passwordProblem('Ab3$xyz')!, /8-64/);
@@ -40,4 +40,18 @@ test('来源校验：只放行同源写请求', () => {
   assert.equal(crossSiteWrite('POST', url, undefined, 'https://evil.example.com'), true);
   assert.equal(crossSiteWrite('POST', url, undefined, 'null'), true);
   assert.equal(crossSiteWrite('POST', url), false);
+});
+
+test('旧令牌：只接受会话版上线前签发、且晚于作废时间的', () => {
+  const expOf = (issuedAt: number) => issuedAt + LEGACY_TOKEN_AGE;
+  const before = LEGACY_ISSUED_BEFORE - 3600;
+  assert.equal(legacyTokenAcceptable(expOf(before), 0), true);
+  assert.equal(legacyTokenAcceptable(expOf(LEGACY_ISSUED_BEFORE), 0), true);
+  // 声称在上线后签发：伪造
+  assert.equal(legacyTokenAcceptable(expOf(LEGACY_ISSUED_BEFORE + 1), 0), false);
+  assert.equal(legacyTokenAcceptable(expOf(Math.floor(Date.now() / 1000)), 0), false);
+  // 改过密码 / 统一作废之后签发之前的：拒绝
+  assert.equal(legacyTokenAcceptable(expOf(before), before + 1), false);
+  assert.equal(legacyTokenAcceptable('abc', 0), false);
+  assert.equal(legacyTokenAcceptable(undefined, 0), false);
 });

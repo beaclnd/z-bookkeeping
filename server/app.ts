@@ -4,7 +4,7 @@ import { sign, verify } from 'hono/jwt';
 import { HTTPException } from 'hono/http-exception';
 import { bodyLimit } from 'hono/body-limit';
 import { hashPassword, verifyPassword, randomCode, randomId, safeEqual, burnPasswordCheck } from './crypto';
-import { passwordProblem, csvCell, crossSiteWrite } from './security';
+import { passwordProblem, csvCell, crossSiteWrite, legacyTokenAcceptable } from './security';
 import { DEFAULT_CATEGORIES, MEMBER_COLORS } from './defaults';
 import { resolveToday, shiftMonthStr } from './gamification';
 import { buildMonthlyWrapped } from './wrapped';
@@ -30,8 +30,6 @@ const COOKIE = 'zb_token';
 /** 会话闲置超过 30 天过期；使用中每天最多顺延一次（一次数据库写入） */
 const SESSION_TTL = 60 * 60 * 24 * 30;
 const SESSION_RENEW_AFTER = 60 * 60 * 24;
-/** 升级前签发的旧令牌（不带会话 id）有效期，用来反推签发时间 */
-const LEGACY_TOKEN_AGE = 60 * 60 * 24 * 30;
 /** 同一用户名 15 分钟内连续输错 10 次，暂停登录到窗口结束 */
 const LOGIN_FAIL_LIMIT = 10;
 const LOGIN_FAIL_WINDOW = 15 * 60;
@@ -193,13 +191,12 @@ async function authenticate(c: C): Promise<Auth | null> {
     return { uid, fid: row.fid, sid, pending: row.status === 'pending' };
   }
 
-  const issuedAt = Number(payload.exp) - LEGACY_TOKEN_AGE;
   const user = await db
     .prepare('SELECT family_id AS fid, tokens_valid_after AS validAfter, status FROM users WHERE id = ?')
     .bind(uid)
     .first<{ fid: number; validAfter: number; status: string }>();
-  // 旧令牌签发时还没有加入申请，带着它的一定是正式成员
-  if (!user || user.status !== 'active' || !(issuedAt >= user.validAfter)) return null;
+  // 旧令牌签发时还没有加入申请，带着它的一定是正式成员；签发时间晚于会话版上线的视为伪造
+  if (!user || user.status !== 'active' || !legacyTokenAcceptable(payload.exp, user.validAfter)) return null;
   const sid = await startSession(c, uid);
   return { uid, fid: user.fid, sid, pending: false };
 }

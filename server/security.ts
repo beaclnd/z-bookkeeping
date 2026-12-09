@@ -65,3 +65,19 @@ export function crossSiteWrite(method: string, url: string, secFetchSite?: strin
     return true;
   }
 }
+
+/** 升级前签发的旧令牌（不带会话 id）有效期 30 天，签发时间 = exp - 30 天 */
+export const LEGACY_TOKEN_AGE = 60 * 60 * 24 * 30;
+/**
+ * 会话版于 2026-12-09 00:30 UTC 上线，之后不再签发旧令牌（留半小时余量）。
+ * 声称在此之后签发的旧令牌一定是伪造的；真实的旧令牌最晚 2027-01-08 01:00 UTC 过期，过后这条兼容通道自动关闭。
+ */
+export const LEGACY_ISSUED_BEFORE = Date.UTC(2026, 11, 9, 1, 0, 0) / 1000;
+
+/** 旧令牌是否还能换成新会话：签发于上线之前，且晚于该账号最近一次改密码 / 统一作废的时间 */
+export function legacyTokenAcceptable(exp: unknown, validAfter: number) {
+  const e = Number(exp);
+  if (!Number.isFinite(e)) return false;
+  const issuedAt = e - LEGACY_TOKEN_AGE;
+  return issuedAt <= LEGACY_ISSUED_BEFORE && issuedAt >= validAfter;
+}
