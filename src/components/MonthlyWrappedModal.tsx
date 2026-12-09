@@ -18,6 +18,7 @@ import { Prism } from './wrapped/Prism';
 import { SealCover, monthCn } from './wrapped/SealCover';
 import { StarDisc } from './wrapped/StarDisc';
 import { Tide } from './wrapped/Tide';
+import { haptic } from '../lib/haptics';
 
 const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
@@ -193,7 +194,7 @@ function WrappedDeck({ month, userId = 0, ritual = true, onClose }: Props) {
       const r = cover?.querySelector('.si-seal')?.getBoundingClientRect();
       const x = r ? r.left + r.width / 2 : window.innerWidth / 2;
       const y = r ? r.top + r.height / 2 : window.innerHeight / 2;
-      navigator.vibrate?.(10);
+      haptic('select');
       void import('../lib/fx').then((fx) => {
         fx.sparkBurst(x, y, { count: 18, spread: 130, gravity: 70, size: [6, 13], duration: 1100 });
         fx.sparkBurst(x, y, { count: 10, colors: ['#ffb59c', '#e2694c', '#ffd48a'], spread: 70, gravity: 120, size: [4, 8], duration: 1300, delay: 80 });
@@ -247,7 +248,7 @@ function WrappedDeck({ month, userId = 0, ritual = true, onClose }: Props) {
         cacheWrapped(month, userId, next);
         return next;
       });
-      navigator.vibrate?.(12);
+      haptic('success');
       exlRef.current?.stamp();
       if (!still) void import('../lib/fx').then((fx) => fx.dustShower({ count: 22, duration: 2200 }));
       toast('已收进画报册，可在「我的」页翻看');
@@ -606,7 +607,7 @@ function HoldButton({ busy, still, onDone, onShort }: { busy: boolean; still: bo
     if (busy || anim.current) return;
     const fill = fillRef.current;
     if (!fill) return;
-    navigator.vibrate?.(4);
+    haptic('tap');
     const a = fill.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: still ? 600 : 900, easing: 'linear', fill: 'forwards' });
     anim.current = a;
     a.finished.then(

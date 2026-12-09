@@ -2,6 +2,7 @@ import { startTransition, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { animate, m, useMotionValue, useReducedMotion, useTransform, type PanInfo } from 'motion/react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { shiftMonth, thisMonth } from '../lib/format';
+import { haptic } from '../lib/haptics';
 
 /** 跨年时带上年份，同年只显示月份 */
 function shortMonth(target: string, from: string) {
@@ -90,7 +91,7 @@ export default function MonthSwipe({
       return;
     }
     busy.current = true;
-    navigator.vibrate?.(6);
+    haptic('select');
     const next = shiftMonth(month, dir);
     if (reduce) {
       x.jump(0);

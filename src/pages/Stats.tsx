@@ -33,6 +33,7 @@ import { CalendarHeatmap, ChartTip as Tip, Donut, RiseBar, WipeReveal } from '..
 import SwipeTxRow from '../components/SwipeTxRow';
 import { WaxEnvelopeMark } from '../components/GamificationGlyphs';
 import type { AnnualStats, Stats as StatsData, Transaction, TransactionsResponse, TxType } from '../types';
+import { haptic } from '../lib/haptics';
 
 const loadWrapped = () => import('../components/MonthlyWrappedModal');
 const MonthlyWrappedModal = lazy(loadWrapped);
@@ -872,7 +873,7 @@ export default function Stats() {
               // 手指一按下就预加载画报代码，松手时已就绪
               onPointerDown={() => void loadWrapped()}
               onClick={() => {
-                navigator.vibrate?.(5);
+                haptic('tap');
                 setWrappedMounted(true);
                 setWrappedOpen(true);
               }}

@@ -12,6 +12,7 @@ import { syncAlbum } from '../lib/album';
 import { Avatar, Card, LightArcWatermark, PageTitle, Segmented } from '../components/ui';
 import { StarGlyph } from '../components/StarGlyphs';
 import type { TxType, Visibility } from '../types';
+import { haptic } from '../lib/haptics';
 
 const StarmapSheet = lazy(() => import('../components/StarmapSheet'));
 const PosterAlbumSheet = lazy(() => import('../components/PosterAlbumSheet'));
@@ -463,7 +464,7 @@ export default function Me() {
     if (next === vis) return;
     const prev = vis;
     const reqId = ++privacyReqId.current;
-    navigator.vibrate?.(5);
+    haptic('tap');
     // 0ms 乐观更新 UI，后台静默同步服务端（仅 1 次 PUT，不再串联 3 次请求）
     patchUser({ visibility: next });
     toast(VISIBILITY_META[next].toast);
@@ -556,7 +557,7 @@ export default function Me() {
           <button
             type="button"
             onClick={() => {
-              navigator.vibrate?.(5);
+              haptic('tap');
               setStarmapMounted(true);
               setStarmapOpen(true);
             }}
@@ -598,7 +599,7 @@ export default function Me() {
             label="画报册"
             desc={albumCount ? `已收藏 ${albumCount} 个月的藏书票` : '把每个月的拾光画报收成一圈年轮'}
             onClick={() => {
-              navigator.vibrate?.(5);
+              haptic('tap');
               setAlbumOpen(true);
             }}
           />
@@ -663,7 +664,7 @@ export default function Me() {
             role="switch"
             ariaChecked={calm}
             onClick={() => {
-              navigator.vibrate?.(5);
+              haptic('tap');
               void setPrefs({ calmMode: !calm });
               toast(calm ? '已退出静心模式，星图与光影回来了' : '已开启静心模式，只保留记账本身');
             }}

@@ -8,6 +8,7 @@ import { daysInMonth, money, monthLabel, shiftMonth, shortDay, thisMonth, toDate
 import type { StarmapData, TxType } from '../types';
 import { DAILY_MOTE_CAP } from '../lib/stars';
 import { RollingMoney } from './ui';
+import { haptic } from '../lib/haptics';
 
 const KEYS = ['7', '8', '9', 'del', '4', '5', '6', '+', '1', '2', '3', '-', '.', '0'];
 
@@ -101,7 +102,7 @@ function DatePickerPanel({
   }, [viewMonth]);
 
   const pick = (d: string) => {
-    navigator.vibrate?.(5);
+    haptic('tap');
     onSelect(d);
     onClose();
   };
@@ -435,7 +436,7 @@ export default function EntrySheet() {
       const dy = endY - cur.startY;
       const shouldClose = dy > 92 || (cur.velocity > 0.42 && dy > 24);
       if (shouldClose) {
-        navigator.vibrate?.(6);
+        haptic('select');
         // 从当前位置、以松手速度无缝接续退场；React 状态在面板离开屏幕后才更新
         dismiss(Math.max(0, cur.curY), cur.velocity);
       } else {
@@ -618,7 +619,7 @@ export default function EntrySheet() {
   };
 
   const press = (k: string) => {
-    navigator.vibrate?.(6);
+    haptic('tap');
     setExpr((e) => nextExpr(e, k));
   };
 
@@ -631,7 +632,7 @@ export default function EntrySheet() {
   };
 
   const rejectSubmit = (msg: string) => {
-    navigator.vibrate?.([12, 40, 12]);
+    haptic('reject');
     replayClass(amountRef.current, 'animate-shake');
     toast(msg);
   };
@@ -647,7 +648,7 @@ export default function EntrySheet() {
   };
 
   const toggleDatePicker = () => {
-    navigator.vibrate?.(5);
+    haptic('tap');
     if (noteFocused) {
       noteInputRef.current?.blur();
       setNoteFocused(false);
@@ -661,7 +662,7 @@ export default function EntrySheet() {
     if (busy) return;
     if (hasOp) {
       setExpr(centsToExpr(cents));
-      navigator.vibrate?.(8);
+      haptic('select');
       replayClass(amountRef.current, 'animate-amount-settle');
       return;
     }
@@ -943,7 +944,7 @@ export default function EntrySheet() {
                         type="button"
                         aria-pressed={active}
                         onClick={() => {
-                          navigator.vibrate?.(5);
+                          haptic('tap');
                           setCategoryId(c.id);
                         }}
                         className="tile-in flex flex-col items-center gap-1 rounded-2xl py-1 active:scale-90"
@@ -1115,7 +1116,7 @@ export default function EntrySheet() {
                         aria-pressed={active}
                         onPointerDown={(e) => e.preventDefault()}
                         onClick={() => {
-                          navigator.vibrate?.(5);
+                          haptic('tap');
                           setNote(active ? '' : h);
                         }}
                         className={`min-h-9 shrink-0 rounded-full px-3 py-1 text-xs transition-all active:scale-95 ${

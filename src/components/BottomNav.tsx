@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowUp, ChartPie, Plus, ReceiptText, UserRound, Users, type LucideIcon } from 'lucide-react';
 import { useStore } from '../store';
+import { haptic } from '../lib/haptics';
 
 function Tab({ to, label, Icon, dot = false }: { to: string; label: string; Icon: LucideIcon; dot?: boolean }) {
   const location = useLocation();
@@ -99,7 +100,7 @@ export default function BottomNav() {
   }, [location.pathname]);
 
   const scrollToTop = () => {
-    navigator.vibrate?.(5);
+    haptic('tap');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -147,7 +148,7 @@ export default function BottomNav() {
             <button
               type="button"
               onClick={() => {
-                navigator.vibrate?.(6);
+                haptic('tap');
                 if (entry.open) closeEntry();
                 else openEntry();
               }}

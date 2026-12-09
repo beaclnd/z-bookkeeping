@@ -6,6 +6,7 @@ import { useStore } from '../store';
 import type { TxType } from '../types';
 import { RollingMoney } from './ui';
 import { StarGlyph } from './StarGlyphs';
+import { haptic } from '../lib/haptics';
 
 export interface BurstPayload {
   id: number;
@@ -473,7 +474,7 @@ export default function SaveBurst({ burst: raw }: { burst: BurstPayload | null }
 
   // 一记轻快的触感节奏：落定 · 停顿 · 欢呼
   useEffect(() => {
-    if (burst) navigator.vibrate?.([10, 46, 18]);
+    if (burst) haptic('success');
   }, [burst?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 「今日之光」光粒：庆祝收尾时飞向首页顶栏的光谱胶囊，当天那一格随之亮起（每个庆祝只飞一次）

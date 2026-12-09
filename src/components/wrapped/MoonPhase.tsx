@@ -3,6 +3,7 @@ import { FULL_MOON_RATIO } from '../../lib/stars';
 import type { MoonInfo } from '../../types';
 import { MoonGlyph } from '../FamilyMoon';
 import { useDeckGesture } from './Deck';
+import { haptic } from '../../lib/haptics';
 
 const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
@@ -44,7 +45,7 @@ export function MoonPhase({ month, marks, moon, active, animate }: { month: stri
     move(dx) {
       const n = Math.max(1, Math.min(lastDay, from.current + Math.round(dx / stepPx.current)));
       setDay((d) => {
-        if (d !== n) navigator.vibrate?.(3);
+        if (d !== n) haptic('tick');
         return n;
       });
     },

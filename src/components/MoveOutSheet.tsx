@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, m } from 'motion/react';
 import { api } from '../api';
 import { Avatar } from './ui';
+import { haptic } from '../lib/haptics';
 
 const HOLD_MS = 1000;
 
@@ -16,7 +17,7 @@ function HoldConfirm({ label, busy, onDone }: { label: string; busy: boolean; on
 
   const start = () => {
     if (busy || anim.current || !fillRef.current) return;
-    navigator.vibrate?.(4);
+    haptic('tap');
     setHint(false);
     const a = fillRef.current.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: HOLD_MS, easing: 'linear', fill: 'forwards' });
     anim.current = a;
@@ -24,7 +25,7 @@ function HoldConfirm({ label, busy, onDone }: { label: string; busy: boolean; on
       () => {
         anim.current = null;
         a.cancel();
-        navigator.vibrate?.([8, 30, 14]);
+        haptic('success');
         doneRef.current();
       },
       () => {},

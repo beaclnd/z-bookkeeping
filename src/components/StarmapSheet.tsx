@@ -8,6 +8,7 @@ import type { StarUnlock, WeekReview } from '../types';
 import { ConstellationArt, LightDots, StarGlyph } from './StarGlyphs';
 import { FamilyMoonCard } from './FamilyMoon';
 import { FORTUNES, FORTUNE_MAP } from '../lib/fortunes';
+import { haptic } from '../lib/haptics';
 
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
 
@@ -145,7 +146,7 @@ function ConstellationCard({ spec, unlocks, index }: { spec: ConstellationSpec; 
         freshIds={freshIds}
         selectedId={selectedId}
         onSelect={(id, el) => {
-          navigator.vibrate?.(4);
+          haptic('tap');
           setSelectedId(id);
           // 点星迸光：点亮的星迸出星座色光尘，未点亮的星只溅起几点淡墨 / 微光
           const r = el.getBoundingClientRect();

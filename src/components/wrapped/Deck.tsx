@@ -1,4 +1,5 @@
 import { createContext, forwardRef, useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { haptic } from '../../lib/haptics';
 
 /**
  * 上滑翻页的「台历」：每页一张纸、顶边装订，上滑时这一页以顶边为轴向后翻起，下一页从底下露出、
@@ -157,7 +158,7 @@ export const Deck = forwardRef<
         curRef.current = target;
         setCur(target);
         setPeek(-1);
-        navigator.vibrate?.(6);
+        haptic('select');
         opts.current.onCommit?.(c, target);
       } else {
         reset();

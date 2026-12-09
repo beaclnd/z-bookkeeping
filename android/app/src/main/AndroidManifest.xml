@@ -24,6 +24,9 @@
 
     
         <uses-permission android:name="android.permission.INTERNET"/>
+        <!-- 手机上没有 Chrome、改用系统 WebView 打开时，网页的 navigator.vibrate 需要这个权限才会震动。
+             Bubblewrap 重新生成工程（bubblewrap update）会覆盖本文件，记得补回这一行。 -->
+        <uses-permission android:name="android.permission.VIBRATE"/>
     
 
     

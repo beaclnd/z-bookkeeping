@@ -24,6 +24,7 @@ import {
 import { STAR_MAP, STARS, CONSTELLATION_MAP } from './lib/stars';
 import { AURORA_MAP } from './lib/auroras';
 import type { Category, JoinRequest, Member, Session, StarmapData, StarmapResult, Transaction, User } from './types';
+import { haptic } from './lib/haptics';
 
 const SaveBurst = lazy(() => import('./components/SaveBurst'));
 
@@ -174,11 +175,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
     if (patch.fortune && !sessionRef.current?.user.calmMode) {
       // 幸运流星：留足时间看清拾光签
-      navigator.vibrate?.([6, 40, 10, 40, 22]);
+      haptic('celebrate');
       window.clearTimeout(burstTimer.current);
       burstTimer.current = window.setTimeout(() => setBurst(null), 4600);
     } else if (patch.newlyStars?.length) {
-      navigator.vibrate?.([8, 30, 14]);
+      haptic('success');
       window.clearTimeout(burstTimer.current);
       burstTimer.current = window.setTimeout(() => setBurst(null), 2600);
     }
@@ -231,7 +232,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const first = ids.map((id) => STAR_MAP.get(id)).find(Boolean);
     if (!first || sessionRef.current?.user.calmMode) return;
     const c = CONSTELLATION_MAP.get(first.constellation);
-    navigator.vibrate?.([8, 30, 14]);
+    haptic('success');
     window.setTimeout(() => {
       setToastMsg({ id: Date.now(), text: `✦ 点亮${c?.name ?? ''}「${first.name}」${ids.length > 1 ? ` 等 ${ids.length} 颗星` : ''}` });
       window.clearTimeout(timer.current);

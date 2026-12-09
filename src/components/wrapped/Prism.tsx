@@ -2,6 +2,7 @@ import { useId, useRef, useState, type CSSProperties } from 'react';
 import { money } from '../../lib/format';
 import type { MonthlyWrappedData } from '../../types';
 import { useDeckGesture } from './Deck';
+import { haptic } from '../../lib/haptics';
 
 type Spectrum = NonNullable<MonthlyWrappedData['spectrum']>;
 
@@ -36,7 +37,7 @@ export function Prism({ spectrum }: { spectrum: Spectrum }) {
       const n = Math.max(0, Math.min(spectrum.length - 1, drag.current.sel0 + Math.round(dx / 34)));
       tiltTo(Math.max(-14, Math.min(14, dx * 0.08)));
       if (n !== sel) {
-        navigator.vibrate?.(4);
+        haptic('tick');
         setSel(n);
       }
     },

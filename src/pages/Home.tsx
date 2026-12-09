@@ -37,6 +37,7 @@ import MonthSwipe from '../components/MonthSwipe';
 import { WaxEnvelopeMark } from '../components/GamificationGlyphs';
 import { LightDots, StarGlyph } from '../components/StarGlyphs';
 import type { MonthlyWrappedData, Transaction, TransactionsResponse, WeekReview } from '../types';
+import { haptic } from '../lib/haptics';
 
 const StarmapSheet = lazy(() => import('../components/StarmapSheet'));
 const loadWrapped = () => import('../components/MonthlyWrappedModal');
@@ -225,7 +226,7 @@ export default function Home() {
   const [breezeBusy, setBreezeBusy] = useState(false);
   const [flagTick, setFlagTick] = useState(0);
   const openStarmap = (review: WeekReview | null = null) => {
-    navigator.vibrate?.(5);
+    haptic('tap');
     setStarmapReview(review);
     setStarmapMounted(true);
     setStarmapOpen(true);
@@ -572,7 +573,7 @@ export default function Home() {
             // 手指一按下就预加载画报代码，松手时已就绪
             onPointerDown={() => void loadWrapped()}
             onClick={() => {
-              navigator.vibrate?.(6);
+              haptic('tap');
               setBannerDismissed(true);
               setWrappedMonth(prevMonthStr);
             }}
@@ -608,7 +609,7 @@ export default function Home() {
           type="button"
           onPointerDown={() => void loadWrapped()}
           onClick={() => {
-            navigator.vibrate?.(5);
+            haptic('tap');
             setWrappedMonth(month);
           }}
           className="glass flex min-h-11 w-full items-center justify-between gap-2 rounded-[20px] px-3.5 py-2 text-xs transition-transform active:scale-[0.99]"

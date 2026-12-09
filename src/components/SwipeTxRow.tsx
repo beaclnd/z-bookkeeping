@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Trash2 } from 'lucide-react';
+import { haptic } from '../lib/haptics';
 
 const ACTION_WIDTH = 84;
 const MAX_OVERPULL = 36;
@@ -288,7 +289,7 @@ export default function SwipeTxRow({ canDelete, isOpen, onOpenChange, onTap, onD
     if (exitingRef.current) return;
     exitingRef.current = true;
     setExiting(true);
-    navigator.vibrate?.(10);
+    haptic('select');
     applyVisual(-420, true, true);
     onOpenChange(false);
     window.setTimeout(() => onDelete(), 140);

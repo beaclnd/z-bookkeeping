@@ -2,6 +2,7 @@ import { useId, useMemo, useState, type CSSProperties, type ReactNode } from 're
 import { ChevronRight } from 'lucide-react';
 import { money } from '../lib/format';
 import { RollingMoney } from './ui';
+import { haptic } from '../lib/haptics';
 
 type Pt = [number, number];
 
@@ -251,7 +252,7 @@ export function Donut({
               }
               onClick={(e) => {
                 e.stopPropagation();
-                navigator.vibrate?.(4);
+                haptic('tap');
                 onActiveChange(isActive ? null : d.id);
               }}
             />
