@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowUp, ChartPie, Plus, ReceiptText, UserRound, Users, type LucideIcon } from 'lucide-react';
 import { useStore } from '../store';
 
-function Tab({ to, label, Icon }: { to: string; label: string; Icon: LucideIcon }) {
+function Tab({ to, label, Icon, dot = false }: { to: string; label: string; Icon: LucideIcon; dot?: boolean }) {
   const location = useLocation();
   const navigate = useNavigate();
   const isActive = to === '/' ? location.pathname === '/' : location.pathname.startsWith(to);
@@ -43,8 +43,12 @@ function Tab({ to, label, Icon }: { to: string; label: string; Icon: LucideIcon 
         }
         go();
       }}
+      aria-label={dot ? `${label}（有新的加入申请）` : undefined}
       className="relative flex h-12 flex-col items-center justify-center gap-0.5 rounded-2xl select-none"
     >
+      {dot && (
+        <span aria-hidden="true" className="pointer-events-none absolute top-1.5 left-1/2 z-10 ml-2 size-2 rounded-full bg-rose-500 ring-2 ring-[#f5f3ee] dark:ring-[#121024]" />
+      )}
       <Icon
         size={19}
         aria-hidden="true"
@@ -70,7 +74,7 @@ const TAB_COLUMNS: [string, number][] = [
 ];
 
 export default function BottomNav() {
-  const { openEntry, closeEntry, entry } = useStore();
+  const { openEntry, closeEntry, entry, session } = useStore();
   const location = useLocation();
   const activeCol = TAB_COLUMNS.find(([p]) => location.pathname.startsWith(p))?.[1] ?? 0;
   const [showTop, setShowTop] = useState(false);
@@ -160,7 +164,7 @@ export default function BottomNav() {
               />
             </button>
           </div>
-          <Tab to="/family" label="家庭" Icon={Users} />
+          <Tab to="/family" label="家庭" Icon={Users} dot={(session?.family.pendingRequests ?? 0) > 0} />
           <Tab to="/me" label="我的" Icon={UserRound} />
         </div>
       </nav>

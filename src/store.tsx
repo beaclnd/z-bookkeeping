@@ -23,7 +23,7 @@ import {
 } from './lib/offline';
 import { STAR_MAP, STARS, CONSTELLATION_MAP } from './lib/stars';
 import { AURORA_MAP } from './lib/auroras';
-import type { Category, Member, Session, StarmapData, StarmapResult, Transaction, User } from './types';
+import type { Category, JoinRequest, Member, Session, StarmapData, StarmapResult, Transaction, User } from './types';
 
 const SaveBurst = lazy(() => import('./components/SaveBurst'));
 
@@ -31,6 +31,10 @@ type Theme = 'light' | 'dark';
 
 interface Store {
   session: Session | null;
+  /** 已用邀请码注册、还在等户主同意：此时 session 为 null，只显示等待页 */
+  joinRequest: JoinRequest | null;
+  /** 撤回加入申请（删除这个还没被同意的账号） */
+  withdrawRequest: () => Promise<void>;
   loading: boolean;
   /** 首次会话校验是否已完成（有本地缓存会话时视为已完成） */
   sessionResolved: boolean;
@@ -111,6 +115,7 @@ export function useStore() {
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(() => readCachedSession());
+  const [joinRequest, setJoinRequest] = useState<JoinRequest | null>(null);
   const [loading, setLoading] = useState(false);
   const [sessionResolved, setSessionResolved] = useState(() => Boolean(readCachedSession()));
   const [categories, setCategories] = useState<Category[]>(() => readCachedCategories());
@@ -133,6 +138,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const burstTimer = useRef<number | undefined>(undefined);
   const syncingRef = useRef(false);
   const refreshInFlightRef = useRef<Promise<void> | null>(null);
+  const lastRefreshRef = useRef(0);
+  const joinRequestRef = useRef<JoinRequest | null>(null);
   const sessionRef = useRef(session);
   const calm = !!session?.user.calmMode;
   const aurora = session?.user.aurora ?? '';
@@ -466,8 +473,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const refreshSession = useCallback(async () => {
     if (refreshInFlightRef.current) return refreshInFlightRef.current;
     const task = (async () => {
+      lastRefreshRef.current = Date.now();
       try {
-        const { session: s } = await api<{ session: Session | null }>('/auth/session');
+        const { session: s, request } = await api<{ session: Session | null; request?: JoinRequest | null }>('/auth/session');
+        const wasWaiting = joinRequestRef.current;
+        joinRequestRef.current = s ? null : (request ?? null);
+        setJoinRequest(joinRequestRef.current);
+        if (wasWaiting && s) toast(`户主已同意，欢迎加入「${s.family.name}」`);
+        else if (wasWaiting && !s && !request) toast('申请没有通过或已过期，可以联系户主重新申请');
         if (!s) {
           setSession(null);
           sessionRef.current = null;
@@ -476,15 +489,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           setNoteHistory({});
           return;
         }
+        // 换了家庭（被移出 / 退出后切到自己的新账本）：旧家庭的缓存与筛选全部作废
+        const prev = sessionRef.current;
+        if (prev && prev.family.id !== s.family.id) {
+          clearUserCaches();
+          setPendingTxs([]);
+          setOptimisticTxs([]);
+          setMemberFilter(0);
+          setVersion((v) => v + 1);
+        }
         setSession(s);
         sessionRef.current = s;
         cacheSession(s);
         setOnline(true);
         await Promise.all([reloadCategories(), reloadNoteHistory(), reloadStarmap()]);
       } catch (err) {
-        if (err instanceof ApiError && err.status === 0) {
-          // 离线冷启动：保留本地缓存的登录态和分类，支持离线查看与记账
-          setOnline(false);
+        if (err instanceof ApiError && (err.status === 0 || err.status >= 500 || err.status === 429)) {
+          // 离线冷启动或服务暂时不可用：保留本地缓存的登录态和分类，支持离线查看与记账（不能当成已退出而清掉待同步账目）
+          if (err.status === 0) setOnline(false);
           const cached = readCachedSession();
           if (cached) {
             setSession(cached);
@@ -515,7 +537,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     })();
     refreshInFlightRef.current = task;
     return task;
-  }, [reloadCategories, reloadNoteHistory, reloadStarmap]);
+  }, [reloadCategories, reloadNoteHistory, reloadStarmap, toast]);
 
   // 删改或批量导入账单触发 version 变化时，静默同步一次星图
   useEffect(() => {
@@ -546,7 +568,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const onOffline = () => setOnline(false);
     const onVisible = () => {
       if (document.visibilityState === 'visible' && navigator.onLine) {
-        syncPending({ silent: true });
+        // 回到前台：隔一分钟以上就顺带刷新会话（新的加入申请、被移出家庭、申请被同意都靠它及时呈现）
+        if (Date.now() - lastRefreshRef.current > 60_000) refreshSession().then(() => syncPending({ silent: true }));
+        else syncPending({ silent: true });
       }
     };
 
@@ -602,6 +626,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const value: Store = {
     session,
+    joinRequest,
+    withdrawRequest: async () => {
+      await api('/auth/request', 'DELETE');
+      logoutIntent = true;
+      joinRequestRef.current = null;
+      setJoinRequest(null);
+      clearUserCaches();
+    },
     loading,
     sessionResolved,
     refreshSession,
@@ -612,6 +644,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       logoutIntent = true;
       await api('/auth/logout', 'POST').catch(() => {});
       clearUserCaches();
+      joinRequestRef.current = null;
+      setJoinRequest(null);
       setSession(null);
       sessionRef.current = null;
       setPendingTxs([]);

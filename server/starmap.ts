@@ -161,7 +161,7 @@ export async function syncStarmap(db: D1Database, uid: number, fid: number, toda
       )
       .bind(uid, todayStr),
     // ---- 家庭（同心座 · 月相 · 同心在场）：只取「哪天谁记过」与月度总支出，不返回任何明细 ----
-    db.prepare('SELECT id, visibility, created_at AS joined FROM users WHERE family_id = ? ORDER BY created_at, id').bind(fid),
+    db.prepare("SELECT id, visibility, created_at AS joined FROM users WHERE family_id = ? AND status = 'active' ORDER BY created_at, id").bind(fid),
     db
       .prepare('SELECT user_id AS u, occurred_on AS d FROM transactions WHERE family_id = ? AND occurred_on <= ? GROUP BY user_id, occurred_on')
       .bind(fid, todayStr),

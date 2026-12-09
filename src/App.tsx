@@ -12,6 +12,7 @@ const loadHome = () => import('./pages/Home');
 const loadStats = () => import('./pages/Stats');
 const loadFamily = () => import('./pages/Family');
 const loadMe = () => import('./pages/Me');
+const Waiting = lazy(() => import('./pages/Waiting'));
 const loadEntrySheet = () => import('./components/EntrySheet');
 const loadSaveBurst = () => import('./components/SaveBurst');
 const loadStarmapSheet = () => import('./components/StarmapSheet');
@@ -151,7 +152,7 @@ function PublicOnly({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
-  const { loading } = useStore();
+  const { loading, joinRequest } = useStore();
   // 已登录（有本地会话缓存）冷启动：「问候 + 光幕升起」开场覆盖在照常渲染的页面之上；
   // 未登录路径的开场（掬光织卡 + 晨光显影）由登录页自身完成
   const [introOn, setIntroOn] = useState(bootPath === 'app');
@@ -161,7 +162,13 @@ export default function App() {
     <>
       <Background />
       {introOn && <Intro onDone={endIntro} />}
-      {!loading && (
+      {/* 等户主同意的申请人：无论访问哪个地址都只显示等待页 */}
+      {!loading && joinRequest && (
+        <Suspense fallback={null}>
+          <Waiting />
+        </Suspense>
+      )}
+      {!loading && !joinRequest && (
         <Routes>
           <Route
             path="/login"

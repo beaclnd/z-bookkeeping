@@ -1,5 +1,6 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { BookOpen, Check, ChevronRight, Download, Eye, EyeOff, FileUp, KeyRound, Leaf, Lock, LogOut, Moon, Palette, Pencil, Plus, Shield, Sparkles, Sun, Tags, Upload, X } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { BookOpen, Check, ChevronRight, DoorOpen, Download, Eye, EyeOff, FileUp, KeyRound, Leaf, Lock, LogOut, Moon, Palette, Pencil, Plus, Shield, Sparkles, Sun, Tags, Upload, X } from 'lucide-react';
 import { useStore } from '../store';
 import { api } from '../api';
 import { CONSTELLATIONS, CONSTELLATION_MAP, STARS, starsOf } from '../lib/stars';
@@ -14,6 +15,7 @@ import type { TxType, Visibility } from '../types';
 
 const StarmapSheet = lazy(() => import('../components/StarmapSheet'));
 const PosterAlbumSheet = lazy(() => import('../components/PosterAlbumSheet'));
+const MoveOutSheet = lazy(() => import('../components/MoveOutSheet'));
 /** 本次启动内已后台同步过画报册的账号 */
 const albumSynced = new Set<number>();
 
@@ -425,6 +427,10 @@ export default function Me() {
   const [starmapMounted, setStarmapMounted] = useState(false);
   const [starmapOpen, setStarmapOpen] = useState(false);
   const [albumOpen, setAlbumOpen] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [leaveMounted, setLeaveMounted] = useState(false);
+  const closeLeave = useCallback(() => setLeaving(false), []);
+  const navigate = useNavigate();
   const uid = session?.user.id ?? 0;
   const [albumCount, setAlbumCount] = useState(() => (readCachedAlbum(uid) ?? []).length);
   // 每次启动后第一次进「我的」时在后台同步一次画报册（顺带把老用户的往期画报自动补录进来）
@@ -491,6 +497,17 @@ export default function Me() {
       setPw({ oldPassword: '', newPassword: '' });
       setOpen('');
       toast('密码已修改，其他设备已退出登录');
+    } catch (err) {
+      toast((err as Error).message);
+    }
+  }
+
+  async function leaveFamily() {
+    try {
+      await api('/family/leave', 'POST');
+      setLeaving(false);
+      await refreshSession();
+      navigate('/', { replace: true });
     } catch (err) {
       toast((err as Error).message);
     }
@@ -769,6 +786,17 @@ export default function Me() {
               </form>
             </Collapse>
           </div>
+          {session?.user.role === 'member' && (
+            <Row
+              icon={<DoorOpen size={16} />}
+              label="退出家庭"
+              desc={session.family.name}
+              onClick={() => {
+                setLeaveMounted(true);
+                setLeaving(true);
+              }}
+            />
+          )}
           <Row icon={<LogOut size={16} />} label="退出登录" onClick={() => confirm('确定退出登录吗？') && logout()} right={<span />} />
         </div>
       </div>
@@ -783,6 +811,17 @@ export default function Me() {
       {albumOpen && (
         <Suspense fallback={null}>
           <PosterAlbumSheet open={albumOpen} onClose={() => setAlbumOpen(false)} />
+        </Suspense>
+      )}
+      {leaveMounted && session && (
+        <Suspense fallback={null}>
+          <MoveOutSheet
+            target={leaving ? { id: session.user.id, nickname: session.user.nickname, color: session.user.color } : null}
+            self
+            familyName={session.family.name}
+            onClose={closeLeave}
+            onConfirm={leaveFamily}
+          />
         </Suspense>
       )}
     </div>

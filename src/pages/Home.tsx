@@ -73,6 +73,7 @@ export default function Home() {
     dropOptimisticTx,
     starmap,
     confirmBreeze,
+    patchUser,
     undoBreeze,
     logStarEvent,
     calm,
@@ -331,6 +332,27 @@ export default function Home() {
           </Link>
         </div>
       </header>
+
+      {/* 刚离开原家庭（被移出或自己退出）：一次性说明，账本已切换为自己的新账本 */}
+      {user.leftFamily && (
+        <div className="glass animate-fade-up rounded-[22px] p-4 ring-1 ring-amber-500/30">
+          <div className="font-semibold">你已离开「{user.leftFamily.family}」</div>
+          <p className="mt-1 text-sm leading-relaxed text-muted">
+            {user.leftFamily.count > 0 ? `你记过的 ${user.leftFamily.count} 笔账已经搬到这个新账本里，分类也一起带过来了。` : '分类已经一起带到这个新账本里了。'}
+            现在这个账本只有你自己，照常记账就好。
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              patchUser({ leftFamily: null });
+              api('/me/left-note', 'DELETE').catch(() => {});
+            }}
+            className="btn-primary mt-3 min-h-11 rounded-full px-5 text-sm font-semibold"
+          >
+            知道了
+          </button>
+        </div>
+      )}
 
       {/* 醒目月度时间导航条 */}
       <div className="glass flex items-center justify-between rounded-[22px] p-1">

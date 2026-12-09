@@ -278,6 +278,7 @@ export default function Login() {
                             maxLength={6}
                           />
                         </Field>
+                        <p className="mt-1.5 px-1 text-xs text-muted">提交后需要户主在家庭页同意，才能看到家里的账本</p>
                       </div>
                     )}
                   </m.div>

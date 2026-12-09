@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>方案稿 · 成员管理与邀请码有效期</title>
+<style>
+  :root {
+    --fg: #171528; --muted: rgba(23, 21, 40, .58); --accent: #5639cf; --accent-soft: rgba(86, 57, 207, .1);
+    --amber: #b06a12; --danger: #c2352b; --danger-soft: rgba(194, 53, 43, .09);
+    --glass: rgba(255, 254, 251, .78); --border: rgba(255, 255, 255, .9); --line: rgba(79, 53, 200, .09);
+    --serif: 'New York', 'Iowan Old Style', 'Songti SC', 'STSong', 'Noto Serif SC', Georgia, serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.6 -apple-system, 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif; color: var(--fg); background: #efe9df; }
+  .doc { max-width: 1240px; margin: 0 auto; padding: 40px 28px 64px; }
+  h1 { font: 700 30px/1.25 var(--serif); margin: 0 0 6px; }
+  .lead { color: var(--muted); margin: 0 0 28px; max-width: 760px; }
+  .decisions { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 14px; margin-bottom: 40px; }
+  .dec { background: #fffdf8; border: 1px solid rgba(120, 90, 40, .14); border-radius: 18px; padding: 16px 18px; }
+  .dec h3 { margin: 0 0 6px; font-size: 15px; }
+  .dec .pick { display: inline-block; font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 99px; padding: 1px 9px; margin-bottom: 6px; }
+  .dec p { margin: 4px 0; font-size: 13px; }
+  .dec .alt { color: var(--muted); }
+  .phones { display: flex; flex-wrap: wrap; gap: 30px 26px; }
+  .shot { width: 340px; }
+  .shot > .cap { font-size: 13px; margin: 0 0 10px; }
+  .shot > .cap b { display: block; font-size: 15px; }
+  .shot > .cap span { color: var(--muted); }
+
+  /* 手机画面：仿应用的晨光底 + 毛玻璃卡片 */
+  .phone { position: relative; height: 700px; border-radius: 34px; overflow: hidden; padding: 22px 16px 0; border: 1px solid rgba(0,0,0,.08);
+    background: radial-gradient(60% 40% at 15% 8%, rgba(255, 196, 140, .55), transparent 70%), radial-gradient(50% 40% at 95% 30%, rgba(196, 176, 255, .5), transparent 70%), radial-gradient(60% 40% at 30% 100%, rgba(170, 230, 210, .4), transparent 70%), #f6f2ea;
+    box-shadow: 0 30px 60px -30px rgba(60, 40, 15, .45); }
+  .eyebrow { font-size: 11px; letter-spacing: .08em; color: var(--muted); }
+  .title { font: 700 26px/1.2 var(--serif); margin: 0 0 14px; }
+  .card { background: var(--glass); border: 1px solid var(--border); border-radius: 22px; padding: 14px; margin-bottom: 12px; box-shadow: 0 10px 30px -18px rgba(40, 30, 90, .35); backdrop-filter: blur(14px); }
+  .card h4 { margin: 0 0 10px; font-size: 15px; }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .row + .row { margin-top: 11px; }
+  .av { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 15px; flex: none; }
+  .grow { flex: 1; min-width: 0; }
+  .name { font-weight: 600; font-size: 14px; }
+  .sub { font-size: 11px; color: var(--muted); }
+  .tag { font-size: 10px; border-radius: 99px; padding: 0 6px; }
+  .tag.owner { background: rgba(245, 158, 11, .16); color: #92560a; }
+  .tag.me { background: var(--accent-soft); color: var(--accent); }
+  .amt { text-align: right; font-weight: 600; font-size: 14px; }
+  .more { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); font-size: 18px; letter-spacing: -1px; }
+  .btn { border: 0; border-radius: 14px; font: inherit; font-weight: 600; padding: 9px 14px; cursor: default; }
+  .btn.primary { background: linear-gradient(135deg, #6a4be6, #4a2fc4); color: #fff; box-shadow: 0 6px 14px -8px rgba(74, 47, 196, .8); }
+  .btn.ghost { background: rgba(255,255,255,.75); color: var(--fg); border: 1px solid var(--line); }
+  .btn.danger { background: var(--danger); color: #fff; }
+  .btn.sm { padding: 6px 11px; font-size: 12px; border-radius: 11px; }
+  .btn.block { display: block; width: 100%; padding: 12px; font-size: 15px; }
+  .request { background: linear-gradient(180deg, rgba(255, 247, 232, .95), rgba(255, 253, 248, .9)); border: 1px solid rgba(214, 160, 70, .35); }
+  .request .eyebrow { color: var(--amber); }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #e0592a; margin-right: 6px; vertical-align: 1px; }
+  .code { font: 700 26px/1 ui-monospace, 'SF Mono', Menlo, monospace; letter-spacing: .22em; text-align: center; padding: 14px 0 6px; }
+  .codebox { border: 1px dashed rgba(86, 57, 207, .3); border-radius: 16px; background: rgba(255,255,255,.6); text-align: center; padding-bottom: 10px; }
+  .valid { font-size: 11px; color: var(--muted); }
+  .valid.expired { color: var(--danger); font-weight: 600; }
+  .note { font-size: 11px; color: var(--muted); text-align: center; margin-top: 8px; }
+  .menu { position: absolute; right: 22px; top: 312px; width: 168px; background: #fff; border-radius: 16px; box-shadow: 0 18px 40px -12px rgba(30, 20, 70, .4); padding: 6px; z-index: 3; }
+  .menu div { padding: 9px 12px; border-radius: 10px; font-size: 13px; }
+  .menu .red { color: var(--danger); background: var(--danger-soft); }
+  .scrim { position: absolute; inset: 0; background: rgba(23, 18, 40, .38); z-index: 4; }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; background: #fffdf9; border-radius: 26px 26px 0 0; padding: 10px 20px 26px; box-shadow: 0 -20px 40px -10px rgba(30, 20, 60, .35); }
+  .grab { width: 38px; height: 4px; border-radius: 4px; background: rgba(0,0,0,.14); margin: 0 auto 14px; }
+  .sheet h3 { font: 700 20px/1.3 var(--serif); margin: 10px 0 6px; text-align: center; }
+  .sheet ul { margin: 12px 0 16px; padding: 0; list-style: none; font-size: 13px; }
+  .sheet li { display: flex; gap: 8px; padding: 6px 0; }
+  .sheet li i { font-style: normal; flex: none; width: 20px; text-align: center; }
+  .hold { position: relative; overflow: hidden; }
+  .hold::after { content: ''; position: absolute; inset: 0 62% 0 0; background: rgba(255,255,255,.22); }
+  .center { text-align: center; }
+  .wait { padding-top: 70px; text-align: center; }
+  .seal { width: 92px; height: 92px; border-radius: 50%; margin: 0 auto 18px; display: grid; place-items: center; font-size: 38px;
+    background: radial-gradient(circle at 35% 30%, #fff6dc, #f3d79c 55%, #d9a650); box-shadow: 0 14px 30px -12px rgba(160, 100, 20, .55), inset 0 2px 0 rgba(255,255,255,.7); }
+  .wait h2 { font: 700 22px/1.3 var(--serif); margin: 0 0 8px; }
+  .wait p { color: var(--muted); font-size: 13px; margin: 0 auto 6px; max-width: 260px; }
+  .steps { text-align: left; margin: 22px 4px 18px; }
+  .steps .row + .row { margin-top: 10px; }
+  .chk { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; flex: none; }
+  .chk.done { background: #16a37a; color: #fff; }
+  .chk.now { border: 2px solid var(--accent); color: var(--accent); }
+  .chk.todo { border: 2px dashed rgba(0,0,0,.18); }
+  .link { color: var(--accent); font-size: 13px; font-weight: 600; }
+  .banner { background: linear-gradient(135deg, rgba(86,57,207,.1), rgba(255, 200, 140, .18)); border: 1px solid rgba(86,57,207,.16); }
+  .nav { position: absolute; left: 12px; right: 12px; bottom: 12px; height: 58px; border-radius: 22px; background: rgba(255,255,255,.86); display: flex; justify-content: space-around; align-items: center; font-size: 11px; color: var(--muted); box-shadow: 0 10px 30px -14px rgba(40,30,90,.4); }
+  .nav span { position: relative; text-align: center; }
+  .nav .on { color: var(--accent); font-weight: 600; }
+  .nav .badge { position: absolute; top: -2px; right: -8px; width: 8px; height: 8px; border-radius: 50%; background: #e0592a; border: 2px solid #fff; }
+  .flow { margin: 44px 0 0; background: #fffdf8; border: 1px solid rgba(120, 90, 40, .14); border-radius: 18px; padding: 18px 22px; }
+  .flow h2 { font: 700 18px/1.3 var(--serif); margin: 0 0 8px; }
+  .flow table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .flow th, .flow td { text-align: left; padding: 7px 10px; border-top: 1px solid rgba(120, 90, 40, .12); vertical-align: top; }
+  .flow th { color: var(--muted); font-weight: 500; white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="doc">
+  <h1>成员管理与邀请码有效期 · 方案稿</h1>
+  <p class="lead">对应安全评估里的高风险第 2 项：拿到邀请码的人能直接加入、加入后踢不出去、邀请码永久有效。下面是要拍板的 4 个决定（紫色是我的推荐），以及 6 个关键界面。</p>
+
+  <div class="decisions">
+    <div class="dec">
+      <h3>① 新成员怎么进门</h3>
+      <span class="pick">推荐：户主同意后才能进入</span>
+      <p>用邀请码注册后先进「等待确认」页，看不到任何家庭数据；户主在家庭页点「同意」才正式加入。拒绝则删掉这个刚注册的账号。</p>
+      <p class="alt">备选：直接加入，只给户主提个醒、可一键移除。更省事，但移除前对方已经能看到公开给家庭的账目。</p>
+    </div>
+    <div class="dec">
+      <h3>② 被移出后，TA 记的账</h3>
+      <span class="pick">推荐：账跟人走</span>
+      <p>移出时，TA 的账目、打卡随 TA 转到 TA 自己的新账本（同时复制用到的分类），TA 仍能登录、只看到自己的账。家里的历史统计从此不含这些账目，已收藏的画报不变。</p>
+      <p class="alt">备选：账留在家里，TA 带着空账本离开；家庭明细里这些账显示为「已离开的成员」。</p>
+    </div>
+    <div class="dec">
+      <h3>③ 邀请码</h3>
+      <span class="pick">推荐：7 天有效</span>
+      <p>生成或重置后 7 天内有效，家庭页显示到期日；过期后户主一键重新生成。成员仍能看到和转发邀请码，因为有①的确认这一关。已有的邀请码上线时统一从当天起算 7 天。</p>
+    </div>
+    <div class="dec">
+      <h3>④ 范围与边界</h3>
+      <span class="pick">推荐：顺带做「成员自己退出」</span>
+      <p>普通成员可在「我的」里退出家庭，规则同②。户主不能被移出、也不能退出。</p>
+      <p class="alt">这次不做：转让户主；已有账号用邀请码加入别的家庭（所以被移出的人想回来，需要另注册一个账号重新申请）。</p>
+      <p>防刷：同时等待确认的申请最多 5 个，7 天没处理自动作废。</p>
+    </div>
+  </div>
+
+  <div class="phones">
+    <!-- 1. 户主 · 家庭页 -->
+    <div class="shot">
+      <p class="cap"><b>1 · 户主的家庭页</b><span>有人申请加入时，底部「家庭」出现红点，页面顶部出现申请卡。</span></p>
+      <div class="phone">
+        <div class="eyebrow">共享账本</div>
+        <div class="title">家庭</div>
+        <div class="card request">
+          <div class="eyebrow"><span class="dot"></span>加入申请 · 1 位等待确认</div>
+          <div class="row" style="margin-top:10px">
+            <div class="av" style="background:#e08a3c">小</div>
+            <div class="grow">
+              <div class="name">小雨</div>
+              <div class="sub">@xiaoyu_2026 · 10 分钟前用邀请码注册</div>
+            </div>
+          </div>
+          <div class="row" style="margin-top:12px">
+            <button class="btn ghost sm" style="flex:1">拒绝</button>
+            <button class="btn primary sm" style="flex:2">同意加入</button>
+          </div>
+          <div class="note" style="text-align:left">不认识这个人？拒绝后对方的账号会被删除，并建议重置邀请码。</div>
+        </div>
+        <div class="card">
+          <h4>家庭成员</h4>
+          <div class="row">
+            <div class="av" style="background:#5639cf">林</div>
+            <div class="grow"><div class="name">林木 <span class="tag me">我</span></div><div class="sub"><span class="tag owner">创建者</span></div></div>
+            <div class="amt">¥1,286<div class="sub">本月支出</div></div>
+            <div class="more" style="visibility:hidden">···</div>
+          </div>
+          <div class="row">
+            <div class="av" style="background:#1f9d84">晴</div>
+            <div class="grow"><div class="name">晴天</div><div class="sub">家庭成员</div></div>
+            <div class="amt">¥842<div class="sub">本月支出</div></div>
+            <div class="more">···</div>
+          </div>
+          <div class="row">
+            <div class="av" style="background:#c9547a">朵</div>
+            <div class="grow"><div class="name">朵朵</div><div class="sub">🔒 仅公开总额</div></div>
+            <div class="amt">¥310<div class="sub">本月支出</div></div>
+            <div class="more">···</div>
+          </div>
+        </div>
+        <div class="nav"><span>明细</span><span>统计</span><span style="width:40px"></span><span class="on">家庭<i class="badge"></i></span><span>我的</span></div>
+      </div>
+    </div>
+
+    <!-- 2. 户主 · 移除确认 -->
+    <div class="shot">
+      <p class="cap"><b>2 · 移出成员</b><span>户主点成员右侧「···」→「移出家庭」，底部弹出确认，长按按钮 1 秒生效（和画报收藏同款手势，防误触）。</span></p>
+      <div class="phone">
+        <div class="eyebrow">共享账本</div>
+        <div class="title">家庭</div>
+        <div class="card" style="opacity:.6"><h4>家庭成员</h4><div class="row"><div class="av" style="background:#5639cf">林</div><div class="grow"><div class="name">林木</div></div></div><div class="row"><div class="av" style="background:#1f9d84">晴</div><div class="grow"><div class="name">晴天</div></div></div><div class="row"><div class="av" style="background:#c9547a">朵</div><div class="grow"><div class="name">朵朵</div></div></div></div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <div class="av" style="background:#c9547a;width:52px;height:52px;margin:0 auto;font-size:20px">朵</div>
+          <h3>把朵朵移出家庭？</h3>
+          <ul>
+            <li><i>🚪</i><span>朵朵立即看不到这个家庭的任何账目，邀请码也对 TA 失效</span></li>
+            <li><i>📦</i><span>TA 记的 <b>126 笔</b>账会随 TA 转到 TA 自己的新账本，家庭统计里不再包含这些账</span></li>
+            <li><i>🔑</i><span>TA 的账号和密码不受影响，TA 仍可以登录</span></li>
+          </ul>
+          <button class="btn danger block hold">长按 1 秒，移出家庭</button>
+          <div class="note">这个操作不能撤销；之后想让 TA 回来，TA 需要另注册账号重新申请</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. 新成员 · 等待确认 -->
+    <div class="shot">
+      <p class="cap"><b>3 · 申请人看到的等待页</b><span>注册成功但还没被同意时，只显示这一页；回到前台时自动刷新状态。</span></p>
+      <div class="phone">
+        <div class="wait">
+          <div class="seal">✉️</div>
+          <h2>已向「林家小院」递上门帖</h2>
+          <p>等户主 <b>林木</b> 同意后，就能和家人一起记账了</p>
+          <div class="steps card">
+            <div class="row"><span class="chk done">✓</span><span class="grow">账号已创建 · @xiaoyu_2026</span></div>
+            <div class="row"><span class="chk now">2</span><span class="grow">等待户主确认<div class="sub">可以直接告诉户主你已提交申请</div></span></div>
+            <div class="row"><span class="chk todo"></span><span class="grow" style="color:var(--muted)">加入家庭，开始记账</span></div>
+          </div>
+          <button class="btn ghost block">刷新状态</button>
+          <div style="margin-top:16px;display:flex;justify-content:center;gap:22px"><span class="link">撤回申请</span><span class="link" style="color:var(--muted)">退出登录</span></div>
+          <p style="margin-top:18px;font-size:11px">申请 7 天内没被处理会自动作废</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. 邀请卡 · 有效期 -->
+    <div class="shot">
+      <p class="cap"><b>4 · 邀请卡显示有效期</b><span>上：户主视角，邀请码还在有效期内。下：成员视角，邀请码已过期，只能请户主重新生成。</span></p>
+      <div class="phone">
+        <div class="card">
+          <div class="eyebrow">家庭邀请凭证 · 户主视角</div>
+          <div style="font:700 17px/1.3 var(--serif);margin:2px 0 10px">邀请家人</div>
+          <div class="codebox">
+            <div class="code">K7QM2X</div>
+            <div class="valid">12 月 15 日前有效 · 还剩 6 天</div>
+          </div>
+          <div class="row" style="margin-top:10px"><button class="btn ghost sm" style="flex:1">复制邀请码</button><button class="btn ghost sm" style="flex:1">复制链接</button></div>
+          <div class="note">家人用邀请码注册后，需要你在这里同意才能加入 · <span class="link" style="font-size:11px">重置邀请码</span></div>
+        </div>
+        <div class="card">
+          <div class="eyebrow">家庭邀请凭证 · 成员视角</div>
+          <div style="font:700 17px/1.3 var(--serif);margin:2px 0 10px">邀请家人</div>
+          <div class="codebox" style="opacity:.75">
+            <div class="code" style="text-decoration:line-through;color:var(--muted)">K7QM2X</div>
+            <div class="valid expired">已于 12 月 15 日过期</div>
+          </div>
+          <div class="note">请户主林木在家庭页重新生成邀请码</div>
+        </div>
+        <div class="card" style="font-size:12px">
+          <div class="eyebrow" style="margin-bottom:4px">注册页 · 填了过期的邀请码</div>
+          <div style="color:var(--danger);background:var(--danger-soft);border-radius:12px;padding:8px 10px">邀请码已过期，请让户主在家庭页重新生成</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5. 被移出的人 -->
+    <div class="shot">
+      <p class="cap"><b>5 · 被移出的人下次打开应用</b><span>首页顶部出现一次性的说明卡，账本已切换为 TA 自己的新账本。</span></p>
+      <div class="phone">
+        <div class="eyebrow">12 月 · 星期二</div>
+        <div class="title">朵朵的账本</div>
+        <div class="card banner">
+          <div class="name" style="margin-bottom:4px">你已离开「林家小院」</div>
+          <div class="sub" style="font-size:12px;line-height:1.6">你记过的 126 笔账已经搬到这个新账本里，分类也一起带过来了。现在这个账本只有你自己，照常记账就好。</div>
+          <div style="text-align:right;margin-top:8px"><button class="btn primary sm">知道了</button></div>
+        </div>
+        <div class="card">
+          <div class="sub">本月支出</div>
+          <div style="font:700 28px/1.2 var(--serif)">¥310.00</div>
+          <div class="sub" style="margin-top:6px">只包含你自己记的账</div>
+        </div>
+        <div class="nav"><span class="on">明细</span><span>统计</span><span style="width:40px"></span><span>家庭</span><span>我的</span></div>
+      </div>
+    </div>
+
+    <!-- 6. 成员自己退出 -->
+    <div class="shot">
+      <p class="cap"><b>6 · 普通成员自己退出</b><span>「我的」页底部、「退出登录」上方新增一行；确认弹层和 2 相同，文案改为第一人称。户主看不到这一行。</span></p>
+      <div class="phone">
+        <div class="eyebrow">偏好与隐私</div>
+        <div class="title">我的</div>
+        <div class="card" style="padding:4px 14px">
+          <div class="row" style="padding:12px 0;border-bottom:1px solid var(--line)"><span class="grow">修改密码</span><span class="sub">›</span></div>
+          <div class="row" style="padding:12px 0;border-bottom:1px solid var(--line);margin-top:0"><span class="grow" style="color:var(--danger)">退出家庭</span><span class="sub">林家小院 ›</span></div>
+          <div class="row" style="padding:12px 0;margin-top:0"><span class="grow">退出登录</span></div>
+        </div>
+        <div class="card" style="margin-top:18px">
+          <div class="eyebrow" style="margin-bottom:6px">确认弹层要点</div>
+          <div class="sub" style="font-size:12px;line-height:1.7">· 我会立即看不到「林家小院」的账目<br />· 我记的 126 笔账会跟我转到新账本<br />· 之后想回来，需要另注册账号重新申请<br />· 长按 1 秒确认</div>
+        </div>
+        <div class="nav"><span>明细</span><span>统计</span><span style="width:40px"></span><span>家庭</span><span class="on">我的</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="flow">
+    <h2>实现要点（供评审，不需要逐条确认）</h2>
+    <table>
+      <tr><th>数据</th><td>新迁移：<code>users.status</code>（active / pending）、<code>families.invite_expires_at</code>、<code>users.left_family_note</code>（一次性说明卡用）。已有成员全部记为 active，已有邀请码从上线当天起算 7 天。</td></tr>
+      <tr><th>等待确认</th><td>在登录校验中间件里统一拦截：status 为 pending 的账号，除了查询自己的申请状态、撤回、退出登录，其他接口一律 403。不用逐个改 30 多处隐私查询。成员列表、家庭月相、成员数上限都只算 active 成员。</td></tr>
+      <tr><th>移出 / 退出</th><td>一个数据库事务内：建新家庭 → 按需复制分类 → 把 TA 的账目和打卡改到新家庭并换成新分类 id → 改 TA 的 family_id。因为登录校验每次都从数据库读家庭 id，TA 的下一个请求就会切到新账本，不用强制下线。</td></tr>
+      <tr><th>新接口</th><td><code>GET/POST /family/requests</code>（列出、同意、拒绝，仅户主）、<code>DELETE /family/members/:id</code>（仅户主）、<code>POST /family/leave</code>（成员）、<code>DELETE /auth/request</code>（申请人撤回）。</td></tr>
+      <tr><th>测试</th><td>服务端集成测试覆盖：申请 → 同意 / 拒绝 / 撤回 / 超时作废；过期邀请码；移出后双方看到的数据、分类映射、隐私不泄漏；成员不能调用户主接口。前端用无头 Chrome 跑一遍 6 个界面，并复测 Lighthouse。</td></tr>
+    </table>
+  </div>
+</div>
+</body>
+</html>

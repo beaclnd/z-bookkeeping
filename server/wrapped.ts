@@ -158,7 +158,7 @@ export async function buildMonthlyWrapped(
     reviewsRes,
     notesRes,
   ] = await db.batch([
-    db.prepare('SELECT id, nickname, visibility FROM users WHERE family_id = ? ORDER BY id').bind(fid),
+    db.prepare("SELECT id, nickname, visibility FROM users WHERE family_id = ? AND status = 'active' ORDER BY id").bind(fid),
     db
       .prepare(
         `SELECT t.type, SUM(t.amount) AS total, COUNT(*) AS count

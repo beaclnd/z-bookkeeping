@@ -12,6 +12,16 @@ export interface User {
   calmMode?: boolean;
   /** 当前极光主题（集齐对应星座后解锁；'' 为默认晨曦） */
   aurora?: string;
+  /** 刚被移出 / 自己退出原家庭：首页显示一次说明卡（旧缓存没有） */
+  leftFamily?: LeftFamilyNote | null;
+}
+
+export interface LeftFamilyNote {
+  kind: 'removed' | 'left';
+  /** 原家庭名称 */
+  family: string;
+  /** 随本人搬到新账本的账目笔数 */
+  count: number;
 }
 
 export interface Member {
@@ -26,7 +36,29 @@ export interface Family {
   id: number;
   name: string;
   inviteCode: string;
+  /** 邀请码到期时间（unix 秒；旧缓存没有） */
+  inviteExpiresAt?: number;
   monthlyBudget: number;
+  /** 等待户主确认的加入申请数（只有户主 > 0） */
+  pendingRequests?: number;
+}
+
+/** 已用邀请码注册、还在等户主同意的申请 */
+export interface JoinRequest {
+  username: string;
+  nickname: string;
+  familyName: string;
+  ownerNickname: string | null;
+  /** 申请作废时间（unix 秒） */
+  expiresAt: number;
+}
+
+/** 户主看到的一条加入申请 */
+export interface JoinRequestItem {
+  id: number;
+  username: string;
+  nickname: string;
+  createdAt: string;
 }
 
 export interface Session {

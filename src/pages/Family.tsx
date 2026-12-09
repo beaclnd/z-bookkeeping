@@ -1,13 +1,83 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { m } from 'motion/react';
-import { Check, Copy, Link2, Pencil, RefreshCw } from 'lucide-react';
+import { Check, Copy, Ellipsis, Link2, Pencil, RefreshCw, UserMinus } from 'lucide-react';
 import { useStore } from '../store';
 import { api, ApiError } from '../api';
 import { money, thisMonth } from '../lib/format';
 import { cacheStats, readCachedStats } from '../lib/offline';
 import { Avatar, Card, LightArcWatermark, PageTitle, PresenceAvatar } from '../components/ui';
 import { FamilyMoonCard } from '../components/FamilyMoon';
-import type { Stats } from '../types';
+import type { JoinRequestItem, Member, Stats } from '../types';
+import type { MoveOutTarget } from '../components/MoveOutSheet';
+
+const MoveOutSheet = lazy(() => import('../components/MoveOutSheet'));
+const DAY = 24 * 60 * 60;
+
+function dateCn(unixSec: number) {
+  const d = new Date(unixSec * 1000);
+  return `${d.getMonth() + 1} 月 ${d.getDate()} 日`;
+}
+
+/** 申请时间：今天 / 昨天 / N 天前（服务端存的是 UTC 时间） */
+function agoCn(createdAt: string) {
+  const t = Date.parse(createdAt.replace(' ', 'T') + 'Z');
+  if (Number.isNaN(t)) return '';
+  const days = Math.floor((Date.now() - t) / (DAY * 1000));
+  return days <= 0 ? '今天申请' : days === 1 ? '昨天申请' : `${days} 天前申请`;
+}
+
+/** 户主看到的加入申请卡：同意 / 拒绝 */
+function RequestsCard({ items, onDecide }: { items: JoinRequestItem[]; onDecide: (r: JoinRequestItem, action: 'approve' | 'reject') => Promise<void> }) {
+  const [busyId, setBusyId] = useState(0);
+  const decide = async (r: JoinRequestItem, action: 'approve' | 'reject') => {
+    if (action === 'reject' && !confirm(`拒绝后「${r.nickname}」的账号会被删除，确定拒绝吗？`)) return;
+    setBusyId(r.id);
+    await onDecide(r, action);
+    setBusyId(0);
+  };
+  return (
+    <Card className="!p-5 ring-1 ring-amber-500/30">
+      <h2 className="flex items-center gap-2 font-semibold">
+        <span aria-hidden="true" className="size-2 rounded-full bg-rose-500" />
+        加入申请 · {items.length} 位等待确认
+      </h2>
+      <ul role="list" className="mt-3 space-y-3">
+        {items.map((r) => (
+          <li key={r.id} className="glass-tile rounded-2xl p-3">
+            <div className="flex items-center gap-3">
+              <Avatar name={r.nickname} color="#9ca3af" size={40} />
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-medium">{r.nickname}</div>
+                <div className="truncate text-xs text-muted">
+                  @{r.username} · {agoCn(r.createdAt)}
+                </div>
+              </div>
+            </div>
+            <div className="mt-3 grid grid-cols-[1fr_1.6fr] gap-2">
+              <button
+                type="button"
+                disabled={busyId !== 0}
+                onClick={() => decide(r, 'reject')}
+                className="glass-tile min-h-11 rounded-2xl text-sm font-medium transition-transform active:scale-95"
+              >
+                拒绝
+              </button>
+              <button
+                type="button"
+                disabled={busyId !== 0}
+                onClick={() => decide(r, 'approve')}
+                className="btn-primary min-h-11 rounded-2xl text-sm font-semibold"
+              >
+                {busyId === r.id ? '请稍候…' : '同意加入'}
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-xs leading-relaxed text-muted">不认识这个人？拒绝后对方的账号会被删除，并建议重置邀请码。</p>
+    </Card>
+  );
+}
 
 function Ring({ pct, size = 148, stroke = 14 }: { pct: number; size?: number; stroke?: number }) {
   const r = (size - stroke) / 2;
@@ -77,6 +147,34 @@ export default function Family() {
   const [budgetInput, setBudgetInput] = useState('');
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState('');
+  const [requests, setRequests] = useState<JoinRequestItem[]>([]);
+  const [menuFor, setMenuFor] = useState(0);
+  const [removing, setRemoving] = useState<MoveOutTarget | null>(null);
+  const [sheetMounted, setSheetMounted] = useState(false);
+  const isOwnerNow = session?.user.role === 'owner';
+  const pendingCount = session?.family.pendingRequests ?? 0;
+
+  // 户主：拉取加入申请（会话里的申请数变化时重新拉）
+  const loadRequests = useCallback(async () => {
+    try {
+      setRequests(await api<JoinRequestItem[]>('/family/requests'));
+    } catch {
+      /* 离线时不显示 */
+    }
+  }, []);
+  useEffect(() => {
+    if (isOwnerNow && online) loadRequests();
+  }, [isOwnerNow, online, pendingCount, loadRequests]);
+
+  // 成员菜单：点别处收起
+  useEffect(() => {
+    if (!menuFor) return;
+    const close = () => setMenuFor(0);
+    window.addEventListener('pointerdown', close);
+    return () => window.removeEventListener('pointerdown', close);
+  }, [menuFor]);
+
+  const closeSheet = useCallback(() => setRemoving(null), []);
 
   useEffect(() => {
     if (!online) return;
@@ -103,6 +201,11 @@ export default function Family() {
   const pct = budget ? expense / budget : 0;
   // 家庭名称和预算只有创建者能改（服务端同样校验）
   const isOwner = user.role === 'owner';
+  const expiresAt = family.inviteExpiresAt ?? 0;
+  const nowSec = Date.now() / 1000;
+  const expired = expiresAt > 0 && expiresAt <= nowSec;
+  const daysLeft = Math.max(1, Math.ceil((expiresAt - nowSec) / DAY));
+  const ownerName = members.find((x) => x.role === 'owner')?.nickname ?? '';
 
   async function saveFamily(body: Record<string, unknown>, done: () => void) {
     try {
@@ -124,8 +227,36 @@ export default function Family() {
     }
   }
 
-  async function resetCode() {
-    if (!confirm('重置后旧邀请码将失效，确定吗？')) return;
+  async function decide(r: JoinRequestItem, action: 'approve' | 'reject') {
+    try {
+      await api(`/family/requests/${r.id}`, 'POST', { action });
+      toast(action === 'approve' ? `${r.nickname}已加入家庭` : '已拒绝申请');
+    } catch (e) {
+      toast((e as Error).message);
+    }
+    await Promise.all([loadRequests(), refreshSession()]);
+  }
+
+  function openRemove(mem: Member) {
+    setMenuFor(0);
+    setSheetMounted(true);
+    setRemoving({ id: mem.id, nickname: mem.nickname, color: mem.color });
+  }
+
+  async function confirmRemove() {
+    if (!removing) return;
+    try {
+      const r = await api<{ moved: number }>(`/family/members/${removing.id}`, 'DELETE');
+      toast(`已把${removing.nickname}移出家庭${r.moved ? `，TA 的 ${r.moved} 笔账已随 TA 转走` : ''}`);
+      setRemoving(null);
+      await refreshSession();
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  }
+
+  async function resetCode(expired = false) {
+    if (!expired && !confirm('重置后旧邀请码将失效，确定吗？')) return;
     try {
       await api('/family/invite-code', 'POST');
       await refreshSession();
@@ -138,6 +269,13 @@ export default function Family() {
   return (
     <div className="stagger-children space-y-4">
       <PageTitle title="家庭" subtitle="共享账本" />
+
+      {isOwner && requests.length > 0 && (
+        <div className="animate-fade-up">
+          <RequestsCard items={requests} onDecide={decide} />
+        </div>
+      )}
+
 
       <div className="animate-fade-up">
         <Card variant="hero" className="!p-5">
@@ -304,6 +442,38 @@ export default function Family() {
                     </div>
                     <div className="mt-0.5 text-[11px] leading-4 text-muted">本月支出</div>
                   </div>
+                  {isOwner && m.role !== 'owner' && (
+                    <div className="relative -mr-2 shrink-0">
+                      <button
+                        type="button"
+                        aria-label={`管理成员 ${m.nickname}`}
+                        aria-haspopup="menu"
+                        aria-expanded={menuFor === m.id}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={() => setMenuFor(menuFor === m.id ? 0 : m.id)}
+                        className="grid size-11 place-items-center rounded-full text-muted transition-colors hover:text-fg"
+                      >
+                        <Ellipsis size={18} aria-hidden="true" />
+                      </button>
+                      {menuFor === m.id && (
+                        <div
+                          role="menu"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          className="glass glass-strong absolute top-11 right-0 z-20 w-36 overflow-hidden rounded-2xl py-1 shadow-xl"
+                        >
+                          <button
+                            type="button"
+                            role="menuitem"
+                            autoFocus
+                            onClick={() => openRemove(m)}
+                            className="flex min-h-11 w-full items-center gap-2 px-4 text-sm font-medium text-rose-600 dark:text-rose-300"
+                          >
+                            <UserMinus size={15} aria-hidden="true" /> 移出家庭
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </li>
               );
             })}
@@ -316,37 +486,67 @@ export default function Family() {
           <div className="eyebrow">家庭邀请凭证</div>
           <h2 className="font-editorial mt-0.5 text-lg font-bold">邀请家人</h2>
           <p className="mt-1 text-xs leading-relaxed text-muted">家人注册时选择「加入家庭」并填写邀请码，或直接打开邀请链接</p>
-          <div className="glass-tile my-4 rounded-2xl border border-dashed border-accent/25 px-4 py-4 text-center">
+          <div
+            className={`glass-tile my-4 rounded-2xl border border-dashed px-4 py-4 text-center ${expired ? 'border-rose-500/30' : 'border-accent/25'}`}
+          >
             <div className="eyebrow mb-1">专属邀请码</div>
-            <div className="num text-gradient text-[34px] leading-none font-bold tracking-[0.34em] pl-[0.34em]">{family.inviteCode}</div>
+            <div
+              className={`num text-[34px] leading-none font-bold tracking-[0.34em] pl-[0.34em] ${expired ? 'text-muted line-through decoration-2' : 'text-gradient'}`}
+            >
+              {family.inviteCode}
+            </div>
+            {expiresAt > 0 && (
+              <div className={`mt-2 text-xs ${expired ? 'font-medium text-rose-600 dark:text-rose-300' : 'text-muted'}`}>
+                {expired ? `已于 ${dateCn(expiresAt)}过期` : `${dateCn(expiresAt)}前有效 · 还剩 ${daysLeft} 天`}
+              </div>
+            )}
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => copy(family.inviteCode, '邀请码已复制')}
-              className="glass-tile flex min-h-11 items-center justify-center gap-1.5 rounded-2xl py-2.5 text-sm font-medium transition-transform active:scale-95"
-            >
-              <Copy size={15} aria-hidden="true" /> 复制邀请码
-            </button>
-            <button
-              type="button"
-              onClick={() => copy(`${location.origin}/login?invite=${family.inviteCode}`, '邀请链接已复制')}
-              className="glass-tile flex min-h-11 items-center justify-center gap-1.5 rounded-2xl py-2.5 text-sm font-medium transition-transform active:scale-95"
-            >
-              <Link2 size={15} aria-hidden="true" /> 复制链接
-            </button>
-          </div>
-          {user.role === 'owner' && (
-            <button
-              type="button"
-              onClick={resetCode}
-              className="mx-auto mt-2 flex min-h-11 items-center gap-1.5 rounded-full px-3 text-xs text-muted transition-colors hover:text-fg"
-            >
-              <RefreshCw size={12} aria-hidden="true" /> 重置邀请码
-            </button>
+          {expired ? (
+            isOwner ? (
+              <button type="button" onClick={() => resetCode(true)} className="btn-primary flex min-h-11 w-full items-center justify-center gap-1.5 rounded-2xl text-sm font-semibold">
+                <RefreshCw size={15} aria-hidden="true" /> 重新生成邀请码
+              </button>
+            ) : (
+              <p className="text-center text-sm text-muted">请{ownerName ? `户主${ownerName}` : '户主'}在家庭页重新生成邀请码</p>
+            )
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => copy(family.inviteCode, '邀请码已复制')}
+                className="glass-tile flex min-h-11 items-center justify-center gap-1.5 rounded-2xl py-2.5 text-sm font-medium transition-transform active:scale-95"
+              >
+                <Copy size={15} aria-hidden="true" /> 复制邀请码
+              </button>
+              <button
+                type="button"
+                onClick={() => copy(`${location.origin}/login?invite=${family.inviteCode}`, '邀请链接已复制')}
+                className="glass-tile flex min-h-11 items-center justify-center gap-1.5 rounded-2xl py-2.5 text-sm font-medium transition-transform active:scale-95"
+              >
+                <Link2 size={15} aria-hidden="true" /> 复制链接
+              </button>
+            </div>
+          )}
+          {isOwner && !expired && (
+            <>
+              <p className="mt-3 text-center text-xs leading-relaxed text-muted">家人用邀请码注册后，需要你在这里同意才能加入</p>
+              <button
+                type="button"
+                onClick={() => resetCode()}
+                className="mx-auto flex min-h-11 items-center gap-1.5 rounded-full px-3 text-xs text-muted transition-colors hover:text-fg"
+              >
+                <RefreshCw size={12} aria-hidden="true" /> 重置邀请码
+              </button>
+            </>
           )}
         </Card>
       </div>
+
+      {sheetMounted && (
+        <Suspense fallback={null}>
+          <MoveOutSheet target={removing} self={false} familyName={family.name} onClose={closeSheet} onConfirm={confirmRemove} />
+        </Suspense>
+      )}
     </div>
   );
 }

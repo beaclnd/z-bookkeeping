@@ -36,6 +36,10 @@ const LEGACY_TOKEN_AGE = 60 * 60 * 24 * 30;
 const LOGIN_FAIL_LIMIT = 10;
 const LOGIN_FAIL_WINDOW = 15 * 60;
 const MAX_MEMBERS = 20;
+/** 邀请码生成 / 重置后 7 天有效 */
+const INVITE_TTL = 7 * 24 * 60 * 60;
+/** 同一家庭同时等待户主确认的申请上限（防刷） */
+const MAX_PENDING_REQUESTS = 5;
 const USERNAME_RE = /^[\u4e00-\u9fffa-zA-Z0-9_]{1,20}$/;
 const HAS_CJK_RE = /[\u4e00-\u9fff]/;
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -127,12 +131,32 @@ function clearSessionCookie(c: C) {
   deleteCookie(c, COOKIE, { path: '/' });
 }
 
-type Auth = { uid: number; fid: number; sid: string };
+/** pending = 已用邀请码注册、还在等户主同意 */
+type Auth = { uid: number; fid: number; sid: string; pending: boolean };
+
+/** 加入申请 7 天没被处理即作废（SQL 片段，作用于 users 表别名 u） */
+const STALE_REQUEST_SQL = "(u.status = 'pending' AND u.created_at < datetime('now', '-7 days'))";
+
+/** 删掉过期作废的加入申请（连同它们的会话），用户名随之释放 */
+async function purgeStaleRequests(db: D1Database) {
+  const stale = `SELECT u.id FROM users u WHERE ${STALE_REQUEST_SQL}`;
+  await db.batch([db.prepare(`DELETE FROM sessions WHERE user_id IN (${stale})`), db.prepare(`DELETE FROM users WHERE id IN (${stale})`)]);
+}
+
+/** 删除一个还没被同意的申请账号（拒绝 / 撤回 / 作废）。只删 pending 账号，正式成员不受影响 */
+async function deletePendingUser(db: D1Database, uid: number, fid: number) {
+  const r = await db.batch([
+    db.prepare("DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE id = ?1 AND family_id = ?2 AND status = 'pending')").bind(uid, fid),
+    db.prepare("DELETE FROM users WHERE id = ? AND family_id = ? AND status = 'pending'").bind(uid, fid),
+  ]);
+  return (r[1].meta.changes ?? 0) > 0;
+}
 
 /**
  * 校验登录 Cookie：签名有效且会话仍在库里才算登录。家庭 id 取自数据库而非令牌，成员变动即时生效。
  * 升级前签发的旧令牌（不带会话 id）若签发时间晚于该账号最近一次改密码，就平滑换成新会话，
  * 避免一升级全家被迫重新登录（被踢回登录页时前端会清掉尚未同步的离线账目）。
+ * 已作废的加入申请视为未登录。
  */
 async function authenticate(c: C): Promise<Auth | null> {
   const token = getCookie(c, COOKIE);
@@ -151,25 +175,33 @@ async function authenticate(c: C): Promise<Auth | null> {
   if (typeof payload.sid === 'string') {
     const sid = payload.sid;
     const row = await db
-      .prepare('SELECT s.expires_at AS exp, u.family_id AS fid FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.user_id = ?')
+      .prepare(
+        `SELECT s.expires_at AS exp, u.family_id AS fid, u.status, ${STALE_REQUEST_SQL} AS stale
+         FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.user_id = ?`,
+      )
       .bind(sid, uid)
-      .first<{ exp: number; fid: number }>();
+      .first<{ exp: number; fid: number; status: string; stale: number }>();
     if (!row || row.exp <= now) return null;
+    if (row.stale) {
+      await deletePendingUser(db, uid, row.fid);
+      return null;
+    }
     if (row.exp - now < SESSION_TTL - SESSION_RENEW_AFTER) {
       await db.prepare('UPDATE sessions SET expires_at = ? WHERE id = ?').bind(now + SESSION_TTL, sid).run();
       await setSessionCookie(c, uid, sid, now + SESSION_TTL);
     }
-    return { uid, fid: row.fid, sid };
+    return { uid, fid: row.fid, sid, pending: row.status === 'pending' };
   }
 
   const issuedAt = Number(payload.exp) - LEGACY_TOKEN_AGE;
   const user = await db
-    .prepare('SELECT family_id AS fid, tokens_valid_after AS validAfter FROM users WHERE id = ?')
+    .prepare('SELECT family_id AS fid, tokens_valid_after AS validAfter, status FROM users WHERE id = ?')
     .bind(uid)
-    .first<{ fid: number; validAfter: number }>();
-  if (!user || !(issuedAt >= user.validAfter)) return null;
+    .first<{ fid: number; validAfter: number; status: string }>();
+  // 旧令牌签发时还没有加入申请，带着它的一定是正式成员
+  if (!user || user.status !== 'active' || !(issuedAt >= user.validAfter)) return null;
   const sid = await startSession(c, uid);
-  return { uid, fid: user.fid, sid };
+  return { uid, fid: user.fid, sid, pending: false };
 }
 
 function parseTx(b: Record<string, unknown>) {
@@ -262,6 +294,11 @@ async function assertLoginAllowed(c: C, username: string) {
   return Boolean(row);
 }
 
+async function assertOwner(c: C, message = '只有户主可以这样做') {
+  const me = await c.env.DB.prepare('SELECT role FROM users WHERE id = ?').bind(c.get('uid')).first<{ role: string }>();
+  if (me?.role !== 'owner') throw fail(message, 403);
+}
+
 function checkPassword(password: string, username = '', label = '密码') {
   const problem = passwordProblem(password, username, label);
   if (problem) throw fail(problem);
@@ -299,36 +336,106 @@ app.get('/auth/config', (c) => {
   return c.json({ requireCreatePasscode: Boolean(c.env.CREATE_FAMILY_PASSCODE?.trim()) });
 });
 
-/** 会话探测：未登录返回 200 { session: null }，避免首次访问在浏览器控制台产生 401 红错 */
+type SessionUser = {
+  id: number;
+  username: string;
+  nickname: string;
+  color: string;
+  role: string;
+  visibility: string;
+  calmMode: number | boolean;
+  aurora: string;
+  leftFamily?: unknown;
+  note?: string;
+};
+
+/** 登录后的会话数据：本人、家庭（户主额外带待确认申请数）、正式成员列表 */
+async function loadSession(db: D1Database, uid: number, fid: number) {
+  const [user, family, members] = await Promise.all([
+    db
+      .prepare('SELECT id, username, nickname, color, role, visibility, calm_mode AS calmMode, aurora, left_family_note AS note FROM users WHERE id = ?')
+      .bind(uid)
+      .first<SessionUser>(),
+    db
+      .prepare(
+        `SELECT f.id, f.name, f.invite_code AS inviteCode, f.invite_expires_at AS inviteExpiresAt, f.monthly_budget AS monthlyBudget,
+                (SELECT COUNT(*) FROM users u WHERE u.family_id = f.id AND u.status = 'pending' AND NOT ${STALE_REQUEST_SQL}) AS pendingRequests
+         FROM families f WHERE f.id = ?`,
+      )
+      .bind(fid)
+      .first<{ pendingRequests: number }>(),
+    db
+      .prepare("SELECT id, nickname, color, role, visibility FROM users WHERE family_id = ? AND status = 'active' ORDER BY id")
+      .bind(fid)
+      .all<{ id: number; nickname: string; color: string; role: string; visibility: string }>(),
+  ]);
+  if (!user || !family) return null;
+  user.calmMode = user.calmMode === 1;
+  let leftFamily: unknown = null;
+  try {
+    leftFamily = user.note ? JSON.parse(user.note) : null;
+  } catch {
+    /* ignore */
+  }
+  delete user.note;
+  user.leftFamily = leftFamily;
+  // 申请数只给户主看
+  if (user.role !== 'owner') family.pendingRequests = 0;
+  return { user, family, members: members.results };
+}
+
+/** 等待户主确认的申请人能看到的全部信息：申请了哪个家庭、户主是谁、何时作废 */
+async function loadJoinRequest(db: D1Database, uid: number) {
+  return db
+    .prepare(
+      `SELECT u.username, u.nickname, f.name AS familyName,
+              (SELECT o.nickname FROM users o WHERE o.family_id = f.id AND o.role = 'owner' AND o.status = 'active' ORDER BY o.id LIMIT 1) AS ownerNickname,
+              CAST(strftime('%s', u.created_at) AS INTEGER) + ${7 * 24 * 60 * 60} AS expiresAt
+       FROM users u JOIN families f ON f.id = u.family_id
+       WHERE u.id = ? AND u.status = 'pending'`,
+    )
+    .bind(uid)
+    .first();
+}
+
+/** 会话探测：未登录返回 200 { session: null }，避免首次访问在浏览器控制台产生 401 红错；等待确认的申请人另带 request */
 app.get('/auth/session', async (c) => {
   const auth = await authenticate(c);
   if (!auth) {
     if (getCookie(c, COOKIE)) clearSessionCookie(c);
     return c.json({ session: null });
   }
-  const { uid, fid } = auth;
-  const db = c.env.DB;
-  const [user, family, members] = await Promise.all([
-    db
-      .prepare('SELECT id, username, nickname, color, role, visibility, calm_mode AS calmMode, aurora FROM users WHERE id = ?')
-      .bind(uid)
-      .first<{ id: number; username: string; nickname: string; color: string; role: string; visibility: string; calmMode: number | boolean; aurora: string }>(),
-    db
-      .prepare('SELECT id, name, invite_code AS inviteCode, monthly_budget AS monthlyBudget FROM families WHERE id = ?')
-      .bind(fid)
-      .first(),
-    db
-      .prepare('SELECT id, nickname, color, role, visibility FROM users WHERE family_id = ? ORDER BY id')
-      .bind(fid)
-      .all<{ id: number; nickname: string; color: string; role: string; visibility: string }>(),
-  ]);
-  if (!user || !family) {
+  if (auth.pending) {
+    const request = await loadJoinRequest(c.env.DB, auth.uid);
+    if (!request) clearSessionCookie(c);
+    return c.json({ session: null, request });
+  }
+  const session = await loadSession(c.env.DB, auth.uid, auth.fid);
+  if (!session) {
     clearSessionCookie(c);
     return c.json({ session: null });
   }
-  user.calmMode = user.calmMode === 1;
-  return c.json({ session: { user, family, members: members.results } });
+  return c.json({ session });
 });
+
+/** 申请人撤回加入申请：删掉这个还没被同意的账号 */
+app.delete('/auth/request', async (c) => {
+  const auth = await authenticate(c);
+  if (!auth) throw fail('登录已过期，请重新登录', 401);
+  if (!auth.pending) throw fail('你已经是家庭成员了');
+  await deletePendingUser(c.env.DB, auth.uid, auth.fid);
+  clearSessionCookie(c);
+  return c.json({ ok: true });
+});
+
+/** 新建家庭（邀请码从现在起 7 天有效），返回家庭 id */
+async function createFamily(db: D1Database, name: string) {
+  const fam = await db
+    .prepare('INSERT INTO families (name, invite_code, invite_expires_at) VALUES (?, ?, ?) RETURNING id')
+    .bind(name, randomCode(6), nowSec() + INVITE_TTL)
+    .first<{ id: number }>();
+  return fam!.id;
+}
 
 app.post('/auth/register', async (c) => {
   await rateLimit(c, 'register', 5, 600);
@@ -343,6 +450,8 @@ app.post('/auth/register', async (c) => {
   checkPassword(password, username);
   const nickname = str(b.nickname, '昵称', 1, 12);
 
+  // 先清掉作废的申请，释放它们占着的用户名
+  await purgeStaleRequests(db);
   if (await db.prepare('SELECT 1 FROM users WHERE username = ?').bind(username).first()) {
     throw fail('用户名已被占用', 409);
   }
@@ -350,12 +459,26 @@ app.post('/auth/register', async (c) => {
 
   let familyId: number;
   let role: 'owner' | 'member' = 'member';
+  let status: 'active' | 'pending' = 'active';
+  let color = MEMBER_COLORS[0];
   const invite = typeof b.inviteCode === 'string' ? b.inviteCode.trim().toUpperCase() : '';
 
   if (invite) {
-    const fam = await db.prepare('SELECT id FROM families WHERE invite_code = ?').bind(invite).first<{ id: number }>();
+    // 用邀请码注册：先成为待确认的申请人，户主同意后才加入家庭
+    const fam = await db
+      .prepare('SELECT id, invite_expires_at AS expiresAt FROM families WHERE invite_code = ?')
+      .bind(invite)
+      .first<{ id: number; expiresAt: number }>();
     if (!fam) throw fail('邀请码无效', 404);
+    if (fam.expiresAt <= nowSec()) throw fail('邀请码已过期，请让户主在家庭页重新生成');
     familyId = fam.id;
+    const counts = await db
+      .prepare("SELECT COALESCE(SUM(status = 'active'), 0) AS active, COALESCE(SUM(status = 'pending'), 0) AS pending FROM users WHERE family_id = ?")
+      .bind(familyId)
+      .first<{ active: number; pending: number }>();
+    if ((counts?.active ?? 0) >= MAX_MEMBERS) throw fail('该家庭成员已满');
+    if ((counts?.pending ?? 0) >= MAX_PENDING_REQUESTS) throw fail('这个家庭待确认的申请太多了，请先联系户主处理');
+    status = 'pending';
   } else {
     const requiredPasscode = c.env.CREATE_FAMILY_PASSCODE?.trim();
     if (requiredPasscode) {
@@ -365,28 +488,22 @@ app.post('/auth/register', async (c) => {
       }
     }
     const familyName = str(b.familyName, '家庭名称', 1, 20);
-    const fam = await db
-      .prepare('INSERT INTO families (name, invite_code) VALUES (?, ?) RETURNING id')
-      .bind(familyName, randomCode(6))
-      .first<{ id: number }>();
-    familyId = fam!.id;
+    familyId = await createFamily(db, familyName);
     role = 'owner';
     const stmt = db.prepare(
       'INSERT INTO categories (family_id, type, name, icon, color, sort_order) VALUES (?, ?, ?, ?, ?, ?)',
     );
     await db.batch(DEFAULT_CATEGORIES.map((cat, i) => stmt.bind(familyId, cat.type, cat.name, cat.icon, cat.color, i)));
+    color = MEMBER_COLORS[0];
   }
 
-  const { n } = (await db.prepare('SELECT COUNT(*) AS n FROM users WHERE family_id = ?').bind(familyId).first<{ n: number }>())!;
-  if (n >= MAX_MEMBERS) throw fail('该家庭成员已满');
-
   const user = await db
-    .prepare('INSERT INTO users (family_id, username, nickname, password, color, role) VALUES (?, ?, ?, ?, ?, ?) RETURNING id')
-    .bind(familyId, username, nickname, hashed, MEMBER_COLORS[n % MEMBER_COLORS.length], role)
+    .prepare('INSERT INTO users (family_id, username, nickname, password, color, role, status) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id')
+    .bind(familyId, username, nickname, hashed, color, role, status)
     .first<{ id: number }>();
 
   await startSession(c, user!.id);
-  return c.json({ ok: true });
+  return c.json({ ok: true, pending: status === 'pending' });
 });
 
 app.post('/auth/login', async (c) => {
@@ -396,9 +513,12 @@ app.post('/auth/login', async (c) => {
   const password = typeof b.password === 'string' ? b.password.slice(0, 128) : '';
   if (!username || !password) throw fail('请输入用户名和密码');
   const hadFailures = await assertLoginAllowed(c, username);
-  const user = await c.env.DB.prepare('SELECT id, password FROM users WHERE username = ?')
+  const found = await c.env.DB.prepare(`SELECT u.id, u.family_id AS fid, u.password, ${STALE_REQUEST_SQL} AS stale FROM users u WHERE u.username = ?`)
     .bind(username)
-    .first<{ id: number; password: string }>();
+    .first<{ id: number; fid: number; password: string; stale: number }>();
+  // 作废的加入申请当作账号不存在（顺手删掉）
+  if (found?.stale) await deletePendingUser(c.env.DB, found.id, found.fid);
+  const user = found && !found.stale ? found : null;
   const ok = user ? await verifyPassword(password, user.password) : (await burnPasswordCheck(password), false);
   if (!user || !ok) {
     await bumpCounter(c, loginFailKey(username), LOGIN_FAIL_WINDOW);
@@ -433,6 +553,8 @@ app.use('*', async (c, next) => {
     clearSessionCookie(c);
     throw fail('登录已过期，请重新登录', 401);
   }
+  // 还在等户主同意的申请人：除 /auth/* 外一律拒绝，看不到任何家庭数据
+  if (auth.pending) throw fail('还在等户主同意，暂时不能查看家庭账本', 403);
   c.set('uid', auth.uid);
   c.set('fid', auth.fid);
   c.set('sid', auth.sid);
@@ -442,31 +564,18 @@ app.use('*', async (c, next) => {
 /* ---------------- 个人 & 家庭 ---------------- */
 
 app.get('/me', async (c) => {
-  const db = c.env.DB;
-  const [user, family, members] = await Promise.all([
-    db
-      .prepare('SELECT id, username, nickname, color, role, visibility, calm_mode AS calmMode, aurora FROM users WHERE id = ?')
-      .bind(c.get('uid'))
-      .first<{ id: number; username: string; nickname: string; color: string; role: string; visibility: string; calmMode: number | boolean; aurora: string }>(),
-    db
-      .prepare('SELECT id, name, invite_code AS inviteCode, monthly_budget AS monthlyBudget FROM families WHERE id = ?')
-      .bind(c.get('fid'))
-      .first(),
-    db
-      .prepare('SELECT id, nickname, color, role, visibility FROM users WHERE family_id = ? ORDER BY id')
-      .bind(c.get('fid'))
-      .all<{ id: number; nickname: string; color: string; role: string; visibility: string }>(),
-  ]);
-  if (!user || !family) {
+  const session = await loadSession(c.env.DB, c.get('uid'), c.get('fid'));
+  if (!session) {
     clearSessionCookie(c);
     throw fail('账号不存在', 401);
   }
-  user.calmMode = user.calmMode === 1;
-  return c.json({
-    user,
-    family,
-    members: members.results,
-  });
+  return c.json(session);
+});
+
+/** 看过「你已离开某家庭」的说明后清掉 */
+app.delete('/me/left-note', async (c) => {
+  await c.env.DB.prepare("UPDATE users SET left_family_note = '' WHERE id = ?").bind(c.get('uid')).run();
+  return c.json({ ok: true });
 });
 
 app.put('/me', async (c) => {
@@ -526,8 +635,7 @@ app.put('/me/password', async (c) => {
 });
 
 app.put('/family', async (c) => {
-  const me = await c.env.DB.prepare('SELECT role FROM users WHERE id = ?').bind(c.get('uid')).first<{ role: string }>();
-  if (me?.role !== 'owner') throw fail('只有家庭创建者可以修改家庭名称和预算', 403);
+  await assertOwner(c, '只有家庭创建者可以修改家庭名称和预算');
   const b = await readJson(c);
   const name = b.name === undefined ? null : str(b.name, '家庭名称', 1, 20);
   let budget: number | null = null;
@@ -542,12 +650,159 @@ app.put('/family', async (c) => {
 });
 
 app.post('/family/invite-code', async (c) => {
-  const me = await c.env.DB.prepare('SELECT role FROM users WHERE id = ?').bind(c.get('uid')).first<{ role: string }>();
-  if (me?.role !== 'owner') throw fail('只有家庭创建者可以重置邀请码', 403);
+  await assertOwner(c, '只有家庭创建者可以重置邀请码');
   const code = randomCode(6);
-  await c.env.DB.prepare('UPDATE families SET invite_code = ? WHERE id = ?').bind(code, c.get('fid')).run();
-  return c.json({ inviteCode: code });
+  const expiresAt = nowSec() + INVITE_TTL;
+  await c.env.DB.prepare('UPDATE families SET invite_code = ?, invite_expires_at = ? WHERE id = ?').bind(code, expiresAt, c.get('fid')).run();
+  return c.json({ inviteCode: code, inviteExpiresAt: expiresAt });
 });
+
+/* ---------------- 成员管理：加入申请 / 移出 / 退出 ---------------- */
+
+/** 户主查看待确认的加入申请（作废的不再列出） */
+app.get('/family/requests', async (c) => {
+  await assertOwner(c, '只有户主可以处理加入申请');
+  const { results } = await c.env.DB.prepare(
+    `SELECT u.id, u.username, u.nickname, u.created_at AS createdAt
+     FROM users u WHERE u.family_id = ? AND u.status = 'pending' AND NOT ${STALE_REQUEST_SQL} ORDER BY u.id`,
+  )
+    .bind(c.get('fid'))
+    .all();
+  return c.json(results);
+});
+
+/** 户主同意 / 拒绝加入申请。拒绝即删除这个申请账号 */
+app.post('/family/requests/:id', async (c) => {
+  await assertOwner(c, '只有户主可以处理加入申请');
+  const id = Number(c.req.param('id'));
+  const b = await readJson(c);
+  const action = b.action === 'approve' ? 'approve' : b.action === 'reject' ? 'reject' : null;
+  if (!Number.isInteger(id) || !action) throw fail('请求格式错误');
+  const db = c.env.DB;
+  const fid = c.get('fid');
+  const target = await db
+    .prepare(`SELECT u.id, ${STALE_REQUEST_SQL} AS stale FROM users u WHERE u.id = ? AND u.family_id = ? AND u.status = 'pending'`)
+    .bind(id, fid)
+    .first<{ id: number; stale: number }>();
+  if (!target || target.stale) {
+    if (target) await deletePendingUser(db, id, fid);
+    throw fail('这条申请已撤回或已过期', 404);
+  }
+  if (action === 'reject') {
+    await deletePendingUser(db, id, fid);
+    return c.json({ ok: true });
+  }
+  const { n } = (await db.prepare("SELECT COUNT(*) AS n FROM users WHERE family_id = ? AND status = 'active'").bind(fid).first<{ n: number }>())!;
+  if (n >= MAX_MEMBERS) throw fail('家庭成员已满');
+  await db
+    .prepare("UPDATE users SET status = 'active', color = ? WHERE id = ? AND family_id = ? AND status = 'pending'")
+    .bind(MEMBER_COLORS[n % MEMBER_COLORS.length], id, fid)
+    .run();
+  return c.json({ ok: true });
+});
+
+/** 确认弹层用：要搬走的账目笔数。本人可看；户主看成员时，对完全私密的成员只返回 null */
+app.get('/family/members/:id/tx-count', async (c) => {
+  const id = Number(c.req.param('id'));
+  const uid = c.get('uid');
+  const db = c.env.DB;
+  const fid = c.get('fid');
+  if (id !== uid) {
+    await assertOwner(c);
+    const m = await db
+      .prepare("SELECT visibility FROM users WHERE id = ? AND family_id = ? AND status = 'active'")
+      .bind(id, fid)
+      .first<{ visibility: string }>();
+    if (!m) throw fail('成员不存在', 404);
+    if (m.visibility === 'private') return c.json({ count: null });
+  }
+  const row = await db.prepare('SELECT COUNT(*) AS n FROM transactions WHERE family_id = ? AND user_id = ?').bind(fid, id).first<{ n: number }>();
+  return c.json({ count: row?.n ?? 0 });
+});
+
+/**
+ * 把一位成员连同 TA 的账带出家庭：给 TA 建一个只有自己的新账本（TA 是户主），
+ * 复制家里的分类（未归档的 + TA 账目用到的），TA 的账目与清风日打卡搬过去并换成新分类 id。
+ * 登录校验每次都从数据库读家庭 id，TA 的下一个请求就切到新账本，不用强制下线。
+ */
+async function moveMemberOut(c: C, targetId: number, kind: 'removed' | 'left') {
+  const db = c.env.DB;
+  const fid = c.get('fid');
+  const target = await db
+    .prepare("SELECT id, nickname, role FROM users WHERE id = ? AND family_id = ? AND status = 'active'")
+    .bind(targetId, fid)
+    .first<{ id: number; nickname: string; role: string }>();
+  if (!target) throw fail('成员不存在', 404);
+  if (target.role === 'owner') throw fail(kind === 'left' ? '户主不能退出家庭' : '户主不能被移出家庭', 403);
+
+  const [famRes, catsRes, countRes] = await db.batch([
+    db.prepare('SELECT name FROM families WHERE id = ?').bind(fid),
+    db
+      .prepare(
+        `SELECT id, type, name, icon, color, sort_order AS sortOrder, archived FROM categories
+         WHERE family_id = ?1 AND (archived = 0 OR id IN (SELECT DISTINCT category_id FROM transactions WHERE family_id = ?1 AND user_id = ?2))
+         ORDER BY id`,
+      )
+      .bind(fid, targetId),
+    db.prepare('SELECT COUNT(*) AS n FROM transactions WHERE family_id = ? AND user_id = ?').bind(fid, targetId),
+  ]);
+  const familyName = (famRes.results[0] as { name: string } | undefined)?.name ?? '';
+  const cats = catsRes.results as { id: number; type: string; name: string; icon: string; color: string; sortOrder: number; archived: number }[];
+  const count = (countRes.results[0] as { n: number } | undefined)?.n ?? 0;
+
+  // 第一步：建新账本与分类（失败时清理掉，不影响原家庭）
+  const newFid = await createFamily(db, `${target.nickname}的账本`.slice(0, 20));
+  const cleanup = () =>
+    db.batch([db.prepare('DELETE FROM categories WHERE family_id = ?').bind(newFid), db.prepare('DELETE FROM families WHERE id = ?').bind(newFid)]).catch(() => {});
+  try {
+    const pairs: [number, number][] = [];
+    if (cats.length) {
+      const insert = db.prepare(
+        'INSERT INTO categories (family_id, type, name, icon, color, sort_order, archived) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id',
+      );
+      const inserted = await db.batch(cats.map((k) => insert.bind(newFid, k.type, k.name, k.icon, k.color, k.sortOrder, k.archived)));
+      cats.forEach((k, i) => pairs.push([k.id, (inserted[i].results[0] as { id: number }).id]));
+    }
+    // 分类 id 都是库里读出的整数，直接拼进 CASE（D1 单条语句的绑定参数有上限）。
+    // 没有 ELSE：万一有账目用了未复制的分类，category_id 变 NULL 触发非空约束，整批回滚
+    if (!pairs.every(([a, b2]) => Number.isInteger(a) && Number.isInteger(b2))) throw new Error('bad category id');
+    const remap = pairs.length ? `CASE category_id ${pairs.map(([a, b2]) => `WHEN ${a} THEN ${b2}`).join(' ')} END` : 'NULL';
+    const note = JSON.stringify({ kind, family: familyName, count });
+    // 第二步（一个事务）：先改 TA 的家庭，后面两句只在第一句真的生效时才搬数据（防止重复点击）
+    const moved = `EXISTS (SELECT 1 FROM users WHERE id = ?2 AND family_id = ?3)`;
+    const r = await db.batch([
+      db
+        .prepare("UPDATE users SET family_id = ?1, role = 'owner', left_family_note = ?2 WHERE id = ?3 AND family_id = ?4 AND status = 'active' AND role = 'member'")
+        .bind(newFid, note, targetId, fid),
+      db
+        .prepare(`UPDATE transactions SET family_id = ?3, category_id = ${remap} WHERE family_id = ?1 AND user_id = ?2 AND ${moved}`)
+        .bind(fid, targetId, newFid),
+      db.prepare(`UPDATE daily_checkins SET family_id = ?3 WHERE family_id = ?1 AND user_id = ?2 AND ${moved}`).bind(fid, targetId, newFid),
+    ]);
+    if (!r[0].meta.changes) throw fail('成员状态已变化，请刷新后再试', 409);
+  } catch (e) {
+    await cleanup();
+    throw e;
+  }
+  return count;
+}
+
+/** 户主移出成员 */
+app.delete('/family/members/:id', async (c) => {
+  await assertOwner(c, '只有户主可以移出成员');
+  const id = Number(c.req.param('id'));
+  if (!Number.isInteger(id)) throw fail('请求格式错误');
+  if (id === c.get('uid')) throw fail('户主不能被移出家庭', 403);
+  const moved = await moveMemberOut(c, id, 'removed');
+  return c.json({ ok: true, moved });
+});
+
+/** 成员自己退出家庭（户主不能退出） */
+app.post('/family/leave', async (c) => {
+  const moved = await moveMemberOut(c, c.get('uid'), 'left');
+  return c.json({ ok: true, moved });
+});
+
 
 /* ---------------- 分类 ---------------- */
 
@@ -685,7 +940,7 @@ app.get('/transactions', async (c) => {
          FROM users u
          LEFT JOIN transactions t
            ON t.user_id = u.id AND t.family_id = ?1 AND t.occurred_on >= ?2 AND t.occurred_on < ?3
-         WHERE u.family_id = ?1 AND u.id != ?5 AND u.visibility = 'total' AND (?4 = 0 OR u.id = ?4)
+         WHERE u.family_id = ?1 AND u.status = 'active' AND u.id != ?5 AND u.visibility = 'total' AND (?4 = 0 OR u.id = ?4)
          GROUP BY u.id
          ORDER BY u.id`,
       )
@@ -1000,7 +1255,7 @@ app.get('/stats', async (c) => {
     db
       .prepare(
         `SELECT COUNT(*) AS n FROM users
-         WHERE family_id = ?1 AND id != ?2 AND visibility = 'total' AND (?3 = 0 OR id = ?3)`,
+         WHERE family_id = ?1 AND status = 'active' AND id != ?2 AND visibility = 'total' AND (?3 = 0 OR id = ?3)`,
       )
       .bind(fid, uid, userId),
     // 当月支出/收入单笔金额排行 Top 10（仅自己 + details 成员）
@@ -1104,7 +1359,7 @@ app.get('/stats/annual', async (c) => {
     db
       .prepare(
         `SELECT COUNT(*) AS n FROM users
-         WHERE family_id = ?1 AND id != ?2 AND visibility = 'total' AND (?3 = 0 OR id = ?3)`,
+         WHERE family_id = ?1 AND status = 'active' AND id != ?2 AND visibility = 'total' AND (?3 = 0 OR id = ?3)`,
       )
       .bind(fid, uid, userId),
   ]);
@@ -1179,7 +1434,7 @@ app.post('/starmap/event', async (c) => {
 async function assertWrappedScope(db: D1Database, fid: number, uid: number, userId: number) {
   if (userId <= 0 || userId === uid) return;
   const member = await db
-    .prepare('SELECT visibility FROM users WHERE id = ? AND family_id = ?')
+    .prepare("SELECT visibility FROM users WHERE id = ? AND family_id = ? AND status = 'active'")
     .bind(userId, fid)
     .first<{ visibility: string }>();
   if (!member) throw fail('成员不存在', 404);
