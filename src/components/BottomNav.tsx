@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowUp, ChartPie, Plus, ReceiptText, UserRound, Users, type LucideIcon } from 'lucide-react';
 import { useStore } from '../store';
 import { haptic } from '../lib/haptics';
+import { useRefraction } from '../lib/refraction';
 
 function Tab({ to, label, Icon, dot = false }: { to: string; label: string; Icon: LucideIcon; dot?: boolean }) {
   const location = useLocation();
@@ -79,6 +80,21 @@ export default function BottomNav() {
   const location = useLocation();
   const activeCol = TAB_COLUMNS.find(([p]) => location.pathname.startsWith(p))?.[1] ?? 0;
   const [showTop, setShowTop] = useState(false);
+  const barRef = useRef<HTMLDivElement>(null);
+  const topRef = useRef<HTMLButtonElement>(null);
+  useRefraction(barRef, { bezel: 22, scale: 38, blur: '2.5px' });
+  useRefraction(topRef, { bezel: 14, scale: 26, blur: '3px' });
+
+  // 液滴滑块：切换栏目时短暂拉长压扁，到位后弹回
+  const [moving, setMoving] = useState(false);
+  const prevCol = useRef(activeCol);
+  useEffect(() => {
+    if (prevCol.current === activeCol) return;
+    prevCol.current = activeCol;
+    setMoving(true);
+    const t = window.setTimeout(() => setMoving(false), 240);
+    return () => window.clearTimeout(t);
+  }, [activeCol]);
 
   // 监听纵向滚动（passive + rAF 节流）：向下滑动超过 320px 显示「回到顶部」快捷按钮，回到上方自动隐藏
   useEffect(() => {
@@ -115,12 +131,13 @@ export default function BottomNav() {
       >
         <div className="mx-auto flex max-w-md justify-end">
           <button
+            ref={topRef}
             type="button"
             onClick={scrollToTop}
             aria-label="回到顶部"
             tabIndex={topVisible ? 0 : -1}
             aria-hidden={!topVisible}
-            className={`glass-strong grid size-11 place-items-center rounded-full text-accent shadow-[0_10px_28px_-8px_rgba(45,32,110,0.34)] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-90 dark:shadow-[0_12px_32px_-8px_rgba(0,0,0,0.7)] ${
+            className={`glass-float grid size-11 place-items-center rounded-full text-accent transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-90 ${
               topVisible
                 ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
                 : 'pointer-events-none translate-y-3 scale-90 opacity-0'
@@ -136,11 +153,27 @@ export default function BottomNav() {
         className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-4 pb-safe"
         style={{ transform: 'translate3d(0, 0, 0)', WebkitTransform: 'translate3d(0, 0, 0)', isolation: 'isolate' }}
       >
-        <div className="glass-strong pointer-events-auto relative mx-auto grid h-[64px] max-w-md grid-cols-5 items-center rounded-[30px] px-1.5 shadow-[0_14px_38px_-10px_rgba(45,32,110,0.26)] dark:shadow-[0_16px_42px_-10px_rgba(0,0,0,0.68)]">
+        <div className="relative mx-auto max-w-md">
+        {/* 底栏投影画在不带背景模糊的独立底层上：画在玻璃自己身上时，背后一变就要连同投影重绘，底栏下方会闪 */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 rounded-[30px] shadow-[0_14px_38px_-10px_rgba(45,32,110,0.26)] dark:shadow-[0_16px_42px_-10px_rgba(0,0,0,0.68)]"
+        />
+        <div
+          ref={barRef}
+          onPointerMove={(e) => barRef.current?.style.setProperty('--lx', `${e.clientX - e.currentTarget.getBoundingClientRect().left}px`)}
+          onPointerLeave={() => barRef.current?.style.removeProperty('--lx')}
+          className="glass-float pointer-events-auto relative grid h-[64px] grid-cols-5 items-center rounded-[30px] px-1.5"
+        >
           {/* 液态滑块：单个元素按列序平移，CSS 弹性缓动走合成器线程——
               切页瞬间主线程正忙于挂载新页面时也不会掉帧，且无需逐帧测量布局 */}
-          <span aria-hidden="true" className="nav-pill-track" style={{ transform: `translate3d(${activeCol * 100}%, 0, 0)` }}>
-            <span className="absolute inset-x-1.5 inset-y-0.5 rounded-[18px] bg-accent/12 shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] dark:bg-white/12 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]" />
+          <span
+            aria-hidden="true"
+            className="nav-pill-track"
+            data-moving={moving || undefined}
+            style={{ transform: `translate3d(${activeCol * 100}%, 0, 0)` }}
+          >
+            <span className="nav-pill" />
           </span>
           <Tab to="/" label="明细" Icon={ReceiptText} />
           <Tab to="/stats" label="统计" Icon={ChartPie} />
@@ -153,7 +186,7 @@ export default function BottomNav() {
                 else openEntry();
               }}
               aria-label={entry.open ? '关闭记账面板' : '记一笔'}
-              className="btn-primary -mt-7 grid size-14 place-items-center rounded-full shadow-[0_14px_30px_-6px_rgba(122,48,198,0.62)] ring-[4.5px] ring-[#f5f3ee]/85 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-[1.04] active:scale-[0.88] dark:ring-[#121024]/90"
+              className="btn-primary fab-gloss -mt-7 grid size-14 place-items-center rounded-full transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-[1.04] active:scale-[0.88]"
             >
               <Plus
                 size={25}
@@ -167,6 +200,7 @@ export default function BottomNav() {
           </div>
           <Tab to="/family" label="家庭" Icon={Users} dot={(session?.family.pendingRequests ?? 0) > 0} />
           <Tab to="/me" label="我的" Icon={UserRound} />
+        </div>
         </div>
       </nav>
     </>

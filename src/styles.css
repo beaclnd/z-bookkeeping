@@ -52,28 +52,43 @@ a:focus:not(:focus-visible) {
 }
 
 @layer components {
-  /* 瓷感毛玻璃主卡：精准高光上边线 + 细腻阴影 */
-  /* 注意：先写 -webkit- 前缀再写标准属性。顺序反过来时，构建压缩会把两者当作重复声明只保留后者，
+  /* 液态玻璃主卡：通透底色 + 方向性边缘光（左上、右下亮）+ 内部厚度光。
+     边缘光全部用内阴影画，不用 mask：mask 会在毛玻璃里多出一层合成，移动端容易闪烁。
+     注意：先写 -webkit- 前缀再写标准属性。顺序反过来时，构建压缩会把两者当作重复声明只保留后者，
      Chrome / Android 生产环境就会丢失毛玻璃模糊 */
   .glass {
-    background: var(--glass-sheen, none), var(--glass-bg);
-    -webkit-backdrop-filter: blur(16px) saturate(155%);
-    backdrop-filter: blur(16px) saturate(155%);
-    border: 1px solid var(--glass-border);
-    box-shadow:
-      var(--glass-shadow),
-      inset 0 1px 0 var(--glass-highlight),
-      inset 0 -1px 0 rgba(23, 21, 40, 0.02);
+    background: linear-gradient(160deg, var(--lq-fill-a), var(--lq-fill-b));
+    -webkit-backdrop-filter: blur(12px) saturate(185%) brightness(1.03);
+    backdrop-filter: blur(12px) saturate(185%) brightness(1.03);
+    border: 1px solid var(--lq-rim);
+    box-shadow: var(--lq-shadow), var(--lq-inner);
   }
 
+  /* 浮在内容上、需要看清文字的弹层（提示条、菜单、图表提示、确认面板）：保留高不透明度，只加液态边缘光 */
   .glass-strong {
-    background: var(--glass-sheen, none), var(--glass-bg-strong);
-    -webkit-backdrop-filter: blur(20px) saturate(165%);
-    backdrop-filter: blur(20px) saturate(165%);
-    border: 1px solid var(--glass-border);
-    box-shadow:
-      var(--glass-shadow),
-      inset 0 1px 0 var(--glass-highlight);
+    background: linear-gradient(160deg, var(--lq-strong-a), var(--lq-strong-b));
+    -webkit-backdrop-filter: blur(20px) saturate(170%);
+    backdrop-filter: blur(20px) saturate(170%);
+    border: 1px solid var(--lq-rim);
+    box-shadow: var(--glass-shadow), var(--lq-inner);
+  }
+
+  /* 悬浮控件（底栏胶囊、回到顶部）：最通透的一档，高光跟随手指（--lx），支持时由脚本叠加真折射（data-refract）。
+     不画外投影：带背景模糊的元素背后每次变化都要连同投影一起重绘，投影区域会闪；底栏投影交给独立的底层 */
+  .glass-float {
+    background:
+      radial-gradient(110px 50px at var(--lx, 50%) 0%, var(--lq-follow), transparent 72%),
+      linear-gradient(160deg, var(--lq-float-a), var(--lq-float-b));
+    -webkit-backdrop-filter: blur(8px) saturate(190%) brightness(1.04);
+    backdrop-filter: blur(8px) saturate(190%) brightness(1.04);
+    border: 1px solid var(--lq-rim);
+    box-shadow: var(--lq-inner);
+  }
+
+  /* 真折射：SVG 位移滤镜（边缘像凸透镜一样弯折背后内容）+ 少量模糊。只在 Chrome 内核、非低端机上由 src/lib/refraction.ts 加上 data-refract */
+  .glass-float[data-refract] {
+    -webkit-backdrop-filter: var(--lg) blur(var(--lgb, 3px)) saturate(190%) brightness(1.04);
+    backdrop-filter: var(--lg) blur(var(--lgb, 3px)) saturate(190%) brightness(1.04);
   }
 
   /* 底部滑出抽屉专用玉瓷/黑曜表面：高质感 96% 不透明，无动态 backdrop-filter，杜绝移动端双层毛玻璃闪屏与掉帧 */
@@ -93,51 +108,42 @@ a:focus:not(:focus-visible) {
       inset 0 1px 0 rgba(255, 255, 255, 0.15);
   }
 
-  /* 签名级账本主卡（首页月度总览 / 家庭预算 / 个人名片）：温润流光镜面 */
+  /* 签名级账本主卡（首页月度总览 / 家庭预算 / 个人名片）：液态玻璃 + 两角柔光 */
   .hero-ledger {
     position: relative;
     overflow: hidden;
     background:
-      radial-gradient(120% 95% at 100% 0%, rgba(167, 139, 250, 0.16) 0%, rgba(167, 139, 250, 0) 58%),
-      radial-gradient(90% 80% at 0% 100%, rgba(244, 182, 138, 0.16) 0%, rgba(244, 182, 138, 0) 56%),
-      linear-gradient(160deg, rgba(255, 255, 255, 0.88) 0%, rgba(255, 252, 247, 0.74) 100%);
-    -webkit-backdrop-filter: blur(20px) saturate(165%);
-    backdrop-filter: blur(20px) saturate(165%);
-    border: 1px solid rgba(255, 255, 255, 0.94);
-    box-shadow:
-      0 2px 4px rgba(23, 21, 40, 0.04),
-      0 20px 44px -18px rgba(74, 52, 148, 0.2),
-      inset 0 1px 0 rgba(255, 255, 255, 1),
-      inset 0 -1px 0 rgba(86, 57, 207, 0.06);
+      radial-gradient(120% 95% at 100% 0%, rgba(167, 139, 250, 0.14) 0%, rgba(167, 139, 250, 0) 58%),
+      radial-gradient(90% 80% at 0% 100%, rgba(244, 182, 138, 0.14) 0%, rgba(244, 182, 138, 0) 56%),
+      linear-gradient(160deg, var(--lq-fill-a), var(--lq-fill-b));
+    -webkit-backdrop-filter: blur(12px) saturate(185%) brightness(1.03);
+    backdrop-filter: blur(12px) saturate(185%) brightness(1.03);
+    border: 1px solid var(--lq-rim);
+    box-shadow: var(--lq-shadow), var(--lq-inner);
   }
 
   [data-theme='dark'] .hero-ledger {
     background:
       radial-gradient(110% 90% at 100% 0%, rgba(155, 124, 255, 0.2) 0%, rgba(155, 124, 255, 0) 58%),
       radial-gradient(95% 80% at 0% 100%, rgba(232, 145, 92, 0.13) 0%, rgba(232, 145, 92, 0) 58%),
-      linear-gradient(160deg, rgba(31, 28, 58, 0.82) 0%, rgba(19, 17, 36, 0.78) 100%);
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    box-shadow:
-      0 2px 6px rgba(0, 0, 0, 0.4),
-      0 24px 52px -18px rgba(0, 0, 0, 0.72),
-      inset 0 1px 0 rgba(255, 255, 255, 0.18),
-      inset 0 -1px 0 rgba(185, 168, 255, 0.08);
+      linear-gradient(160deg, var(--lq-fill-a), var(--lq-fill-b));
   }
 
   /* 嵌套在毛玻璃内部的精致高透键帽 / 胶囊（无嵌套 backdrop-filter，保证 60/120fps） */
   .glass-tile {
-    background: var(--glass-tile);
-    border: 1px solid var(--glass-border-subtle);
+    background: linear-gradient(160deg, var(--lq-tile-a), var(--lq-tile-b));
+    border: 1px solid var(--lq-rim);
     box-shadow:
-      0 1px 3px rgba(23, 21, 40, 0.04),
-      inset 0 1px 0 var(--glass-highlight);
+      inset 0 1px 1px var(--lq-spec-top),
+      inset 0 -1px 1px var(--lq-spec-bot),
+      0 3px 8px -3px rgba(40, 30, 90, 0.2);
   }
 
   [data-theme='dark'] .glass-tile {
-    border-color: rgba(255, 255, 255, 0.09);
     box-shadow:
-      0 2px 6px rgba(0, 0, 0, 0.25),
-      inset 0 1px 0 rgba(255, 255, 255, 0.09);
+      inset 0 1px 1px var(--lq-spec-top),
+      inset 0 -1px 1px var(--lq-spec-bot),
+      0 3px 8px -3px rgba(0, 0, 0, 0.45);
   }
 
   .glass-tile:active {
@@ -193,6 +199,18 @@ a:focus:not(:focus-visible) {
   .btn-primary:active {
     transform: scale(0.96);
     box-shadow: 0 5px 14px -4px rgba(102, 54, 198, 0.45);
+  }
+
+  /* 底栏「记一笔」：液态光泽（左上一团高光 + 底部内阴影），不叠背景模糊 */
+  .btn-primary.fab-gloss {
+    background:
+      radial-gradient(60% 45% at 34% 20%, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 70%),
+      linear-gradient(135deg, #5a3fd0 0%, #8a34c9 54%, #c43070 100%);
+    border-color: rgba(255, 255, 255, 0.3);
+    box-shadow:
+      inset 0 1px 1px rgba(255, 255, 255, 0.75),
+      inset 0 -3px 8px rgba(60, 10, 90, 0.35),
+      0 14px 30px -8px rgba(122, 48, 198, 0.6);
   }
 
   .btn-primary:disabled {
@@ -416,6 +434,33 @@ a:focus:not(:focus-visible) {
   width: calc((100% - 12px) / 5);
   pointer-events: none;
   transition: transform 0.46s cubic-bezier(0.3, 1.32, 0.5, 1);
+}
+/* 液滴：一块小玻璃，移动途中被拉长压扁，到位后弹回 */
+.nav-pill {
+  position: absolute;
+  inset: 2px 6px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.4));
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.7),
+    inset 0 1px 1px #fff,
+    0 5px 14px -5px rgba(86, 57, 207, 0.4);
+  transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+[data-theme='dark'] .nav-pill {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.07));
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+    inset 0 1px 1px rgba(255, 255, 255, 0.3),
+    0 5px 14px -5px rgba(0, 0, 0, 0.5);
+}
+.nav-pill-track[data-moving] .nav-pill {
+  transform: scale(1.2, 0.84);
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-pill-track[data-moving] .nav-pill {
+    transform: none;
+  }
 }
 
 /* ---------- 底栏图标切换轻弹 ---------- */
@@ -1967,6 +2012,67 @@ input[type='date']::-webkit-calendar-picker-indicator { cursor: pointer; }
 }
 [data-theme='dark'] {
   --glass-sheen: linear-gradient(180deg, rgba(200, 190, 255, 0.12) 0%, rgba(200, 190, 255, 0.03) 30%, rgba(200, 190, 255, 0) 46%);
+}
+
+/* 液态玻璃令牌：fill 卡片、strong 弹层、float 悬浮控件、tile 键帽；edge 是左上 / 右下的边缘光 */
+:root {
+  --lq-fill-a: rgba(255, 255, 255, 0.46);
+  --lq-fill-b: rgba(255, 255, 255, 0.24);
+  --lq-strong-a: rgba(255, 255, 255, 0.9);
+  --lq-strong-b: rgba(255, 253, 249, 0.82);
+  --lq-float-a: rgba(255, 255, 255, 0.42);
+  --lq-float-b: rgba(255, 255, 255, 0.2);
+  --lq-tile-a: rgba(255, 255, 255, 0.75);
+  --lq-tile-b: rgba(255, 255, 255, 0.38);
+  --lq-rim: rgba(255, 255, 255, 0.5);
+  --lq-spec-top: rgba(255, 255, 255, 0.95);
+  --lq-spec-bot: rgba(255, 255, 255, 0.55);
+  --lq-glow: rgba(255, 255, 255, 0.22);
+  --lq-edge-a: rgba(255, 255, 255, 1);
+  --lq-edge-b: rgba(255, 255, 255, 0.7);
+  --lq-follow: rgba(255, 255, 255, 0.6);
+  --lq-shadow:
+    0 1px 2px rgba(23, 21, 40, 0.05),
+    0 16px 36px -16px rgba(68, 52, 130, 0.3);
+  --lq-inner:
+    inset 1.5px 1.5px 0 -0.5px var(--lq-edge-a),
+    inset -1.5px -1.5px 0 -0.5px var(--lq-edge-b),
+    inset 0 1px 1px var(--lq-spec-top),
+    inset 0 -1px 1px var(--lq-spec-bot),
+    inset 0 0 22px var(--lq-glow);
+}
+[data-theme='dark'] {
+  --lq-fill-a: rgba(44, 40, 80, 0.46);
+  --lq-fill-b: rgba(22, 20, 44, 0.32);
+  --lq-strong-a: rgba(36, 32, 66, 0.92);
+  --lq-strong-b: rgba(23, 21, 44, 0.88);
+  --lq-float-a: rgba(44, 40, 80, 0.4);
+  --lq-float-b: rgba(22, 20, 44, 0.24);
+  --lq-tile-a: rgba(255, 255, 255, 0.13);
+  --lq-tile-b: rgba(255, 255, 255, 0.04);
+  --lq-rim: rgba(255, 255, 255, 0.1);
+  --lq-spec-top: rgba(255, 255, 255, 0.3);
+  --lq-spec-bot: rgba(255, 255, 255, 0.1);
+  --lq-glow: rgba(170, 150, 255, 0.07);
+  --lq-edge-a: rgba(255, 255, 255, 0.5);
+  --lq-edge-b: rgba(255, 255, 255, 0.2);
+  --lq-follow: rgba(255, 255, 255, 0.16);
+  --lq-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.4),
+    0 18px 40px -14px rgba(0, 0, 0, 0.66);
+}
+
+/* 系统开启「减少透明度」：所有玻璃换成实底、去掉背景模糊与折射 */
+@media (prefers-reduced-transparency: reduce) {
+  .glass,
+  .glass-strong,
+  .glass-float,
+  .glass-float[data-refract],
+  .hero-ledger {
+    background: var(--glass-bg-strong);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 /* 环境光：三团柔光漂移 + 一束晨光（深色为月光）缓慢呼吸。

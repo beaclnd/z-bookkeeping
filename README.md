@@ -1,6 +1,6 @@
 # 拾光记账 · z-bookkeeping
 
-一款**零服务器成本**的家庭共享记账 PWA：毛玻璃流光界面，家人各自记账、彼此可见，全部运行在 Cloudflare 免费套餐上。
+一款**零服务器成本**的家庭共享记账 PWA：液态玻璃（Liquid Glass）流光界面，家人各自记账、彼此可见，全部运行在 Cloudflare 免费套餐上。
 
 - **前端**：React 19 + Vite + Tailwind CSS 4 + Motion 动效 + Recharts 图表，PWA 可"添加到主屏幕"
 - **后端**：Cloudflare Pages Functions + Hono

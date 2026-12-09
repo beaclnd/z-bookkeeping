@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>方案稿 · Liquid Glass 液态玻璃视觉</title>
+<meta name="claude:search" content="记账应用首页的液态玻璃（Liquid Glass）视觉方案对比稿。可以在现状毛玻璃、纯 CSS 高光、悬浮件真折射、全量真折射四档材质之间切换，切换深浅色，开启自动滚动观察帧率，或一键测速得到四档对比表。画面是手机竖屏的账本首页，带悬浮胶囊底栏。" />
+<style>
+  :root {
+    --doc-fg: #171528; --doc-muted: rgba(23, 21, 40, .6); --doc-accent: #5639cf; --doc-accent-soft: rgba(86, 57, 207, .1);
+    --serif: 'New York', 'Iowan Old Style', 'Songti SC', 'STSong', 'Noto Serif SC', Georgia, serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font: 14px/1.65 -apple-system, 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif; color: var(--doc-fg); background: #efe9df; }
+  button { font: inherit; }
+
+  /* ---------- 文档区 ---------- */
+  .layout { max-width: 1240px; margin: 0 auto; padding: 36px 28px 64px; display: grid; grid-template-columns: minmax(0, 1fr) 424px; gap: 44px; align-items: start; }
+  .doc h1 { font: 700 30px/1.25 var(--serif); margin: 0 0 6px; }
+  .doc h2 { font: 700 19px/1.3 var(--serif); margin: 34px 0 12px; }
+  .lead { color: var(--doc-muted); margin: 0 0 24px; }
+  .levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+  .lv { background: #fffdf8; border: 1px solid rgba(120, 90, 40, .14); border-radius: 18px; padding: 14px 16px; }
+  .lv.pick { border-color: rgba(86, 57, 207, .45); box-shadow: 0 0 0 3px rgba(86, 57, 207, .1); }
+  .lv h3 { margin: 0 0 4px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .lv h3 .k { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; background: #171528; color: #fff; font-size: 12px; }
+  .lv.pick h3 .k { background: var(--doc-accent); }
+  .lv .badge { font-size: 11px; font-weight: 600; color: var(--doc-accent); background: var(--doc-accent-soft); border-radius: 99px; padding: 0 8px; }
+  .lv p { margin: 4px 0; font-size: 13px; }
+  .lv .cost { color: var(--doc-muted); }
+  .doc ul { padding-left: 20px; margin: 6px 0; }
+  .doc li { margin: 3px 0; }
+  .note { background: #fffdf8; border: 1px solid rgba(120, 90, 40, .14); border-radius: 16px; padding: 12px 16px; font-size: 13px; }
+  table.perf { width: 100%; border-collapse: collapse; font-size: 13px; background: #fffdf8; border-radius: 14px; overflow: hidden; }
+  table.perf th, table.perf td { padding: 8px 10px; text-align: left; border-bottom: 1px solid rgba(120, 90, 40, .1); }
+  table.perf th { font-weight: 600; color: var(--doc-muted); font-size: 12px; }
+  table.perf td.n { font-variant-numeric: tabular-nums; }
+  .ok { color: #046c4e; font-weight: 600; } .warn { color: #b06a12; font-weight: 600; } .bad { color: #be1b49; font-weight: 600; }
+  .docbtn, .docclose { display: none; }
+
+  /* ---------- 控制条 ---------- */
+  .stage { position: sticky; top: 18px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .seg { display: flex; background: #fffdf8; border: 1px solid rgba(120, 90, 40, .16); border-radius: 12px; padding: 3px; }
+  .seg button { border: 0; background: none; font-size: 13px; padding: 5px 10px; border-radius: 9px; color: #5c5446; cursor: pointer; white-space: nowrap; }
+  .seg button[aria-pressed='true'] { background: #171528; color: #fff; }
+  .seg button[data-lv='c'][aria-pressed='true'] { background: var(--doc-accent); }
+  .tb { border: 1px solid rgba(120, 90, 40, .16); background: #fffdf8; color: #3d3628; border-radius: 11px; padding: 5px 11px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+  .tb[aria-pressed='true'] { background: #171528; color: #fff; border-color: #171528; }
+  .tb.go { background: var(--doc-accent); color: #fff; border-color: var(--doc-accent); font-weight: 600; }
+  .tb:disabled { opacity: .5; }
+  .fps { font: 600 12px/1.2 ui-monospace, 'SF Mono', Menlo, monospace; background: #171528; color: #b9f5cf; border-radius: 10px; padding: 7px 10px; white-space: nowrap; }
+  .fps.warn { color: #ffd38a; } .fps.bad { color: #ff9aae; }
+  .caption { font-size: 12px; color: var(--doc-muted); margin: 0 0 10px; min-height: 18px; }
+  .caption b { color: var(--doc-fg); }
+  .unsupported { display: none; font-size: 12px; color: #b06a12; margin: -4px 0 10px; }
+
+  /* ---------- 手机画面 ---------- */
+  .phone {
+    --base: #f5f3ee; --fg: #171528; --fg-muted: rgba(23, 21, 40, .64); --accent: #5639cf; --income: #046c4e; --expense: #be1b49;
+    --hairline: rgba(23, 21, 40, .075);
+    --glass-bg: rgba(255, 254, 251, .72); --glass-bg-strong: rgba(255, 254, 252, .88);
+    --glass-tile: rgba(255, 254, 251, .76); --glass-border: rgba(255, 255, 255, .88); --glass-border-subtle: rgba(79, 53, 200, .09);
+    --glass-shadow: 0 1px 2px rgba(23, 21, 40, .04), 8px 18px 36px -14px rgba(120, 80, 36, .22);
+    --glass-highlight: rgba(255, 255, 255, .92);
+    --glass-sheen: linear-gradient(135deg, rgba(255, 246, 228, .85) 0%, rgba(255, 246, 228, .28) 26%, rgba(255, 246, 228, 0) 50%);
+    /* 液态玻璃令牌 */
+    --lq-fill-a: rgba(255, 255, 255, .46); --lq-fill-b: rgba(255, 255, 255, .24);
+    --lq-float-a: rgba(255, 255, 255, .42); --lq-float-b: rgba(255, 255, 255, .2);
+    --lq-rim: rgba(255, 255, 255, .5); --lq-spec-top: rgba(255, 255, 255, .95); --lq-spec-bot: rgba(255, 255, 255, .55);
+    --lq-glow: rgba(255, 255, 255, .22); --lq-edge-a: rgba(255, 255, 255, 1); --lq-edge-b: rgba(255, 255, 255, .7);
+    --lq-follow: rgba(255, 255, 255, .6);
+    --lq-shadow: 0 1px 2px rgba(23, 21, 40, .05), 0 16px 36px -16px rgba(68, 52, 130, .3);
+    --lq-tile-a: rgba(255, 255, 255, .75); --lq-tile-b: rgba(255, 255, 255, .38);
+    position: relative; width: 392px; height: 800px; border-radius: 46px; overflow: hidden; isolation: isolate;
+    border: 1px solid rgba(0, 0, 0, .1); box-shadow: 0 34px 70px -34px rgba(60, 40, 15, .5), 0 0 0 8px #171528;
+    background: var(--base); color: var(--fg); margin: 8px;
+    font: 15px/1.5 -apple-system, 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', sans-serif;
+    -webkit-tap-highlight-color: transparent; user-select: none;
+  }
+  .phone[data-theme='dark'] {
+    --base: #090913; --fg: #f6f4fc; --fg-muted: rgba(246, 244, 252, .7); --accent: #b9a8ff; --income: #53e5bb; --expense: #ff859e;
+    --hairline: rgba(255, 255, 255, .085);
+    --glass-bg: rgba(22, 20, 40, .68); --glass-bg-strong: rgba(23, 21, 44, .88);
+    --glass-tile: rgba(255, 255, 255, .068); --glass-border: rgba(255, 255, 255, .12); --glass-border-subtle: rgba(255, 255, 255, .07);
+    --glass-shadow: 0 1px 2px rgba(0, 0, 0, .36), 0 16px 38px -12px rgba(0, 0, 0, .62);
+    --glass-highlight: rgba(255, 255, 255, .13);
+    --glass-sheen: linear-gradient(180deg, rgba(200, 190, 255, .12) 0%, rgba(200, 190, 255, .03) 30%, rgba(200, 190, 255, 0) 46%);
+    --lq-fill-a: rgba(44, 40, 80, .46); --lq-fill-b: rgba(22, 20, 44, .32);
+    --lq-float-a: rgba(44, 40, 80, .4); --lq-float-b: rgba(22, 20, 44, .24);
+    --lq-rim: rgba(255, 255, 255, .1); --lq-spec-top: rgba(255, 255, 255, .3); --lq-spec-bot: rgba(255, 255, 255, .1);
+    --lq-glow: rgba(170, 150, 255, .07); --lq-edge-a: rgba(255, 255, 255, .5); --lq-edge-b: rgba(255, 255, 255, .2);
+    --lq-follow: rgba(255, 255, 255, .16);
+    --lq-shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 18px 40px -14px rgba(0, 0, 0, .66);
+    --lq-tile-a: rgba(255, 255, 255, .13); --lq-tile-b: rgba(255, 255, 255, .04);
+  }
+
+  /* 环境光：与应用一致，三团柔光以每秒 8 次的节拍漂移 */
+  .drift { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+  .drift i { position: absolute; width: 150%; aspect-ratio: 1; border-radius: 50%; will-change: transform; }
+  .drift i:nth-child(1) { left: -60%; top: -40%; background: radial-gradient(circle, rgba(255, 200, 140, .62), rgba(255, 200, 140, 0) 64%); animation: dA 30s steps(240) infinite alternate; }
+  .drift i:nth-child(2) { right: -70%; top: 22%; background: radial-gradient(circle, rgba(180, 160, 255, .5), rgba(180, 160, 255, 0) 64%); animation: dB 30s steps(240) -15s infinite alternate; }
+  .drift i:nth-child(3) { left: -55%; bottom: -60%; background: radial-gradient(circle, rgba(140, 214, 206, .46), rgba(140, 214, 206, 0) 64%); animation: dC 60s steps(480) infinite alternate; }
+  .phone[data-theme='dark'] .drift i:nth-child(1) { background: radial-gradient(circle, rgba(120, 84, 255, .4), rgba(120, 84, 255, 0) 64%); }
+  .phone[data-theme='dark'] .drift i:nth-child(2) { background: radial-gradient(circle, rgba(214, 80, 160, .24), rgba(214, 80, 160, 0) 64%); }
+  .phone[data-theme='dark'] .drift i:nth-child(3) { background: radial-gradient(circle, rgba(40, 170, 160, .26), rgba(40, 170, 160, 0) 64%); }
+  @keyframes dA { to { transform: translate3d(18%, 10%, 0); } }
+  @keyframes dB { to { transform: translate3d(-16%, 12%, 0); } }
+  @keyframes dC { to { transform: translate3d(14%, -12%, 0); } }
+
+  .scroller { position: absolute; inset: 0; z-index: 1; overflow-y: auto; overscroll-behavior: contain; padding: 30px 16px 140px; scrollbar-width: none; }
+  .scroller::-webkit-scrollbar { display: none; }
+
+  .hd { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .fam { font-size: 12px; color: var(--fg-muted); display: flex; align-items: center; gap: 6px; }
+  .fam i { width: 7px; height: 7px; border-radius: 50%; background: linear-gradient(135deg, #6d4ae8, #d6338a); }
+  .hello { font: 700 25px/1.2 var(--serif); margin: 2px 0 0; white-space: nowrap; }
+  .chip { position: relative; margin-left: auto; display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 14px; border-radius: 22px; font-weight: 600; font-size: 14px; white-space: nowrap; }
+  .chip .sp { color: #e3a33b; }
+  .chip .dots { font-size: 8px; letter-spacing: 1px; color: #e3a33b; }
+  .chip .dots s { text-decoration: none; opacity: .3; }
+  .av { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; flex: none; background: linear-gradient(135deg, #9b7cf8, #6a45e0); box-shadow: 0 8px 18px -8px rgba(86, 57, 207, .7); }
+
+  .month { position: relative; display: flex; align-items: center; justify-content: space-between; height: 58px; padding: 0 7px; border-radius: 28px; margin-bottom: 14px; }
+  .sq { width: 42px; height: 42px; border-radius: 15px; display: grid; place-items: center; color: var(--fg-muted); font-size: 18px; }
+  .month .mid { display: flex; align-items: baseline; gap: 6px; font-size: 13px; color: var(--fg-muted); }
+  .month .mid b { font: 700 23px var(--serif); color: var(--fg); }
+  .tag { font-size: 11px; font-weight: 600; color: var(--accent); background: rgba(86, 57, 207, .12); border-radius: 99px; padding: 1px 8px; align-self: center; }
+
+  .hero { position: relative; border-radius: 30px; padding: 20px 20px 18px; margin-bottom: 14px; overflow: hidden; }
+  .hero .lbl { display: flex; justify-content: space-between; font-size: 13px; color: var(--fg-muted); }
+  .big { font: 800 46px/1 -apple-system, 'SF Pro Display', 'Helvetica Neue', sans-serif; letter-spacing: -.02em; margin: 14px 0 4px; font-variant-numeric: tabular-nums; }
+  .big sup { font-size: 18px; vertical-align: 22px; margin-right: 4px; font-weight: 700; }
+  .big small { font-size: 22px; }
+  .spark { display: block; width: 100%; height: 70px; }
+  .stats3 { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--hairline); margin-top: 8px; padding-top: 12px; }
+  .stats3 div + div { border-left: 1px solid var(--hairline); padding-left: 12px; }
+  .stats3 span { display: block; font-size: 12px; color: var(--fg-muted); }
+  .stats3 b { font-size: 16px; font-variant-numeric: tabular-nums; }
+  .stats3 b.in { color: var(--income); }
+
+  .week { position: relative; border-radius: 22px; padding: 12px 16px; display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+  .week b { display: block; font-size: 14px; }
+  .week span { font-size: 12px; color: var(--fg-muted); }
+  .week .wd { margin-left: auto; font-size: 9px; letter-spacing: 2px; color: #e3a33b; white-space: nowrap; }
+  .week .wd s { text-decoration: none; opacity: .3; }
+
+  .day { margin-bottom: 16px; }
+  .dayhd { display: flex; justify-content: space-between; font-size: 12px; color: var(--fg-muted); padding: 0 6px; margin: 0 0 8px; }
+  .card { position: relative; border-radius: 24px; overflow: hidden; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 14px 16px; }
+  .row + .row { border-top: 1px solid var(--hairline); }
+  .ic { width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; font-size: 20px; flex: none; }
+  .nm { font-weight: 600; font-size: 15px; }
+  .sb { font-size: 12px; color: var(--fg-muted); }
+  .amt { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .amt.in { color: var(--income); }
+
+  .navwrap { position: absolute; left: 14px; right: 14px; bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 3; }
+  .nav { position: relative; z-index: 1; height: 64px; border-radius: 32px; display: grid; grid-template-columns: repeat(5, 1fr); align-items: center; padding: 0 6px; }
+  .tab { position: relative; z-index: 1; border: 0; background: none; color: var(--fg-muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; line-height: 1.2; height: 50px; cursor: pointer; padding: 0; }
+  .tab svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .tab[aria-current] { color: var(--accent); }
+  .pill-track { position: absolute; left: 6px; top: 7px; bottom: 7px; width: calc((100% - 12px) / 5); transition: transform .55s cubic-bezier(.34, 1.56, .64, 1); z-index: 0; pointer-events: none; }
+  .pill { position: absolute; inset: 0 5px; border-radius: 19px; background: rgba(86, 57, 207, .12); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6); transition: transform .4s cubic-bezier(.34, 1.56, .64, 1); }
+  .phone[data-theme='dark'] .pill { background: rgba(255, 255, 255, .12); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14); }
+  .fab { position: absolute; left: 50%; top: -24px; translate: -50% 0; width: 58px; height: 58px; border-radius: 50%; border: 0; color: #fff; display: grid; place-items: center; z-index: 4; cursor: pointer;
+    background: linear-gradient(135deg, #4f35c8 0%, #862ac6 54%, #c42364 100%);
+    box-shadow: 0 14px 30px -6px rgba(122, 48, 198, .62), 0 0 0 4.5px rgba(245, 243, 238, .85); transition: scale .45s cubic-bezier(.34, 1.56, .64, 1); }
+  .phone[data-theme='dark'] .fab { box-shadow: 0 14px 30px -6px rgba(122, 48, 198, .62), 0 0 0 4.5px rgba(18, 16, 36, .85); }
+  .fab svg { width: 26px; height: 26px; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; fill: none; }
+  .totop { position: absolute; right: 16px; bottom: calc(96px + env(safe-area-inset-bottom)); width: 46px; height: 46px; border-radius: 50%; z-index: 3; display: grid; place-items: center; color: var(--accent); border: 0; cursor: pointer; padding: 0; transition: scale .45s cubic-bezier(.34, 1.56, .64, 1); }
+  .totop svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 2.2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* ===== A 现状：与应用一致的毛玻璃（先写 -webkit- 再写标准属性） ===== */
+  .phone .glass { background: var(--glass-sheen), var(--glass-bg); -webkit-backdrop-filter: blur(16px) saturate(155%); backdrop-filter: blur(16px) saturate(155%);
+    border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 rgba(23, 21, 40, .02); }
+  .phone .glass.strong { background: var(--glass-sheen), var(--glass-bg-strong); -webkit-backdrop-filter: blur(20px) saturate(165%); backdrop-filter: blur(20px) saturate(165%); }
+  .phone .hero.glass { -webkit-backdrop-filter: blur(20px) saturate(165%); backdrop-filter: blur(20px) saturate(165%); border-color: rgba(255, 255, 255, .94);
+    background: radial-gradient(120% 95% at 100% 0%, rgba(167, 139, 250, .16), rgba(167, 139, 250, 0) 58%), radial-gradient(90% 80% at 0% 100%, rgba(244, 182, 138, .16), rgba(244, 182, 138, 0) 56%), linear-gradient(160deg, rgba(255, 255, 255, .88), rgba(255, 252, 247, .74));
+    box-shadow: 0 2px 4px rgba(23, 21, 40, .04), 0 20px 44px -18px rgba(74, 52, 148, .2), inset 0 1px 0 #fff, inset 0 -1px 0 rgba(86, 57, 207, .06); }
+  .phone[data-theme='dark'] .hero.glass { border-color: rgba(255, 255, 255, .15);
+    background: radial-gradient(110% 90% at 100% 0%, rgba(155, 124, 255, .2), rgba(155, 124, 255, 0) 58%), radial-gradient(95% 80% at 0% 100%, rgba(232, 145, 92, .13), rgba(232, 145, 92, 0) 58%), linear-gradient(160deg, rgba(31, 28, 58, .82), rgba(19, 17, 36, .78));
+    box-shadow: 0 2px 6px rgba(0, 0, 0, .4), 0 24px 52px -18px rgba(0, 0, 0, .72), inset 0 1px 0 rgba(255, 255, 255, .18); }
+  .phone .tile { background: var(--glass-tile); border: 1px solid var(--glass-border-subtle); box-shadow: 0 1px 3px rgba(23, 21, 40, .04), inset 0 1px 0 var(--glass-highlight); }
+
+  /* ===== B / C / D 液态玻璃：更通透、边缘高光、内部厚度光，没有额外的模糊层 ===== */
+  .phone.lq .glass { background: linear-gradient(160deg, var(--lq-fill-a), var(--lq-fill-b)); border: 0;
+    -webkit-backdrop-filter: blur(12px) saturate(185%) brightness(1.03); backdrop-filter: blur(12px) saturate(185%) brightness(1.03);
+    box-shadow: var(--lq-shadow), var(--lq-inner); }
+  /* 方向性边缘光（左上、右下更亮）全部用内阴影画：不用 mask，避免在毛玻璃里多出一层合成，移动端易闪 */
+  .phone { --lq-inner: inset 0 0 0 1px var(--lq-rim), inset 1.5px 1.5px 0 -.5px var(--lq-edge-a), inset -1.5px -1.5px 0 -.5px var(--lq-edge-b), inset 0 1px 1px var(--lq-spec-top), inset 0 -1px 1px var(--lq-spec-bot), inset 0 0 22px var(--lq-glow); }
+  /* 悬浮件的投影不画在带背景模糊的元素自己身上：背后每次变化都要连同投影一起重绘，投影区域（底栏下方）会闪。
+     底栏的投影交给不带模糊的独立底层，回到顶部按钮只留内阴影 */
+  .phone.lq .nav.glass, .phone.lq .totop.glass { box-shadow: var(--lq-inner); }
+  .navwrap::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 64px; border-radius: 32px; pointer-events: none; }
+  .phone.lq .navwrap::before { box-shadow: var(--lq-shadow); }
+  .phone.lq .hero.glass { background: radial-gradient(120% 95% at 100% 0%, rgba(167, 139, 250, .14), rgba(167, 139, 250, 0) 58%), radial-gradient(90% 80% at 0% 100%, rgba(244, 182, 138, .14), rgba(244, 182, 138, 0) 56%), linear-gradient(160deg, var(--lq-fill-a), var(--lq-fill-b)); }
+  .phone.lq .glass.strong { -webkit-backdrop-filter: blur(8px) saturate(190%) brightness(1.04); backdrop-filter: blur(8px) saturate(190%) brightness(1.04);
+    background: radial-gradient(110px 50px at var(--lx, 50%) 0%, var(--lq-follow), transparent 72%), linear-gradient(160deg, var(--lq-float-a), var(--lq-float-b)); }
+  .phone.lq .tile { border: 0; background: linear-gradient(160deg, var(--lq-tile-a), var(--lq-tile-b));
+    box-shadow: inset 0 0 0 1px var(--lq-rim), inset 0 1px 1px var(--lq-spec-top), inset 0 -1px 1px var(--lq-spec-bot), 0 3px 8px -3px rgba(40, 30, 90, .2); }
+  .phone.lq .pill { background: linear-gradient(180deg, rgba(255, 255, 255, .78), rgba(255, 255, 255, .4)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .7), inset 0 1px 1px #fff, 0 5px 14px -5px rgba(86, 57, 207, .4); }
+  .phone.lq[data-theme='dark'] .pill { background: linear-gradient(180deg, rgba(255, 255, 255, .2), rgba(255, 255, 255, .07)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16), inset 0 1px 1px rgba(255, 255, 255, .3), 0 5px 14px -5px rgba(0, 0, 0, .5); }
+  /* 液滴滑块：移动途中被拉长压扁，到位后弹回 */
+  .phone.lq .pill-track.moving .pill { transform: scale(1.2, .84); }
+  .phone.lq .fab { box-shadow: inset 0 1px 1px rgba(255, 255, 255, .75), inset 0 -3px 8px rgba(60, 10, 90, .35), inset 0 0 0 1px rgba(255, 255, 255, .26), 0 14px 30px -8px rgba(122, 48, 198, .6);
+    background: radial-gradient(60% 45% at 34% 20%, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 70%), linear-gradient(135deg, #5a3fd0 0%, #8a34c9 54%, #c43070 100%); }
+  .phone.lq .press:active, .phone.lq .fab:active, .phone.lq .totop:active { scale: .92; }
+  .phone.lq .tab:active svg { scale: .88; transition: scale .2s; }
+
+  /* 真折射：SVG 位移滤镜 + 少量模糊（只有 Chrome 内核支持） */
+  .phone .refract { -webkit-backdrop-filter: var(--lg) blur(var(--lgb, 3px)) saturate(190%) brightness(1.04) !important; backdrop-filter: var(--lg) blur(var(--lgb, 3px)) saturate(190%) brightness(1.04) !important; }
+
+  /* 测速提示与结果 */
+  .bench-pill { position: absolute; top: 10px; left: 50%; translate: -50% 0; z-index: 10; background: #171528; color: #fff; font-size: 12px; padding: 6px 12px; border-radius: 99px; display: none; white-space: nowrap; }
+  .bench-ov { position: absolute; inset: 0; z-index: 11; display: none; align-items: center; justify-content: center; background: rgba(10, 8, 20, .5); padding: 18px; }
+  .bench-card { background: #fffdf8; color: #171528; border-radius: 22px; padding: 18px; width: 100%; max-width: 360px; font-size: 13px; user-select: text; }
+  .bench-card h4 { margin: 0 0 8px; font: 700 17px var(--serif); }
+  .bench-card table { width: 100%; border-collapse: collapse; margin: 6px 0 10px; }
+  .bench-card td, .bench-card th { padding: 6px 4px; border-bottom: 1px solid rgba(120, 90, 40, .12); text-align: left; font-variant-numeric: tabular-nums; }
+  .bench-card th { font-size: 11px; color: var(--doc-muted); font-weight: 600; }
+  .bench-card textarea { width: 100%; height: 76px; font: 11px/1.4 ui-monospace, Menlo, monospace; border: 1px solid rgba(120, 90, 40, .2); border-radius: 10px; padding: 6px; resize: none; color: #3d3628; background: #fff; }
+  .bench-card .acts { display: flex; gap: 8px; margin-top: 10px; }
+  .bench-card .acts button { flex: 1; border: 0; border-radius: 12px; padding: 10px; font-weight: 600; cursor: pointer; }
+  .bench-card .copy { background: var(--doc-accent); color: #fff; }
+  .bench-card .close { background: rgba(23, 21, 40, .07); color: #171528; }
+
+  /* ---------- 手机上打开：画面占满屏幕，说明改成浮层 ---------- */
+  @media (max-width: 760px) {
+    body { background: #171528; }
+    .layout { display: block; padding: 0; }
+    .doc { display: none; position: fixed; inset: 0; z-index: 50; overflow: auto; background: #efe9df; padding: 18px 18px 60px; }
+    .doc.open { display: block; }
+    .docclose { display: block; position: sticky; top: 0; margin-left: auto; margin-bottom: 6px; }
+    .docbtn { display: inline-block; }
+    .stage { position: fixed; inset: 0; display: flex; flex-direction: column; }
+    .bar { margin: 0; padding: calc(8px + env(safe-area-inset-top)) 10px 6px; background: #efe9df; gap: 6px; }
+    .bar .seg button { padding: 5px 8px; font-size: 12px; }
+    .caption { margin: 0; padding: 0 12px 6px; background: #efe9df; font-size: 11px; }
+    .unsupported { margin: 0; padding: 0 12px 6px; background: #efe9df; }
+    .phone { flex: 1; width: 100%; height: auto; border-radius: 0; border: 0; box-shadow: none; margin: 0; }
+    .fps { margin-left: auto; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <section class="doc" id="doc">
+    <button class="tb docclose" id="docclose">关闭说明</button>
+    <h1>方案稿 · Liquid Glass 液态玻璃</h1>
+    <p class="lead">右边是首页画面的复刻（在手机上打开时占满屏幕），可以在四档材质之间切换、切换深浅色、开自动滚动看帧率，或者点「测速」让四档各滚 5 秒，自动出一张对比表。布局、配色、字体都不变，只换玻璃的材质。</p>
+
+    <div class="levels">
+      <div class="lv">
+        <h3><span class="k">A</span>现状 · 毛玻璃</h3>
+        <p>每张卡片模糊 16–20px、底色约 72–88% 不透明，就是现在线上的样子。</p>
+        <p class="cost">开销：每张卡片在滚动时每帧重算一次模糊。这是你们手机上已经在承受的基线。</p>
+      </div>
+      <div class="lv">
+        <h3><span class="k">B</span>液态 · 高光 <span class="badge">纯 CSS</span></h3>
+        <p>玻璃更通透（底色约 30–50%），加上方向性边缘光、内部「厚度」光、悬浮胶囊底栏、液滴形变的选中滑块、按下回弹，手指在底栏上移动时高光跟着走。</p>
+        <p class="cost">开销：与现状相当甚至略低（模糊半径从 16–20px 降到 8–12px）。高光和描边是静态绘制，不随滚动重算。</p>
+      </div>
+      <div class="lv pick">
+        <h3><span class="k">C</span>液态 · 分层 <span class="badge">推荐</span></h3>
+        <p>在 B 的基础上，<b>底栏胶囊和回到顶部</b>这两个悬浮件用真折射：账目从它们下面滚过时，边缘会像透镜一样把内容弯折、压缩。这是 iOS 液态玻璃最有辨识度的效果。</p>
+        <p class="cost">开销：比 B 多两块小面积的位移滤镜。面积小、数量固定，预计中端机无感。记一笔按钮是实色的，只加光泽高光，不叠背景模糊。</p>
+      </div>
+      <div class="lv">
+        <h3><span class="k">D</span>液态 · 全量 <span class="badge">对照组</span></h3>
+        <p>所有卡片都用真折射。卡片背后只是柔和的渐变底色，所以折射几乎看不出来，成本却最高：滚动时每张卡片每帧都要做一次位移滤镜加模糊。</p>
+        <p class="cost">开销：最大。用来量出「全量做」的代价，不建议上线。</p>
+      </div>
+    </div>
+
+    <h2>电脑上模拟手机的测速结果</h2>
+    <div id="desk-results">
+      <table class="perf">
+        <tr><th>档位</th><th>帧率</th><th>每帧合成 + 绘制耗时</th><th>相对现状</th></tr>
+        <tr><td>A 现状</td><td class="n">60</td><td class="n">4.4 ms</td><td class="n">—</td></tr>
+        <tr><td>B 高光</td><td class="n">60</td><td class="n">4.1 ms</td><td class="n ok">−7%</td></tr>
+        <tr><td>C 分层</td><td class="n">60</td><td class="n">4.1 ms</td><td class="n ok">−7%</td></tr>
+        <tr><td>D 全量</td><td class="n">60</td><td class="n">6.1 ms</td><td class="n bad">+39%</td></tr>
+      </table>
+      <p class="note" style="margin-top:10px">测法：电脑上的无头 Chrome，模拟 393×851、2.75 倍像素密度的手机屏，四档各以每秒 1100px 的速度连续滚动 4 秒，用 Chrome 的性能追踪统计每帧在合成与绘制上花的时间。这台电脑用软件模拟 GPU，玻璃效果的开销全部算在 CPU 上，所以只能看<b>相对</b>差别：B、C 因为模糊半径变小反而比现状省一点，C 的三块折射几乎不占时间；D 每帧多出约 40%，主要花在把每张卡片的折射滤镜重新合成上。CPU 降速到 6 倍时四档仍是 60 帧，因为这部分开销不在主线程。手机 GPU 的真实表现要以你在手机上测的结果为准。</p>
+    </div>
+
+    <h2>在你的手机上测</h2>
+    <ul>
+      <li>用 Chrome 打开这个页面（真折射只有 Chrome 内核支持，iPhone 上的所有浏览器都会自动退回高光版）。</li>
+      <li>点顶部的<b>「测速」</b>，四档会各自动滚动 5 秒，大约 25 秒出结果；测的时候别碰屏幕。</li>
+      <li>结果出来后点「复制结果」发给我；如果复制不了，长按结果框里的文字复制，或者直接截图。</li>
+      <li>也可以自己切档位，手指来回滑，感受一下 C 档底栏边缘的折射，再看看文字是否依旧清楚。</li>
+    </ul>
+
+    <h2>如果选 C，落地时会这样做</h2>
+    <ul>
+      <li>材质集中在 <code>styles.css</code> 的 <code>.glass</code> / <code>.glass-strong</code> / <code>.glass-tile</code> 几个类里改，页面结构基本不动。</li>
+      <li>真折射只给底栏和回到顶部两个悬浮件；折射贴图按元素尺寸生成一次后缓存，不随滚动重算。</li>
+      <li>低端机（CPU 少于 6 核或内存小于 4GB）、开启了「减少透明度」、非 Chrome 内核的浏览器：自动退回 B 档的高光材质。</li>
+      <li>防闪烁：带背景模糊的元素不画外投影（投影交给独立底层）、边缘光不用 mask、不让两层背景模糊叠在一起。</li>
+      <li>现有的保护全部保留：月度卡片横滑时暂停模糊、极光卡不叠模糊、底部抽屉不用背景模糊。</li>
+      <li>更通透的玻璃会降低文字对比度：正文与金额保持足够的底色不透明度，Lighthouse 无障碍 100 分不能丢；深色模式单独调。</li>
+      <li>不改的：布局、配色、字体、动效节奏、图标。</li>
+    </ul>
+  </section>
+
+  <section class="stage">
+    <div class="bar">
+      <div class="seg" id="seg" role="group" aria-label="材质档位">
+        <button data-lv="a" aria-pressed="false">A 现状</button>
+        <button data-lv="b" aria-pressed="false">B 高光</button>
+        <button data-lv="c" aria-pressed="true">C 分层</button>
+        <button data-lv="d" aria-pressed="false">D 全量</button>
+      </div>
+      <button class="tb" id="theme" aria-pressed="false">深色</button>
+      <button class="tb" id="auto" aria-pressed="false">自动滚动</button>
+      <button class="tb go" id="bench">测速</button>
+      <button class="tb docbtn" id="docbtn">说明</button>
+      <span class="fps" id="fps">— fps</span>
+    </div>
+    <p class="caption" id="caption"></p>
+    <p class="unsupported" id="unsupported">当前浏览器不支持真折射（只有 Chrome 内核支持），C、D 档会显示为 B 档的高光版。</p>
+
+    <div class="phone" id="phone" data-level="c" data-theme="light">
+      <div class="drift" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="scroller" id="scroller">
+        <header class="hd">
+          <div>
+            <div class="fam"><i></i>我们家</div>
+            <h1 class="hello">晚上好，小满</h1>
+          </div>
+          <div class="chip glass"><span class="sp">✦</span>拾光<span class="dots">●●<s>●●●●●</s></span></div>
+          <div class="av">小</div>
+        </header>
+
+        <div class="month glass">
+          <span class="sq tile press">‹</span>
+          <span class="mid">2026年 <b>12月</b> <span class="tag">本月</span></span>
+          <span class="sq tile press">›</span>
+        </div>
+
+        <div class="hero glass">
+          <div class="lbl"><span>本月支出</span><span>共 21 笔</span></div>
+          <div class="big"><sup>¥</sup>2,896<small>.80</small></div>
+          <svg class="spark" viewBox="0 0 320 70" preserveAspectRatio="none" aria-hidden="true">
+            <defs><linearGradient id="sg" x1="0" x2="1"><stop offset="0" stop-color="#6d4ae8" /><stop offset="1" stop-color="#d6338a" /></linearGradient></defs>
+            <path d="M0 62 H40 C56 62 60 14 70 14 C82 14 88 46 104 46 C120 46 126 30 140 30 C156 30 160 52 176 52" fill="none" stroke="url(#sg)" stroke-width="3" stroke-linecap="round" />
+            <path d="M176 62 H320" stroke="currentColor" stroke-opacity=".18" stroke-dasharray="4 5" />
+            <circle cx="176" cy="52" r="9" fill="#d6338a" fill-opacity=".18" /><circle cx="176" cy="52" r="5" fill="#d6338a" />
+          </svg>
+          <div class="stats3">
+            <div><span>本月收入</span><b class="in">12,000.00</b></div>
+            <div><span>本月结余</span><b>9,103.20</b></div>
+            <div><span>日均支出</span><b>362.10</b></div>
+          </div>
+        </div>
+
+        <div class="week glass">
+          <div><b>12月7日这一周的光谱</b><span>点亮 2 天 · 花 30 秒复盘一下</span></div>
+          <span class="wd">●●<s>●●●●●</s></span><span style="color:var(--fg-muted)">›</span>
+        </div>
+
+        <div id="days"></div>
+      </div>
+
+      <button class="totop glass strong" aria-label="回到顶部"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7" /></svg></button>
+      <div class="navwrap">
+        <nav class="nav glass strong" id="nav">
+          <span class="pill-track" id="pilltrack"><span class="pill"></span></span>
+          <button class="tab" data-col="0" aria-current="page"><svg viewBox="0 0 24 24"><path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z" /><path d="M9 8h6M9 12h6M9 16h4" /></svg>明细</button>
+          <button class="tab" data-col="1"><svg viewBox="0 0 24 24"><path d="M21 12A9 9 0 1 1 12 3v9z" /><path d="M15.5 3.7A9 9 0 0 1 20.3 8.5H15.5z" /></svg>统计</button>
+          <span></span>
+          <button class="tab" data-col="3"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.6a6.5 6.5 0 0 1 3.5 5.4" /></svg>家庭</button>
+          <button class="tab" data-col="4"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>我的</button>
+        </nav>
+        <button class="fab" aria-label="记一笔"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></button>
+      </div>
+
+      <div class="bench-pill" id="benchpill"></div>
+      <div class="bench-ov" id="benchov">
+        <div class="bench-card">
+          <h4>测速结果</h4>
+          <div id="benchtable"></div>
+          <textarea id="benchtext" readonly></textarea>
+          <div class="acts"><button class="copy" id="copy">复制结果</button><button class="close" id="closeov">关闭</button></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="lgdefs"></defs></svg>
+
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const phone = $('#phone'), scroller = $('#scroller');
+
+  /* ---------- 账目数据 ---------- */
+  const DAYS = [
+    ['今天 · 周二', '支 77.80', [['🥬', '买菜', '', -45, '#dff3dc'], ['🍜', '早餐豆浆', '餐饮', -32.8, '#fbe5d3']]],
+    ['昨天 · 周一', '支 155.00', [['🧋', '饮品', '', -26, '#f5e4d2'], ['🍓', '周末超市', '水果', -129, '#fbdde1']]],
+    ['12月6日 · 周日', '支 88.00 · 收 12,000.00', [['🎬', '电影', '娱乐', -88, '#e0e4fb'], ['💰', '工资', '工资', 12000, '#fcefc8']]],
+    ['12月5日 · 周六', '支 177.00', [['🍜', '午饭', '餐饮', -21, '#fbe5d3'], ['🛍️', '购物', '', -156, '#f2def4']]],
+    ['12月4日 · 周五', '支 399.00', [['👗', '服饰', '', -399, '#dfe5fb']]],
+    ['12月3日 · 周四', '支 236.50', [['⛽', '加油', '交通', -200, '#ffe2cf'], ['☕', '咖啡', '饮品', -18.5, '#f1e3d6'], ['🚇', '地铁', '交通', -18, '#d9eef7']]],
+    ['12月2日 · 周三', '支 642.00', [['🏥', '体检', '医疗', -560, '#dff1ee'], ['🥗', '外卖', '餐饮', -42, '#e4f3d8'], ['🐱', '猫粮', '宠物', -40, '#f7e7d2']]],
+    ['12月1日 · 周二', '支 1,099.50', [['🏠', '物业费', '居家', -980, '#e6e1f7'], ['🍎', '水果', '', -36.5, '#fbdde1'], ['📚', '绘本', '教育', -83, '#fdf1cf']]],
+    ['11月30日 · 周一', '支 58.00', [['🥟', '早点', '餐饮', -12, '#fbe5d3'], ['🧻', '日用品', '日用', -46, '#ddf1f1']]],
+  ];
+  const fmt = (n) => (n > 0 ? '+' : '-') + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2 });
+  $('#days').innerHTML = DAYS.map(([d, sum, rows]) => `<section class="day"><div class="dayhd"><span>${d}</span><span>${sum}</span></div><div class="card glass">${rows
+    .map(([ic, nm, sb, amt, bg]) => `<div class="row"><span class="ic tile" style="background-color:${bg}">${ic}</span><div><div class="nm">${nm}</div>${sb ? `<div class="sb">${sb}</div>` : ''}</div><span class="amt${amt > 0 ? ' in' : ''}">${fmt(amt)}</span></div>`)
+    .join('')}</div></section>`).join('');
+  // 记住图标底块的浅色调，切到深色时换成统一的暗色底
+  phone.querySelectorAll('.ic').forEach((el) => el.setAttribute('data-bg', el.style.backgroundColor));
+
+  /* ---------- 真折射：按元素尺寸生成位移贴图 ---------- */
+  const UA = navigator.userAgent;
+  const SUPPORT = /Chrome\/|Chromium\//.test(UA) && !/iPhone|iPad|iPod|CriOS|FxiOS|EdgiOS/.test(UA);
+  if (!SUPPORT) $('#unsupported').style.display = 'block';
+  const NS = 'http://www.w3.org/2000/svg';
+  const defs = $('#lgdefs');
+  const filters = new Map();
+  function makeMap(w, h, r, bezel) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d');
+    const img = ctx.createImageData(w, h), d = img.data;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const px = x + 0.5 - w / 2, py = y + 0.5 - h / 2;
+      const qx = Math.abs(px) - (w / 2 - r), qy = Math.abs(py) - (h / 2 - r);
+      const dist = -(Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r);
+      let dx = 0, dy = 0;
+      if (dist > 0 && dist < bezel) {
+        let nx, ny;
+        if (qx > 0 && qy > 0) { const l = Math.hypot(qx, qy); nx = qx / l; ny = qy / l; } else if (qx > qy) { nx = 1; ny = 0; } else { nx = 0; ny = 1; }
+        nx *= Math.sign(px) || 1; ny *= Math.sign(py) || 1;
+        const s = Math.pow(1 - dist / bezel, 1.6); // 越靠边折射越强，像凸透镜的边缘
+        dx = -nx * s; dy = -ny * s; // 向内取样：边缘显示被压缩的内侧内容
+      }
+      const i = (y * w + x) * 4;
+      d[i] = 128 + dx * 127; d[i + 1] = 128 + dy * 127; d[i + 2] = 128; d[i + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    return c.toDataURL();
+  }
+  function filterFor(w, h, r, bezel, scale) {
+    w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h)); r = Math.round(Math.min(r, w / 2, h / 2));
+    const key = [w, h, r, bezel, scale].join('x');
+    if (filters.has(key)) return filters.get(key);
+    const id = 'lg' + filters.size;
+    const f = document.createElementNS(NS, 'filter');
+    for (const [k, v] of Object.entries({ id, x: 0, y: 0, width: w, height: h, filterUnits: 'userSpaceOnUse', primitiveUnits: 'userSpaceOnUse', 'color-interpolation-filters': 'sRGB' })) f.setAttribute(k, v);
+    const im = document.createElementNS(NS, 'feImage');
+    for (const [k, v] of Object.entries({ href: makeMap(w, h, r, bezel), x: 0, y: 0, width: w, height: h, preserveAspectRatio: 'none', result: 'map' })) im.setAttribute(k, v);
+    const dm = document.createElementNS(NS, 'feDisplacementMap');
+    for (const [k, v] of Object.entries({ in: 'SourceGraphic', in2: 'map', scale, xChannelSelector: 'R', yChannelSelector: 'G' })) dm.setAttribute(k, v);
+    f.append(im, dm);
+    defs.append(f);
+    filters.set(key, id);
+    return id;
+  }
+  // [选择器, 折射边宽, 位移强度, 附加模糊]
+  const FLOAT = [['.nav', 22, 38, '2.5px'], ['.totop', 14, 26, '3px']];
+  const CARDS = [['.chip', 14, 26, '6px'], ['.month', 16, 30, '8px'], ['.hero', 18, 34, '10px'], ['.week', 16, 30, '8px'], ['.card', 18, 34, '10px']];
+  function applyRefraction() {
+    const lv = phone.dataset.level;
+    const on = (group) => SUPPORT && (group === FLOAT ? lv === 'c' || lv === 'd' : lv === 'd');
+    for (const group of [FLOAT, CARDS]) for (const [sel, bezel, scale, blur] of group) phone.querySelectorAll(sel).forEach((el) => {
+      if (!on(group)) { el.classList.remove('refract'); return; }
+      const r = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
+      const rr = getComputedStyle(el).borderTopLeftRadius.endsWith('%') ? Math.min(el.offsetWidth, el.offsetHeight) / 2 : r;
+      el.style.setProperty('--lg', `url(#${filterFor(el.offsetWidth, el.offsetHeight, rr, bezel, scale)})`);
+      el.style.setProperty('--lgb', blur);
+      el.classList.add('refract');
+    });
+  }
+  let roT;
+  new ResizeObserver(() => { clearTimeout(roT); roT = setTimeout(applyRefraction, 120); }).observe(phone);
+
+  /* ---------- 档位 / 主题 / 交互 ---------- */
+  const CAPS = {
+    a: '<b>A 现状</b>：与线上一致的毛玻璃，模糊 16–20px、底色 72–88%',
+    b: '<b>B 高光</b>：更通透的玻璃 + 边缘高光与厚度光 + 液滴滑块，纯 CSS',
+    c: '<b>C 分层</b>：B + 底栏、回到顶部用真折射（看底栏两端）',
+    d: '<b>D 全量</b>：所有卡片都用真折射，代价最高的对照组',
+  };
+  function setLevel(lv) {
+    phone.dataset.level = lv;
+    phone.classList.toggle('lq', lv !== 'a');
+    document.querySelectorAll('#seg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lv === lv)));
+    $('#caption').innerHTML = CAPS[lv];
+    applyRefraction();
+  }
+  $('#seg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !benching) setLevel(b.dataset.lv); });
+  $('#theme').addEventListener('click', (e) => {
+    const dark = phone.dataset.theme !== 'dark';
+    phone.dataset.theme = dark ? 'dark' : 'light';
+    e.currentTarget.setAttribute('aria-pressed', String(dark));
+    phone.querySelectorAll('.ic').forEach((el) => { el.style.backgroundColor = dark ? 'rgba(255,255,255,.07)' : el.getAttribute('data-bg'); });
+  });
+  const track = $('#pilltrack');
+  $('#nav').addEventListener('click', (e) => {
+    const t = e.target.closest('.tab');
+    if (!t) return;
+    document.querySelectorAll('.tab').forEach((x) => x.removeAttribute('aria-current'));
+    t.setAttribute('aria-current', 'page');
+    track.style.transform = `translateX(${Number(t.dataset.col) * 100}%)`;
+    track.classList.add('moving');
+    setTimeout(() => track.classList.remove('moving'), 240);
+    navigator.vibrate?.(18);
+  });
+  const nav = $('#nav');
+  nav.addEventListener('pointermove', (e) => nav.style.setProperty('--lx', e.clientX - nav.getBoundingClientRect().left + 'px'));
+  nav.addEventListener('pointerleave', () => nav.style.removeProperty('--lx'));
+  $('.totop').addEventListener('click', () => scroller.scrollTo({ top: 0, behavior: 'smooth' }));
+  const docEl = $('#doc');
+  $('#docbtn').addEventListener('click', () => docEl.classList.add('open'));
+  $('#docclose').addEventListener('click', () => docEl.classList.remove('open'));
+
+  /* ---------- 帧率计 ---------- */
+  let auto = false, dir = 1, last = 0, sink = null;
+  const recent = [];
+  const SPEED = 1100; // 自动滚动速度 px/s，接近手指快速滑动
+  function autoStep(dt) {
+    const max = scroller.scrollHeight - scroller.clientHeight;
+    let y = scroller.scrollTop + dir * SPEED * Math.min(dt, 50) / 1000;
+    if (y >= max) { y = max; dir = -1; } else if (y <= 0) { y = 0; dir = 1; }
+    scroller.scrollTop = y;
+  }
+  function frame(t) {
+    if (last) {
+      const dt = t - last;
+      if (dt < 500) {
+        recent.push([t, dt]);
+        while (recent.length && t - recent[0][0] > 2000) recent.shift();
+        if (sink) sink.push(dt);
+        if (auto) autoStep(dt);
+      }
+    }
+    last = t;
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  const fpsEl = $('#fps');
+  setInterval(() => {
+    if (recent.length < 10) return;
+    const dts = recent.map((x) => x[1]);
+    const total = dts.reduce((a, b) => a + b, 0);
+    const fps = (dts.length * 1000) / total;
+    const slow = (dts.filter((d) => d > 25).length / dts.length) * 100;
+    fpsEl.textContent = `${fps.toFixed(0)} fps · 卡顿帧 ${slow.toFixed(0)}%`;
+    fpsEl.className = 'fps' + (slow > 10 || fps < 40 ? ' bad' : slow > 3 || fps < 52 ? ' warn' : '');
+  }, 500);
+  $('#auto').addEventListener('click', (e) => { auto = !auto; e.currentTarget.setAttribute('aria-pressed', String(auto)); });
+
+  /* ---------- 一键测速 ---------- */
+  let benching = false;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const pct = (arr, p) => { const s = [...arr].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(s.length * p))]; };
+  async function collect(ms) { sink = []; await sleep(ms); const out = sink; sink = null; return out; }
+  async function runBench() {
+    if (benching) return;
+    benching = true;
+    const prevLevel = phone.dataset.level, prevAuto = auto;
+    document.querySelectorAll('.bar button').forEach((b) => (b.disabled = true));
+    const pill = $('#benchpill');
+    pill.style.display = 'block';
+    auto = false;
+    pill.textContent = '准备中…';
+    const results = [];
+    for (const [i, lv] of ['a', 'b', 'c', 'd'].entries()) {
+      setLevel(lv);
+      scroller.scrollTop = 0; dir = 1;
+      pill.textContent = `正在测 ${lv.toUpperCase()} 档（${i + 1}/4），请勿触碰屏幕`;
+      await sleep(900);
+      auto = true;
+      const s = await collect(5000);
+      auto = false;
+      results.push([lv, s]);
+    }
+    pill.style.display = 'none';
+    // 刷新间隔取全部样本里最快的 5%，兼容 60/90/120Hz 与自适应刷新率
+    const all = results.flatMap((r) => r[1]);
+    const iv = pct(all, 0.05);
+    const NAMES = { a: 'A 现状', b: 'B 高光', c: 'C 分层', d: 'D 全量' };
+    const rows = results.map(([lv, s]) => {
+      const total = s.reduce((a, b) => a + b, 0);
+      const fps = (s.length * 1000) / total;
+      const dropped = s.reduce((k, d) => k + Math.max(0, Math.round(d / iv) - 1), 0);
+      const drop = (dropped / (total / iv)) * 100;
+      const p95 = pct(s, 0.95);
+      const verdict = drop < 5 && fps >= 50 ? ['流畅', 'ok'] : drop < 15 && fps >= 40 ? ['轻微卡顿', 'warn'] : ['明显卡顿', 'bad'];
+      return { lv, name: NAMES[lv], fps, drop, p95, verdict };
+    });
+    const hz = Math.round(1000 / iv);
+    $('#benchtable').innerHTML = `<table><tr><th>档位</th><th>帧率</th><th>掉帧</th><th>慢帧 p95</th><th></th></tr>${rows
+      .map((r) => `<tr><td>${r.name}</td><td>${r.fps.toFixed(0)}</td><td>${r.drop.toFixed(1)}%</td><td>${r.p95.toFixed(1)}ms</td><td class="${r.verdict[1]}">${r.verdict[0]}</td></tr>`)
+      .join('')}</table><div style="font-size:11px;color:var(--doc-muted)">屏幕刷新率约 ${hz}Hz · 每档自动滚动 5 秒</div>`;
+    const info = [
+      '拾光记账 Liquid Glass 测速',
+      `设备：${UA}`,
+      `CPU ${navigator.hardwareConcurrency || '?'} 核 · 内存 ${navigator.deviceMemory ? navigator.deviceMemory + 'GB' : '?'} · DPR ${devicePixelRatio} · 视口 ${innerWidth}×${innerHeight} · 刷新率≈${hz}Hz · ${phone.dataset.theme === 'dark' ? '深色' : '浅色'} · 折射${SUPPORT ? '支持' : '不支持'}`,
+      ...rows.map((r) => `${r.name}：${r.fps.toFixed(0)}fps 掉帧${r.drop.toFixed(1)}% p95 ${r.p95.toFixed(1)}ms ${r.verdict[0]}`),
+    ].join('\n');
+    $('#benchtext').value = info;
+    window.__bench = { rows, hz, info };
+    $('#benchov').style.display = 'flex';
+    setLevel(prevLevel);
+    auto = prevAuto;
+    document.querySelectorAll('.bar button').forEach((b) => (b.disabled = false));
+    benching = false;
+  }
+  $('#bench').addEventListener('click', runBench);
+  $('#closeov').addEventListener('click', () => ($('#benchov').style.display = 'none'));
+  $('#copy').addEventListener('click', async (e) => {
+    const ta = $('#benchtext');
+    try { await navigator.clipboard.writeText(ta.value); e.currentTarget.textContent = '已复制'; } catch {
+      ta.focus(); ta.select();
+      try { document.execCommand('copy'); e.currentTarget.textContent = '已复制'; } catch { e.currentTarget.textContent = '请长按文字复制'; }
+    }
+  });
+  window.__setLevel = setLevel;
+  window.__runBench = runBench;
+
+  setLevel('c');
+})();
+</script>
+</body>
+</html>
