@@ -116,7 +116,7 @@ pnpm deploy
 - **密码规则**：8–64 位，拦截常见弱密码、整串连续或重复的字符，以及与用户名相同的密码。
 - **请求校验**：写操作只接受同源请求（`Sec-Fetch-Site` / `Origin`），请求体上限 32KB（批量导入 1MB），家庭名称和预算只有创建者能改。
 - **导出 CSV**：以 `= + - @` 开头的单元格前加单引号，防止在 Excel 中被当作公式执行。
-- **安全响应头**：CSP（内联脚本按哈希放行，构建时由 `vite.config.ts` 的 `cspHashes` 插件写入 `dist/_headers`）、HSTS、`X-Frame-Options` 等。
+- **安全响应头**：CSP（内联脚本按哈希放行，构建时由 `vite.config.ts` 的 `cspHashes` 插件写入 `dist/_headers`；外部脚本只放行 Cloudflare Web Analytics 自动注入的统计脚本）、HSTS、`X-Frame-Options` 等。
 
 > Cloudflare 免费版还可以在控制台加一条边缘限速规则（Security → WAF → Rate limiting rules），在请求到达应用前拦住刷登录接口的流量。
 

@@ -1,11 +1,12 @@
 # CSP 中的 {{CSP_*_HASHES}} 由 vite.config.ts 的 cspHashes 插件在构建后替换为 index.html 内联代码的哈希
+# static.cloudflareinsights.com / cloudflareinsights.com：Cloudflare Web Analytics 在边缘自动注入的统计脚本及其上报地址
 /*
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
   Strict-Transport-Security: max-age=31536000
-  Content-Security-Policy: default-src 'self'; script-src 'self' {{CSP_SCRIPT_HASHES}}; style-src 'self' {{CSP_STYLE_HASHES}}; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com {{CSP_SCRIPT_HASHES}}; style-src 'self' {{CSP_STYLE_HASHES}}; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://cloudflareinsights.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
 
 /sw.js
   Cache-Control: no-cache, no-store, must-revalidate
