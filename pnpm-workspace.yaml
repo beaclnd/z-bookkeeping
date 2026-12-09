@@ -1,3 +1,11 @@
 allowBuilds:
   esbuild: true
   workerd: true
+# 修补 workbox-build（vite-plugin-pwa 的依赖）带进来的已知漏洞，上游还没升级：
+# cross-spawn 同大版本修补；glob / minimatch 升到修补后的大版本（只用于构建时扫描预缓存文件）
+minimumReleaseAgeExclude:
+  - glob@14.0.9
+overrides:
+  cross-spawn: ^7.1.2
+  glob@11: ^14.0.9
+  minimatch@10: ^11.0.12
