@@ -69,6 +69,7 @@ export default function Home() {
     syncing,
     pendingTxs,
     removePendingTx,
+    settlePendingTxs,
     syncPending,
     optimisticTxs,
     dropOptimisticTx,
@@ -115,8 +116,10 @@ export default function Home() {
         // 与当前数据一致时保留原引用：React 跳过重渲染，入场动画不被整表刷新打断
         setTxPage((prev) => (prev && JSON.stringify(prev) === raw ? prev : r));
         cacheTransactions(month, memberFilter, r);
-        // 真实条目已到：清理对应的乐观副本
-        for (const it of r.items) if (it.clientId) dropOptimisticTx(it.clientId);
+        // 真实条目已到：清理对应的乐观副本；离线队列里同 clientId 的也已入库（例如保存请求超时、其实服务端已写入），一并移出队列
+        const ids = r.items.map((it) => it.clientId).filter((id): id is string => Boolean(id));
+        for (const id of ids) dropOptimisticTx(id);
+        settlePendingTxs(ids);
       })
       .catch((e) => {
         if (!alive) return;
@@ -126,26 +129,28 @@ export default function Home() {
     return () => {
       alive = false;
     };
-  }, [month, memberFilter, version, online, toast, dropOptimisticTx, setTxPage]);
+  }, [month, memberFilter, version, online, toast, dropOptimisticTx, settlePendingTxs, setTxPage]);
 
   const familyPending = useMemo(
     () => (session ? pendingTxs.filter((p) => p.familyId === session.family.id) : []),
     [pendingTxs, session],
   );
 
+  /** 列表里已有的真实条目的 clientId：同一笔的离线 / 乐观副本不再重复显示 */
+  const syncedIds = useMemo(() => new Set((txPage?.items ?? []).map((t) => t.clientId).filter(Boolean)), [txPage]);
+
   const visiblePending = useMemo<DisplayTx[]>(
     () =>
       familyPending
-        .filter((p) => p.date.startsWith(month) && (memberFilter === 0 || p.userId === memberFilter))
+        .filter((p) => p.date.startsWith(month) && (memberFilter === 0 || p.userId === memberFilter) && !syncedIds.has(p.clientId))
         .slice()
         .reverse()
         .map((p) => ({ ...p, id: `pending:${p.clientId}`, pending: true as const })),
-    [familyPending, month, memberFilter],
+    [familyPending, month, memberFilter, syncedIds],
   );
 
   const visibleOptimistic = useMemo<DisplayTx[]>(() => {
     if (!session || optimisticTxs.length === 0) return [];
-    const syncedIds = new Set((txPage?.items ?? []).map((t) => t.clientId).filter(Boolean));
     return optimisticTxs
       .filter(
         (p) =>
@@ -157,7 +162,7 @@ export default function Home() {
       .slice()
       .reverse()
       .map((p) => ({ ...p, id: `opt:${p.clientId}`, pending: true as const, optimistic: true }));
-  }, [optimisticTxs, session, month, memberFilter, txPage]);
+  }, [optimisticTxs, session, month, memberFilter, syncedIds]);
 
   const merged = useMemo<DisplayTx[]>(() => {
     const synced: DisplayTx[] = (txPage?.items ?? []).map((t) => ({ ...t, pending: false as const }));

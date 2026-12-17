@@ -80,6 +80,8 @@ interface Store {
   pendingTxs: PendingTx[];
   enqueueTx: (tx: PendingTx) => void;
   removePendingTx: (clientId: string) => void;
+  /** 列表里已出现同 clientId 的真实条目：把它们移出离线队列（只清队列，不触发列表刷新） */
+  settlePendingTxs: (clientIds: string[]) => void;
   /** 在线记账的乐观条目：保存瞬间即出现在明细里，列表刷新包含真实条目后由其无缝接替 */
   optimisticTxs: PendingTx[];
   addOptimisticTx: (tx: PendingTx) => void;
@@ -398,6 +400,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [bump],
   );
 
+  const settlePendingTxs = useCallback((clientIds: string[]) => {
+    if (clientIds.length === 0) return;
+    const ids = new Set(clientIds);
+    const stored = readPendingTxs();
+    if (stored.some((p) => ids.has(p.clientId))) writePendingTxs(stored.filter((p) => !ids.has(p.clientId)));
+    setPendingTxs((prev) => (prev.some((p) => ids.has(p.clientId)) ? prev.filter((p) => !ids.has(p.clientId)) : prev));
+  }, []);
+
   const syncPending = useCallback(
     async (opts?: { silent?: boolean }) => {
       if (syncingRef.current) return;
@@ -684,6 +694,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     pendingTxs,
     enqueueTx,
     removePendingTx,
+    settlePendingTxs,
     optimisticTxs,
     addOptimisticTx,
     dropOptimisticTx,
